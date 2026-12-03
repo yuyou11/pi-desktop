@@ -1,0 +1,96 @@
+import { defineMessages } from '../define';
+
+export const common = defineMessages({
+  'mode.auto': { en: 'Auto', zh: '自动' },
+  'mode.auto.desc': {
+    en: 'Runs safe actions automatically; asks for risky actions',
+    zh: '安全操作自动执行，高风险操作询问',
+  },
+  'mode.default': { en: 'Ask permissions', zh: '逐项询问' },
+  'mode.default.desc': { en: 'Asks before edits and commands', zh: '编辑和运行命令前询问' },
+  'mode.acceptEdits': { en: 'Accept edits', zh: '自动接受编辑' },
+  'mode.acceptEdits.desc': {
+    en: 'Accepts edits; asks before commands',
+    zh: '自动接受编辑，运行命令前询问',
+  },
+  'mode.plan': { en: 'Plan', zh: '计划' },
+  'mode.plan.desc': {
+    en: 'Read-only exploration; acts after approval',
+    zh: '只读探索，批准后执行',
+  },
+  'mode.bypass': { en: 'Bypass permissions', zh: '跳过权限' },
+  'mode.bypass.desc': {
+    en: 'Never asks; use only in isolated environments',
+    zh: '始终执行，仅适合隔离环境',
+  },
+
+  'level.off': { en: 'Off', zh: '关闭' },
+  'level.minimal': { en: 'Minimal', zh: '极低' },
+  'level.low': { en: 'Low', zh: '低' },
+  'level.medium': { en: 'Medium', zh: '中' },
+  'level.high': { en: 'High', zh: '高' },
+  'level.xhigh': { en: 'Extra', zh: '超高' },
+  'level.max': { en: 'Max', zh: '最大' },
+
+  'view.normal': { en: 'Normal', zh: '常规' },
+  'view.normal.desc': { en: 'Tool calls collapsed into summaries', zh: '工具调用折叠成摘要' },
+  'view.thinking': { en: 'Thinking', zh: '思考' },
+  'view.thinking.desc': { en: "Summaries plus the model's thinking", zh: '摘要加上模型的思考过程' },
+  'view.verbose': { en: 'Verbose', zh: '详细' },
+  'view.verbose.desc': { en: 'Every tool call, read, and step', zh: '每一次工具调用、读取和步骤' },
+
+  'style.default': { en: 'Default', zh: '默认' },
+  'style.default.desc': { en: 'Standard software-engineering behavior', zh: '标准的软件工程行为' },
+  'style.proactive': { en: 'Proactive', zh: '主动' },
+  'style.proactive.desc': { en: 'Act on reasonable assumptions', zh: '基于合理假设直接行动' },
+  'style.concise': { en: 'Concise', zh: '简洁' },
+  'style.concise.desc': { en: 'Lead with the result, skip narration', zh: '先给结果，不做过程叙述' },
+  'style.explanatory': { en: 'Explanatory', zh: '讲解' },
+  'style.explanatory.desc': { en: 'Add short insights while working', zh: '边做边补充简短的见解' },
+  'style.learning': { en: 'Learning', zh: '学习' },
+  'style.learning.desc': { en: 'Learn by completing small pieces yourself', zh: '自己动手完成小片段来学习' },
+
+  'cmd.clear': { en: 'Start a fresh context (keeps the session)', zh: '开始新的上下文（保留会话）' },
+  'cmd.compact': { en: 'Compact the conversation history', zh: '压缩对话历史' },
+  'cmd.reload': { en: 'Reload skills, commands, extensions and MCP', zh: '重新加载技能、命令、扩展和 MCP' },
+  'cmd.btw': {
+    en: 'Side question: chat about the current session without adding to its context',
+    zh: '旁路提问：基于当前会话聊一句，不进入上下文',
+  },
+  'cmd.context': { en: 'Show context usage', zh: '查看上下文用量' },
+  'cmd.model': { en: 'Switch model', zh: '切换模型' },
+  'cmd.permissions': { en: 'Switch permission mode', zh: '切换权限模式' },
+  'cmd.export': { en: 'Export the session as HTML', zh: '导出会话为 HTML' },
+  'cmd.help': { en: 'Show commands and shortcuts', zh: '查看命令与快捷键' },
+
+  'idea.briefing': { en: 'Send me a daily briefing', zh: '给我发每日简报' },
+  'idea.briefing.prompt': {
+    en: 'Every weekday at 8 am, send me a briefing: my schedule, to-dos and important emails',
+    zh: '每个工作日早上 8 点给我发一份简报：日程、待办和重要邮件',
+  },
+  'idea.inbox': { en: 'Organize my inbox', zh: '整理我的收件箱' },
+  'idea.inbox.prompt': {
+    en: 'Organize my inbox: sort it, flag the emails that need a reply, and draft the replies',
+    zh: '帮我整理收件箱：归类、标记需要回复的邮件，并起草回复',
+  },
+  'idea.customize': { en: 'Customize Work for me', zh: '为我定制 Work' },
+  'idea.customize.prompt': {
+    en: 'Customize Work for the way I work: recommend suitable skills and connectors',
+    zh: '根据我的工作方式，帮我定制 Work：推荐合适的技能和连接器',
+  },
+
+  'palette.newSession': { en: 'New session', zh: '新会话' },
+  'palette.newTask': { en: 'New task', zh: '新任务' },
+  'palette.openFolder': { en: 'Open folder…', zh: '打开文件夹…' },
+  'palette.toggleDiff': { en: 'Toggle diff', zh: '切换 Diff' },
+  'palette.toggleTerminal': { en: 'Toggle terminal', zh: '切换终端' },
+  'palette.models': { en: 'Manage models…', zh: '模型管理…' },
+  'palette.toggleTheme': { en: 'Toggle theme', zh: '切换主题' },
+  'palette.settings': { en: 'Settings…', zh: '设置…' },
+  'palette.title': { en: 'Search', zh: '搜索' },
+  'palette.description': { en: 'Search sessions, tasks and actions', zh: '搜索会话、任务和操作' },
+  'palette.placeholder': { en: 'Search sessions, tasks and actions…', zh: '搜索会话、任务和操作…' },
+  'palette.empty': { en: 'No results', zh: '没有结果' },
+  'palette.sessions': { en: 'Sessions', zh: '会话' },
+  'palette.actions': { en: 'Actions', zh: '操作' },
+});

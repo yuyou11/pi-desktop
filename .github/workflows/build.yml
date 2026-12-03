@@ -1,0 +1,109 @@
+name: build
+
+# Packaging smoke test: proves the app still packs and that the bundled pi
+# survived electron-builder (the agent host imports it at runtime).
+# Signing is not exercised here — see release.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack-mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint and format
+        run: npm run lint && npm run format:check
+
+      - name: Typecheck and test
+        run: npm run typecheck && npm run test:coverage
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage/lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+      - name: Pack
+        run: npm run pack:mac -- --arm64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Assert the packaged app can find pi and the extensions
+        run: |
+          app="dist/mac-arm64/Pi Desktop.app/Contents/Resources/app"
+          pi=node_modules/@earendil-works/pi-coding-agent/package.json
+          test -f "$app/$pi"
+          test -f "$app/out/main/index.mjs"
+          test -f "$app/out/main/agent.mjs"
+          test -f "$app/out/preload/index.js"
+          test -f "$app/out/renderer/index.html"
+          codesign --verify --strict "dist/mac-arm64/Pi Desktop.app"
+          size=$(du -sh "dist/mac-arm64/Pi Desktop.app" | cut -f1)
+          echo "packaged app ok: $size"
+
+  pack-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint and format
+        run: npm run lint && npm run format:check
+
+      - name: Typecheck and test
+        run: npm run typecheck && npm test
+
+      - name: Pack
+        run: npm run pack:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Assert the packaged app can find pi and the extensions
+        shell: bash
+        run: |
+          app="dist/win-unpacked/resources/app"
+          pi=node_modules/@earendil-works/pi-coding-agent/package.json
+          test -f "$app/$pi"
+          test -f "$app/out/main/index.mjs"
+          test -f "$app/out/main/agent.mjs"
+          test -f "$app/out/preload/index.js"
+          test -f "$app/out/renderer/index.html"
+          test -f "dist/win-unpacked/Pi Desktop.exe"
+          echo "packaged app ok: $(du -sh dist/win-unpacked | cut -f1)"
+
+  pack-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run dist:linux
+      - name: Check the packaged AppImage
+        run: bash scripts/check-linux-appimage.sh

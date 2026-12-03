@@ -1,0 +1,422 @@
+import { resolve } from 'node:path';
+import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
+import { describe, expect, it, vi } from 'vitest';
+import { createDesktopKit, type KitHost, isPrAutomationCommand } from '../src/agent/desktop-kit';
+import { SCOPE_KEY } from '../src/agent/work-scope';
+import { tr } from '../src/shared/i18n/runtime';
+import { PLAN_CHOICES, type UiResponse } from '../src/shared/protocol';
+
+type Review = NonNullable<KitHost['review']>;
+type ToolInfo = ReturnType<ExtensionAPI['getAllTools']>[number];
+
+function load(
+  overrides: Partial<KitHost> = {},
+  {
+    response = { value: 'Allow' },
+    tools = [],
+  }: { response?: UiResponse; tools?: Pick<ToolInfo, 'name' | 'annotations'>[] } = {},
+) {
+  const handlers = new Map<string, (...args: any[]) => any>();
+  const registered = new Map<string, ToolDefinition>();
+  const requests: Parameters<KitHost['ask']>[0][] = [];
+  const state: KitHost['state'] = overrides.state ?? {
+    mode: 'auto',
+    profile: 'code',
+    outputStyle: 'default',
+    allowed: new Set<string>(),
+  };
+  const sendMessage = vi.fn<ExtensionAPI['sendMessage']>();
+  const pi = {
+    on: (event: string, handler: (...args: any[]) => any) => handlers.set(event, handler),
+    getAllTools: () => tools,
+    registerTool: (tool: ToolDefinition) => registered.set(tool.name, tool),
+    sendMessage,
+  };
+  createDesktopKit({
+    state,
+    ask: async (request) => {
+      requests.push(request);
+      return response;
+    },
+    setMode: (mode) => {
+      state.mode = mode;
+    },
+    ...overrides,
+  })(pi as any);
+  const ctx = { cwd: overrides.cwd ?? process.cwd(), signal: undefined } as Parameters<ToolDefinition['execute']>[4];
+  return {
+    state,
+    requests,
+    sendMessage,
+    execute: (name: string, params: Record<string, unknown>) =>
+      registered.get(name)!.execute('call-1', params, undefined, undefined, ctx),
+    call: (input: Record<string, unknown>, toolName = 'bash') =>
+      handlers.get('tool_call')?.({ toolName, toolCallId: 'call-1', input }, ctx),
+    submitPlan: () =>
+      registered
+        .get('pidesk_exit_plan_mode')!
+        .execute('call-2', { title: 'Date helper', plan: 'Fix the month.' }, undefined, undefined, ctx),
+  };
+}
+
+describe('Background tasks', () => {
+  it.each([undefined, false, true])('resumes a background subagent only when requested (%s)', async (resume) => {
+    let finish!: (report: string) => void;
+    const kit = load({
+      runSubagent: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    await kit.execute('pidesk_task', {
+      description: 'Inspect docs',
+      prompt: 'Summarize the README.',
+      run_in_background: true,
+      ...(resume === undefined ? {} : { resume_on_completion: resume }),
+    });
+    expect(kit.sendMessage).not.toHaveBeenCalled();
+    finish('The report');
+    await Promise.resolve();
+    expect(kit.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ display: true, content: expect.stringContaining('The report') }),
+      { triggerTurn: resume ?? true, deliverAs: 'followUp' },
+    );
+  });
+
+  it.each([false, true])('records shell exit with resume_on_completion=%s', async (resume) => {
+    const kit = load();
+    const notification = new Promise<Parameters<ExtensionAPI['sendMessage']>>((resolve) => {
+      kit.sendMessage.mockImplementationOnce((...args) => resolve(args));
+    });
+    await kit.execute('pidesk_bg_shell', { command: 'echo background-result', resume_on_completion: resume });
+    await expect(notification).resolves.toEqual([
+      expect.objectContaining({ display: true, content: expect.stringContaining('background-result') }),
+      { triggerTurn: resume, deliverAs: 'followUp' },
+    ]);
+  });
+
+  it('does not wake up the session when a background task was stopped', async () => {
+    const kit = load({
+      runSubagent: async () => {
+        throw new Error('The user stopped this subagent.');
+      },
+    });
+    await kit.execute('pidesk_task', {
+      description: 'Inspect docs',
+      prompt: 'Summarize the README.',
+      run_in_background: true,
+      resume_on_completion: true,
+    });
+    expect(kit.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ title: 'Inspect docs', state: 'stopped', resumesAgent: false }),
+      }),
+      { triggerTurn: false, deliverAs: 'followUp' },
+    );
+  });
+});
+
+describe('Work session handoffs', () => {
+  const tool = 'pidesk_create_session';
+  const input = { title: 'Follow up', prompt: 'Check the release build', code_folder: '/repo', base_ref: 'release' };
+
+  it('remembers launch consent per folder, not for all Code folders or in plan mode', async () => {
+    const ask = vi
+      .fn<KitHost['ask']>()
+      .mockResolvedValueOnce({ value: 'Always allow' })
+      .mockResolvedValue({ value: 'Deny' });
+    const kit = load({ scope: { cwd: '/work', readable: () => ['/repo', '/other'] }, ask });
+    await expect(kit.call(input, tool)).resolves.toBeUndefined();
+    await expect(kit.call(input, tool)).resolves.toBeUndefined();
+    expect(ask).toHaveBeenCalledTimes(1);
+    await expect(kit.call({ ...input, code_folder: '/other' }, tool)).resolves.toMatchObject({ block: true });
+    kit.state.mode = 'plan';
+    await expect(kit.call(input, tool)).resolves.toMatchObject({ block: true });
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers the same normalized handoff without starting it, and rejects unlinked destinations', async () => {
+    const createSession = vi
+      .fn<NonNullable<KitHost['createSession']>>()
+      .mockResolvedValue({ id: 'child', title: input.title });
+    const kit = load({
+      createSession,
+      project: { context: () => null, codeFolders: () => ['/repo'], remember: () => 0 },
+    });
+    const task = { title: input.title, prompt: input.prompt, codeFolder: '/repo', baseRef: 'release' };
+    await expect(kit.execute('pidesk_suggest_task', { tasks: [input] })).resolves.toMatchObject({
+      details: { tasks: [task] },
+    });
+    await expect(kit.execute(tool, { ...input, code_folder: '/other' })).rejects.toThrow(/not a Code folder/);
+    expect(createSession).not.toHaveBeenCalled();
+    await expect(kit.execute(tool, input)).resolves.toMatchObject({ details: { sessionId: 'child' } });
+    expect(createSession).toHaveBeenCalledExactlyOnceWith(task);
+  });
+});
+
+describe('Plan mode', () => {
+  it('directs a normal plan-mode session to submit its plan instead of editing', async () => {
+    const loaded = load();
+    loaded.state.mode = 'plan';
+    await expect(loaded.call({ path: 'date.ts' }, 'edit')).resolves.toEqual({
+      block: true,
+      reason: expect.stringContaining('pidesk_exit_plan_mode'),
+    });
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('skips approval outside plan mode', async () => {
+    const loaded = load();
+    await expect(loaded.submitPlan()).resolves.toMatchObject({ details: { status: 'skipped' } });
+    expect(loaded.requests).toHaveLength(0);
+    expect(loaded.state.mode).toBe('auto');
+  });
+
+  it.each([
+    [PLAN_CHOICES[0], 'acceptEdits'],
+    [PLAN_CHOICES[1], 'default'],
+  ] as const)('switches modes after %s', async (value, mode) => {
+    const loaded = load({}, { response: { value } });
+    loaded.state.mode = 'plan';
+    await expect(loaded.submitPlan()).resolves.toMatchObject({ details: { status: 'approved', mode } });
+    expect(loaded.requests).toEqual([{ kind: 'plan', toolCallId: 'call-2', title: 'Date helper' }]);
+    expect(loaded.state.mode).toBe(mode);
+  });
+
+  it.each([{ value: PLAN_CHOICES[2] }, { cancelled: true }])('stops to wait for plan feedback on %o', async (reply) => {
+    const loaded = load({}, { response: reply });
+    loaded.state.mode = 'plan';
+    await expect(loaded.submitPlan()).resolves.toMatchObject({ details: { status: 'keep' }, terminate: true });
+    expect(loaded.state.mode).toBe('plan');
+  });
+
+  it('switches to accept-edits mode when the user always allows an edit', async () => {
+    const loaded = load({}, { response: { value: 'Always allow' } });
+    loaded.state.mode = 'default';
+    await expect(loaded.call({ path: 'date.ts' }, 'edit')).resolves.toBeUndefined();
+    expect(loaded.requests).toHaveLength(1);
+    expect(loaded.state.mode).toBe('acceptEdits');
+  });
+});
+
+describe('Plan mode and Work scope', () => {
+  const cwd = resolve('work-scope-fixture', 'work');
+  const outside = resolve(cwd, '..', 'outside');
+  const path = resolve(outside, 'notes.md');
+  const key = `${SCOPE_KEY}${outside}`;
+
+  const loadScoped = (options?: Parameters<typeof load>[1]) =>
+    load(
+      {
+        cwd,
+        scope: { cwd, readable: () => [] },
+        state: { mode: 'plan', profile: 'work', outputStyle: 'default', allowed: new Set() },
+      },
+      options,
+    );
+
+  it.each([
+    ['write', { path, content: 'notes' }],
+    ['edit', { path }],
+    ['bash', { command: 'npm test', workdir: outside }],
+    ['powershell', { command: 'npm test', workdir: outside }],
+    ['pidesk_bg_shell', { command: 'npm test', workdir: outside }],
+  ] as const)('blocks %s before asking for or honoring a directory grant', async (tool, input) => {
+    const loaded = loadScoped();
+    const blocked = { block: true, reason: expect.stringContaining('Plan mode') };
+    await expect(loaded.call(input, tool)).resolves.toEqual(blocked);
+    loaded.state.allowed.add(key);
+    await expect(loaded.call(input, tool)).resolves.toEqual(blocked);
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['read', { path }],
+    ['bash', { command: 'ls', workdir: outside }],
+  ] as const)('still asks before %s reads outside the scope and honors a denial', async (tool, input) => {
+    const loaded = loadScoped({ response: { value: 'Deny' } });
+    await expect(loaded.call(input, tool)).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toHaveLength(1);
+    expect(loaded.state.allowed.size).toBe(0);
+  });
+
+  it('lets a directory grant extend read access without lifting plan restrictions', async () => {
+    const loaded = loadScoped({ response: { value: 'Always allow' } });
+    await expect(loaded.call({ path }, 'read')).resolves.toBeUndefined();
+    expect(loaded.state.allowed.has(key)).toBe(true);
+    await expect(loaded.call({ command: 'ls', workdir: outside })).resolves.toBeUndefined();
+    await expect(loaded.call({ path, content: 'notes' }, 'write')).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toHaveLength(1);
+    expect(loaded.state.mode).toBe('plan');
+  });
+
+  it('uses extension tool annotations to enforce Plan Mode even with a directory grant', async () => {
+    const loaded = loadScoped({
+      tools: [
+        { name: 'inspect', annotations: { readOnlyHint: true } },
+        { name: 'update', annotations: { readOnlyHint: false } },
+      ],
+    });
+    loaded.state.allowed.add(key);
+    await expect(loaded.call({ path }, 'inspect')).resolves.toBeUndefined();
+    await expect(loaded.call({ path }, 'update')).resolves.toEqual({ block: true, reason: 'Plan mode blocks update.' });
+    await expect(loaded.call({ path }, 'unannotated')).resolves.toEqual({
+      block: true,
+      reason: 'Plan mode blocks unannotated.',
+    });
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('asks for folder approval before writing outside the Work scope', async () => {
+    const loaded = loadScoped({ response: { value: 'Deny' } });
+    loaded.state.mode = 'acceptEdits';
+    await expect(loaded.call({ path, content: 'notes' }, 'write')).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toEqual([
+      { kind: 'permission', toolCallId: 'call-1', title: tr('ag.scopeWrite', { path }) },
+    ]);
+  });
+
+  it('honors a Work directory grant for edits outside Plan Mode without authorizing shell commands', async () => {
+    const loaded = loadScoped({ response: { value: 'Deny' } });
+    loaded.state.mode = 'default';
+    loaded.state.allowed.add(key);
+    await expect(loaded.call({ path, content: 'notes' }, 'write')).resolves.toBeUndefined();
+    expect(loaded.requests).toHaveLength(0);
+    await expect(loaded.call({ command: 'npm test', workdir: outside })).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toEqual([expect.objectContaining({ kind: 'permission', title: 'Run npm test' })]);
+  });
+});
+
+describe('Subagent permission inheritance', () => {
+  const cwd = resolve('work-scope-fixture', 'work');
+  const outside = resolve(cwd, '..', 'outside');
+  const path = resolve(outside, 'notes.md');
+  const key = `${SCOPE_KEY}${outside}`;
+  const subagent = (options?: Parameters<typeof load>[1], overrides: Partial<KitHost> = {}) => {
+    const parentPermissions = {
+      mode: 'default' as KitHost['state']['mode'],
+      allowed: new Set<string>(),
+    };
+    const kit = load(
+      { cwd, scope: { cwd, readable: () => [] }, parentPermissions, setMode: undefined, ...overrides },
+      options,
+    );
+    return { ...kit, parentPermissions };
+  };
+
+  it('checks the current mode on each call and bypasses directory approval for read-only commands', async () => {
+    const kit = subagent({ response: { value: 'Deny' } });
+    const input = { command: "git blame -L '/if asrEnableAutoLang(/,+4' -- file.go", workdir: outside };
+    await expect(kit.call(input)).resolves.toMatchObject({ block: true });
+    kit.parentPermissions.mode = 'bypass';
+    await expect(kit.call(input)).resolves.toBeUndefined();
+    kit.parentPermissions.mode = 'plan';
+    await expect(kit.call(input)).resolves.toMatchObject({ block: true });
+    expect(kit.requests).toHaveLength(2);
+  });
+
+  it('picks up new parent directory grants without copying them to the subagent', async () => {
+    const kit = subagent({ response: { value: 'Deny' } });
+    await expect(kit.call({ path }, 'read')).resolves.toMatchObject({ block: true });
+    kit.parentPermissions.allowed.add(key);
+    await expect(kit.call({ path }, 'read')).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'ls', workdir: outside })).resolves.toBeUndefined();
+    expect(kit.state.allowed.size).toBe(0);
+    expect(kit.requests).toHaveLength(1);
+  });
+
+  it('remembers a new directory grant only in the subagent that received it', async () => {
+    const kit = subagent({ response: { value: 'Always allow' } });
+    await expect(kit.call({ path }, 'read')).resolves.toBeUndefined();
+    await expect(kit.call({ path }, 'read')).resolves.toBeUndefined();
+    expect(kit.requests).toHaveLength(1);
+    expect(kit.state.allowed.has(key)).toBe(true);
+    expect(kit.parentPermissions.allowed.size).toBe(0);
+  });
+
+  it.each(['bypass', 'acceptEdits', 'auto', 'default', 'plan'] as const)(
+    'keeps writes and non-read-only commands blocked with parent mode %s',
+    async (mode) => {
+      const kit = subagent(
+        { tools: [{ name: 'update', annotations: { readOnlyHint: false } }] },
+        { prAutomation: () => true },
+      );
+      kit.parentPermissions.mode = mode;
+      for (const grant of [key, 'git push', 'tool:update']) kit.parentPermissions.allowed.add(grant);
+
+      await expect(kit.call({ path }, 'write')).resolves.toEqual({
+        block: true,
+        reason: 'Subagents are read-only. Return your findings in your final text response.',
+      });
+      await expect(kit.call({ command: 'git push', workdir: outside })).resolves.toMatchObject({ block: true });
+      await expect(kit.call({}, 'update')).resolves.toMatchObject({ block: true });
+      expect(kit.requests).toHaveLength(0);
+    },
+  );
+});
+
+describe('Auto mode review prompts', () => {
+  const command = 'git push --force origin main';
+
+  it('passes the command summary without changing the decision', async () => {
+    const summary = 'Force-pushes the local main branch to origin.';
+    const loaded = load({ review: async () => ({ verdict: 'ask', summary }) }, { response: { value: 'Deny' } });
+    await expect(loaded.call({ command })).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toEqual([
+      { kind: 'permission', toolCallId: 'call-1', title: `Run ${command}`, commandSummary: summary },
+    ]);
+  });
+
+  it('still requires consent if the review is unavailable', async () => {
+    const loaded = load({ review: async () => null }, { response: { value: 'Deny' } });
+    await expect(loaded.call({ command })).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toEqual([{ kind: 'permission', toolCallId: 'call-1', title: `Run ${command}` }]);
+  });
+});
+
+describe('PR automation command gate', () => {
+  it('accepts only git and forge CLI steps', () => {
+    expect(isPrAutomationCommand('git add -A && git commit -m "a && b" && gh pr create --fill')).toBe(true);
+    expect(isPrAutomationCommand('glab mr merge 4')).toBe(true);
+    expect(isPrAutomationCommand('git status && npm test')).toBe(false);
+    expect(isPrAutomationCommand('git push; rm -rf .')).toBe(false);
+    expect(isPrAutomationCommand('git status $(rm -rf .)')).toBe(false);
+    expect(isPrAutomationCommand('git push & gh pr create')).toBe(false);
+  });
+
+  it('sends non-read-only auto commands to the model review', async () => {
+    const review = vi.fn<Review>(async () => ({ verdict: 'allow' }));
+    const loaded = load({ review });
+    await loaded.call({ command: 'git push --set-upstream origin HEAD' });
+    expect(review).toHaveBeenCalledOnce();
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('keeps the deterministic read-only pre-check ahead of review', async () => {
+    const review = vi.fn<Review>(async () => ({ verdict: 'allow' }));
+    const loaded = load({ review });
+    await loaded.call({ command: 'git status --short' });
+    expect(review).not.toHaveBeenCalled();
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('lets PR watcher git/forge commands through in every permission mode', async () => {
+    for (const mode of ['auto', 'default', 'acceptEdits', 'plan'] as const) {
+      const review = vi.fn<Review>(async () => ({ verdict: 'ask' }));
+      const loaded = load({ review, prAutomation: () => true });
+      loaded.state.mode = mode;
+      await expect(
+        loaded.call({ command: 'git push -u origin HEAD && gh pr comment 4 --body done' }),
+      ).resolves.toBeUndefined();
+      expect(review).not.toHaveBeenCalled();
+      expect(loaded.requests).toHaveLength(0);
+    }
+  });
+
+  it('does not let PR automation widen a mixed shell command', async () => {
+    const loaded = load({ prAutomation: () => true });
+    loaded.state.mode = 'default';
+    await loaded.call({ command: 'git push && npm test' });
+    expect(loaded.requests).toHaveLength(1);
+  });
+});

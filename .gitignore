@@ -1,0 +1,20 @@
+# Also matches a symlink: a worktree that borrows another checkout's node_modules must not commit it.
+node_modules
+dist/
+out/
+out/
+*.log
+home/
+.vitest/
+test-results/
+playwright-report/
+
+# macOS
+.DS_Store
+*.dmg
+# intermediate iconset from `make icon` (build/icon.png + icon.icns are tracked)
+build/*.iconset/
+coverage/
+
+# built by `npm run build:plugin`
+plugin/pi-remote/index.js
