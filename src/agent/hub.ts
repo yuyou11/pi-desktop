@@ -2,6 +2,7 @@
 // AgentSessionRuntime, so /clear and forks can replace it), plus the session
 // metadata, worktrees, CLI-session import and naming around it.
 import { tr } from '@shared/i18n/runtime';
+import { userProfilePrompt } from '@shared/user-profile';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -177,6 +178,7 @@ import { ActivityRecorder } from './activity';
 import { Store } from './store';
 import { ProjectBook } from './remote/workspace';
 import { PersonaBook } from './personas';
+import { readUserProfile, writeUserProfile } from './user-profile';
 import { editProject, projectContext, remember } from './work-project';
 import type { WorkScope } from './work-scope';
 import * as prediction from './suggest';
@@ -647,6 +649,15 @@ export class SessionHub {
     return getSupportedThinkingLevels(model) as ThinkingLevel[];
   }
 
+  /** The user's own profile as Settings shows it (see `@shared/user-profile`). */
+  userProfile(): string {
+    return readUserProfile(this.opts.dataDir);
+  }
+  /** Replaces the profile; every session picks it up on its next turn. */
+  saveUserProfile(text: string): string {
+    return writeUserProfile(this.opts.dataDir, text);
+  }
+
   // ------------------------------------------------------------ lifecycle
 
   /** A title passed by the caller is a user choice, unless it is marked as a placeholder (`autoName`). */
@@ -1077,6 +1088,10 @@ export class SessionHub {
       persona: {
         // Read fresh every turn: editing or removing the card applies to its sessions at once.
         card: () => hub.personas.get(hub.meta(live.id).personaId),
+      },
+      user: {
+        // Read fresh every turn: saving the profile in Settings applies to the next message everywhere.
+        text: () => userProfilePrompt(readUserProfile(hub.opts.dataDir)),
       },
       review: (command, cwd, signal) => hub.reviewCommand(live, command, cwd, signal),
       prAutomation: () => live.prAutomation && live.prTurnAllowed?.() === true,

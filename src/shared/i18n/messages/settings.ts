@@ -3,12 +3,30 @@ import { defineMessages } from '../define';
 export const settings = defineMessages({
   'settings.title': { en: 'Settings', zh: '设置' },
   'settings.section.appearance': { en: 'Appearance', zh: '外观' },
+  'settings.section.profile': { en: 'About you', zh: '关于我' },
   'settings.section.general': { en: 'General', zh: '通用' },
   'settings.section.models': { en: 'Models', zh: '模型管理' },
   'settings.section.projects': { en: 'Projects & folders', zh: '项目与文件夹' },
   'settings.section.remote': { en: 'Remote', zh: '远程' },
   'settings.section.storage': { en: 'Object storage', zh: '对象存储' },
   'settings.section.about': { en: 'About', zh: '关于' },
+
+  'profile.title': { en: 'About you', zh: '关于我' },
+  'profile.sub': {
+    en: 'Who you are, how you want to be addressed, and the habits you expect. Shared with every conversation.',
+    zh: '你是谁、希望怎么称呼你、有哪些习惯。每个会话都会带上这些。',
+  },
+  'profile.placeholder': {
+    en: 'Name: …\n\nPreferences: …',
+    zh: '称呼：…\n\n偏好：…',
+  },
+  'profile.hint': {
+    en: 'Read as background before each reply; an edit applies to the next message.',
+    zh: '每次回复前都会读一遍，保存后下一句话就生效。',
+  },
+  'profile.count': { en: '{n} / {max} characters', zh: '{n} / {max} 字符' },
+  'profile.save': { en: 'Save', zh: '保存' },
+  'profile.saved': { en: 'Saved', zh: '已保存' },
 
   'settings.showInFinder': { en: 'Show in Finder', zh: '在 Finder 中显示' },
   'settings.showInExplorer': { en: 'Show in File Explorer', zh: '在资源管理器中显示' },

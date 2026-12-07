@@ -338,4 +338,21 @@ describe('SessionHub model admin', () => {
     expect(modelsJson().providers.gone).toBeUndefined();
     expect(authJson().gone).toBeUndefined();
   });
+
+  it('reports a built-in provider’s own models so the user can keep just the ones they want', async () => {
+    const found = hub.admin.providerModels('openai');
+    expect(found.baseUrl).toContain('openai');
+    expect(found.models.length).toBeGreaterThan(0);
+    expect(found.models[0]).toMatchObject({ id: expect.any(String), source: 'endpoint' });
+    expect(() => hub.admin.providerModels('no-such-provider')).toThrow(/no-such-provider/);
+
+    // What the chooser saves: a built-in override holding only the picked model.
+    const kept = found.models[0];
+    const saved = await hub.admin.saveEndpoint({ id: 'openai', baseUrl: found.baseUrl, api: '', models: [kept] });
+    expect(saved.errors).toEqual([]);
+    const override = saved.endpoints.find((item) => item.id === 'openai')!;
+    expect(override.builtin).toBe(true);
+    expect(override.models.map((model) => model.id)).toEqual([kept.id]);
+    expect(modelsJson().providers.openai.models).toHaveLength(1);
+  });
 });

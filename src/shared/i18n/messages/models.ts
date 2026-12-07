@@ -45,6 +45,12 @@ export const models = defineMessages({
   'models.catalogRefreshed': { en: 'Model catalog refreshed', zh: '模型目录已刷新' },
   'models.endpointRemoved': { en: 'Removed endpoint {name}', zh: '已删除端点 {name}' },
   'models.relogin': { en: 'Sign in again', zh: '重新登录' },
+  'models.chooseModels': { en: 'Choose models', zh: '选择模型' },
+  'models.chooseModelsTitle': { en: 'Models to keep from {name}', zh: '保留 {name} 的哪些模型' },
+  'models.chooseModelsNoUrl': {
+    en: '{name} has no single base URL, so its model list cannot be restricted here',
+    zh: '{name} 没有统一的接口地址，无法在这里限定模型',
+  },
   'models.changeKey': { en: 'Change key', zh: '更换密钥' },
   'models.signOut': { en: 'Sign out', zh: '退出' },
   'models.signIn': { en: 'Sign in', zh: '登录' },

@@ -1068,6 +1068,13 @@ export interface ModelCatalogInfo {
   errors: string[];
 }
 
+/** A provider's own connection details and models, for the chooser that restricts a built-in provider. */
+export interface ProviderModels {
+  /** The provider's base URL; empty when pi derives it per model or per region. */
+  baseUrl: string;
+  models: EndpointModel[];
+}
+
 /** What the endpoint editor sends back to the host. */
 export interface EndpointDraft {
   id: string;
@@ -1614,6 +1621,9 @@ export interface Api {
   'web:save'(draft: WebSearchDraft): WebSearchInfo;
   /** One test search with the saved key, or with `key` when the form holds an unsaved one. */
   'web:test'(engine: SearchEngine, key?: string): void;
+  // ---- the user's own profile (Settings → About you, added to every turn's prompt)
+  'user:get'(): string;
+  'user:save'(text: string): string;
   // ---- model request log (what was sent to the vendors, how much it used)
   'requests:getSettings'(): RequestHookSettings;
   'requests:saveSettings'(draft: Partial<RequestHookSettings>): RequestHookSettings;
@@ -1634,6 +1644,8 @@ export interface Api {
   'models:endpointSave'(draft: EndpointDraft): ModelCatalogInfo;
   'models:endpointRemove'(id: string): ModelCatalogInfo;
   'models:endpointDiscover'(draft: EndpointDraft): EndpointDiscovery;
+  /** A provider's models and base URL, so Settings can restrict a built-in provider to a subset. */
+  'models:providerModels'(provider: string): ProviderModels;
   /** Reload models.json and refresh pi's catalogs + the models.dev metadata cache. */
   'models:refresh'(): ModelCatalogInfo;
   /** IM channels that drive sessions from a chat app (Telegram today). */
@@ -1775,6 +1787,8 @@ export const HOST_CHANNELS = [
   'web:get',
   'web:save',
   'web:test',
+  'user:get',
+  'user:save',
   'requests:getSettings',
   'requests:saveSettings',
   'requests:list',
@@ -1790,6 +1804,7 @@ export const HOST_CHANNELS = [
   'models:endpointSave',
   'models:endpointRemove',
   'models:endpointDiscover',
+  'models:providerModels',
   'models:refresh',
   'channels:state',
   'channels:save',

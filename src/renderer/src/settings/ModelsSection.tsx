@@ -17,7 +17,7 @@ import {
   Trash2Icon,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AuthType, EndpointInfo, ModelCatalogInfo, ProviderInfo } from '@shared/protocol';
+import type { AuthType, EndpointInfo, ModelCatalogInfo, ProviderInfo, ProviderModels } from '@shared/protocol';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -107,6 +107,7 @@ export function ModelsSection() {
   const [login, setLogin] = useState<{ provider: string; providerName: string; authType: AuthType } | null>(null);
   const [auth, setAuth] = useState<AuthUiState>({});
   const [editor, setEditor] = useState<{ endpoint: EndpointInfo | null; model?: string } | null>(null);
+  const [chooser, setChooser] = useState<{ provider: ProviderInfo; found: ProviderModels } | null>(null);
   const [deleting, setDeleting] = useState<EndpointInfo | null>(null);
   const metadataRetried = useRef(false);
 
@@ -166,6 +167,20 @@ export function ModelsSection() {
     };
   }, [load, t]);
 
+  /**
+   * Restrict a provider to the models the user picks: the chooser starts from the provider's whole
+   * catalog (so unchecking is the gesture, not adding) and saving writes a normal models.json override.
+   */
+  const chooseModels = async (provider: ProviderInfo) => {
+    try {
+      const found = await call('models:providerModels', provider.id);
+      if (!found.baseUrl) return toast.error(t('models.chooseModelsNoUrl', { name: provider.name }));
+      setChooser({ provider, found });
+    } catch (err) {
+      toast.error(errText(err));
+    }
+  };
+
   const startLogin = async (provider: ProviderInfo, authType: AuthType) => {
     setAuth({ progress: t('models.preparingLogin') });
     setLogin({ provider: provider.id, providerName: provider.name, authType });
@@ -176,6 +191,9 @@ export function ModelsSection() {
           ? t('models.signedIn', { name: provider.name })
           : t('models.keySaved', { name: provider.name }),
       );
+      // A key on a gateway (OpenCode Go and friends) exposes its whole catalog at once. Ask which models
+      // the user actually wants before the picker fills up with all of them.
+      if (authType === 'api_key' && provider.models > 1) void chooseModels(provider);
     } catch (err) {
       const message = errText(err);
       if (!/cancel/i.test(message)) toast.error(message);
@@ -275,6 +293,11 @@ export function ModelsSection() {
     if (provider.configured) {
       return (
         <div className="flex shrink-0 items-center gap-1">
+          {provider.models > 1 && (
+            <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void chooseModels(provider)}>
+              {t('models.chooseModels')}
+            </Button>
+          )}
           {((provider.authType === 'oauth' && provider.oauth) || (provider.authType === 'api_key' && canKey)) && (
             <Button
               size="sm"
@@ -645,6 +668,31 @@ export function ModelsSection() {
           onSaved={(next) => {
             setCatalog(next);
             setEditor(null);
+          }}
+        />
+      )}
+
+      {chooser && (
+        // The same editor, opened on the provider's own entry: its models start checked, so the user
+        // only unchecks what they do not want, and saving writes the override.
+        <EndpointDialog
+          endpoint={{
+            id: chooser.provider.id,
+            name: chooser.provider.name,
+            baseUrl: chooser.found.baseUrl,
+            api: '',
+            builtin: true,
+            keySet: true,
+            keySource: chooser.provider.source,
+            models: chooser.found.models,
+            extra: [],
+          }}
+          catalogAt={catalog?.catalogAt ?? null}
+          title={t('models.chooseModelsTitle', { name: chooser.provider.name })}
+          onClose={() => setChooser(null)}
+          onSaved={(next) => {
+            setCatalog(next);
+            setChooser(null);
           }}
         />
       )}

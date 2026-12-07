@@ -106,6 +106,11 @@ export const agent = defineMessages({
     zh: '只能删除个人或项目技能文件夹里的技能。插件带来的技能请移除插件。',
   },
   'ag.skillExists': { en: 'A skill named {name} already exists', zh: '已经有名为 {name} 的技能' },
+  'ag.userProfileTooLong': {
+    en: 'The profile is longer than {n} characters',
+    zh: '关于我的内容超过 {n} 个字符',
+  },
+  'ag.unknownProvider': { en: 'pi does not know a provider called {id}', zh: 'pi 里没有名为 {id} 的提供方' },
   'ag.onlyMdJson': { en: 'Only Markdown or JSON files can be viewed', zh: '只能查看 Markdown 或 JSON 文件' },
   'ag.truncated': { en: '…(truncated)', zh: '…（已截断）' },
   'ag.bashEmpty': { en: 'Type a command after “!”', zh: '“!”后面要写命令' },

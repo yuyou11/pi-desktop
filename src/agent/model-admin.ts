@@ -5,7 +5,16 @@ import { tr } from '@shared/i18n/runtime';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import type { AuthEvent, AuthPrompt, AuthType, EndpointDraft, HostEvent, ModelCatalogInfo } from '@shared/protocol';
+import type {
+  AuthEvent,
+  AuthPrompt,
+  AuthType,
+  EndpointDraft,
+  EndpointModel,
+  HostEvent,
+  ModelCatalogInfo,
+  ProviderModels,
+} from '@shared/protocol';
 import { discoverModels, EndpointStore, validProviderId } from './endpoints';
 import { appCacheDir } from './app-paths';
 import { ModelsDevCatalog } from './models-dev';
@@ -388,6 +397,38 @@ export class ModelAdmin {
     return {
       models: found.models.map((model) => alignModel(model, this.dev.lookup(model.id, id))),
       error: found.error,
+    };
+  }
+
+  /**
+   * A provider's own models and base URL, for the chooser that keeps a built-in provider to the models
+   * the user picked. Saving the result writes a normal models.json override, so nothing here is special.
+   */
+  providerModels(providerId: string): ProviderModels {
+    const models = this.opts.models();
+    const provider = models.getProvider(providerId);
+    if (!provider) throw new Error(tr('ag.unknownProvider', { id: providerId }));
+    return {
+      baseUrl: provider.baseUrl ?? '',
+      models: models.getModels(providerId).map((model) =>
+        alignModel(
+          {
+            id: model.id,
+            name: model.name,
+            // pi's models.json keeps a model's own protocol and URL (OpenCode Go serves several).
+            api: model.api,
+            baseUrl: model.baseUrl,
+            contextWindow: model.contextWindow,
+            maxTokens: model.maxTokens,
+            reasoning: model.reasoning,
+            thinkingLevelMap: model.thinkingLevelMap,
+            input: model.input?.length ? [...model.input] : undefined,
+            cost: model.cost,
+            source: 'endpoint',
+          } satisfies EndpointModel,
+          this.dev.lookup(model.id, providerId),
+        ),
+      ),
     };
   }
 

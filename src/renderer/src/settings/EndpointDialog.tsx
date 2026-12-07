@@ -124,6 +124,7 @@ export function EndpointDialog({
   endpoint,
   initialModel,
   catalogAt,
+  title,
   onClose,
   onSaved,
 }: {
@@ -132,6 +133,8 @@ export function EndpointDialog({
   /** Open this model's parameter editor straight away (the model list's row button). */
   initialModel?: string;
   catalogAt: number | null;
+  /** Overrides the default add/edit heading, for a caller that opens this for one thing only. */
+  title?: string;
   onClose: () => void;
   onSaved: (catalog: ModelCatalogInfo) => void;
 }) {
@@ -254,7 +257,7 @@ export function EndpointDialog({
       <DialogContent className="flex max-h-[86vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {editing ? t('endpoint.editTitle', { name: endpoint!.name }) : t('endpoint.addTitle')}
+            {title ?? (editing ? t('endpoint.editTitle', { name: endpoint!.name }) : t('endpoint.addTitle'))}
           </DialogTitle>
           <DialogDescription>{t('endpoint.desc')}</DialogDescription>
         </DialogHeader>

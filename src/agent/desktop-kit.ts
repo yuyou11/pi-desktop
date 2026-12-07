@@ -177,6 +177,10 @@ export interface KitHost {
   persona?: {
     card(): PersonaCard | undefined;
   };
+  /** The user's own profile from Settings, read fresh every turn (see `@shared/user-profile`). */
+  user?: {
+    text(): string | null;
+  };
   /** The project this session runs in (Work or Code): its standing context each turn, and its memory; omit it for sessions in no project. */
   project?: {
     context(): string | null;
@@ -620,8 +624,9 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       // Named sections, not one appended blob: pi keeps them separate in the transcript, diffs only
       // what changed, and withdraws the persona when its card is cleared or deleted.
       applyTurnPrompt(event.systemPromptOptions, {
-        // Read fresh each turn, so an edit on the Personas or Projects page applies at once.
+        // Read fresh each turn, so an edit on the Personas, About you or Projects page applies at once.
         persona: host.persona?.card() ?? null,
+        user: host.user?.text() ?? null,
         project: host.project?.context() ?? null,
         style: style !== 'default' ? STYLE_PROMPTS[style] : null,
       });

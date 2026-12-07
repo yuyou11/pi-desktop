@@ -210,6 +210,8 @@ export function sessionHandlers(
     'web:get': withHub((h) => h.web.info()),
     'web:save': withHub((h, draft) => h.web.save(draft)),
     'web:test': withHub((h, engine, key) => h.web.test(engine, key)),
+    'user:get': withHub((h) => h.userProfile()),
+    'user:save': withHub((h, text) => h.saveUserProfile(text)),
     'models:list': withHub((h) => h.listModels()),
     'models:levels': withHub((h, model) => h.thinkingLevels(model)),
     'models:catalog': withHub((h) => h.admin.catalog()),
@@ -220,6 +222,7 @@ export function sessionHandlers(
     'models:endpointSave': withHub((h, draft) => h.admin.saveEndpoint(draft)),
     'models:endpointRemove': withHub((h, id) => h.admin.removeEndpoint(id)),
     'models:endpointDiscover': withHub((h, draft) => h.admin.discover(draft)),
+    'models:providerModels': withHub((h, provider) => h.admin.providerModels(provider)),
     'models:refresh': withHub((h) => h.admin.refresh()),
   };
 }

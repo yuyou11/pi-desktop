@@ -50,6 +50,8 @@ export const appUploadsDir = (dataDir: string) => path.join(dataDir, 'uploads');
 export const appObjectStorageFile = (dataDir: string) => path.join(dataDir, 'object-storage.json');
 /** The web search engine choice and the user's API keys for them (see `@shared/web-search`). */
 export const appWebSearchFile = (dataDir: string) => path.join(dataDir, 'web-search.json');
+/** The user's own profile, added to every turn's prompt (see `@shared/user-profile`). */
+export const appUserProfileFile = (dataDir: string) => path.join(dataDir, 'user.md');
 /** One JSONL file per local day of the model request log (see `@shared/request-log`). */
 export const appRequestLogDir = (dataDir: string) => path.join(dataDir, 'request-log');
 /** The request hook's own settings. */

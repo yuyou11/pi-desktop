@@ -16,6 +16,7 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
   Trash2Icon,
+  UserRoundIcon,
   Volume2Icon,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -88,11 +89,13 @@ import { StorageSection } from './StorageSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { UpdateSection } from './UpdateSection';
 import { WebSearchSection } from './WebSearchSection';
+import { UserProfileSection } from './UserProfileSection';
 import { Group, Heading, Panel, Row, groupDomId } from './ui';
 
 type Section =
   | 'appearance'
   | 'general'
+  | 'profile'
   | 'shortcuts'
   | 'work'
   | 'code'
@@ -109,6 +112,7 @@ interface GroupNode {
 }
 const SECTIONS: { id: Section; label: MessageKey | null; icon: ReactNode; groups?: GroupNode[] }[] = [
   { id: 'appearance', label: 'settings.section.appearance', icon: <MoonIcon className="size-4" /> },
+  { id: 'profile', label: 'settings.section.profile', icon: <UserRoundIcon className="size-4" /> },
   {
     id: 'general',
     label: 'settings.section.general',
@@ -710,6 +714,8 @@ export function SettingsApp() {
         </Panel>
       </>
     );
+  } else if (section === 'profile') {
+    body = <UserProfileSection />;
   } else if (section === 'general') {
     body = (
       <>
