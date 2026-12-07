@@ -7,7 +7,7 @@
 
 import type { MessageKey } from './i18n';
 
-export const SEARCH_ENGINES = ['exa', 'brave', 'tavily', 'serper'] as const;
+export const SEARCH_ENGINES = ['exa', 'brave', 'tavily', 'serper', 'deepseek'] as const;
 export type SearchEngine = (typeof SEARCH_ENGINES)[number];
 
 /** Engines that answer without a key (rate-limited); a key, when saved, raises the limits. */
@@ -22,6 +22,7 @@ export const ENGINE_INFO: Record<SearchEngine, { label: string; free: MessageKey
   brave: { label: 'Brave Search', free: 'web.free.brave', signup: 'https://api-dashboard.search.brave.com/app/keys' },
   tavily: { label: 'Tavily', free: 'web.free.tavily', signup: 'https://app.tavily.com/home' },
   serper: { label: 'Serper', free: 'web.free.serper', signup: 'https://serper.dev/api-keys' },
+  deepseek: { label: 'DeepSeek', free: 'web.free.deepseek', signup: 'https://platform.deepseek.com/api_keys' },
 };
 
 export const SEARCH_FRESHNESS = ['day', 'week', 'month', 'year'] as const;

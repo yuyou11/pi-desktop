@@ -31,4 +31,8 @@ export const web = defineMessages({
     zh: '每月 1000 次免费，专为 AI 检索设计',
   },
   'web.free.serper': { en: 'Free credits on sign-up; Google results', zh: '注册赠送免费额度，Google 搜索结果' },
+  'web.free.deepseek': {
+    en: 'DeepSeek’s own index; billed per successful search',
+    zh: 'DeepSeek 自研索引，按成功搜索次数计费',
+  },
 });

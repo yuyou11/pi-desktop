@@ -48,6 +48,9 @@ type Adapter = (key: string, q: SearchQuery, signal?: AbortSignal) => Promise<Se
 
 const EXA_MCP_URL = 'https://mcp.exa.ai/mcp';
 const MCP_RESULT_SEPARATOR = '\n\n---\n\n';
+/** DeepSeek's Search API rejects a query longer than 128 characters and a count above 50. */
+const DEEPSEEK_MAX_QUERY = 128;
+const DEEPSEEK_MAX_RESULTS = 50;
 
 /** Exa's keyless MCP endpoint: one JSON-RPC call, answered as an event stream (or plain JSON). */
 async function exaKeyless(q: SearchQuery, signal?: AbortSignal): Promise<SearchHit[]> {
@@ -187,6 +190,29 @@ const ADAPTERS: Record<SearchEngine, Adapter> = {
       url: r.link,
       date: r.date,
       snippet: clip(r.snippet, WEB_LIMITS.snippet),
+    }));
+  },
+
+  async deepseek(key, q, signal) {
+    // Its Search API takes the operators inside the query: `site:` for domains, `after:` for freshness.
+    // The operators keep their room when the user's own query has to be cut at the 128-character cap.
+    const sites = q.domains?.length ? ` (${q.domains.map((d) => `site:${d}`).join(' OR ')})` : '';
+    const after = q.freshness
+      ? ` after:${new Date(Date.now() - FRESHNESS_DAYS[q.freshness] * DAY_MS).toISOString().slice(0, 10)}`
+      : '';
+    const tail = sites + after;
+    const query = q.query.slice(0, Math.max(1, DEEPSEEK_MAX_QUERY - tail.length)) + tail;
+    const data = await postJson(
+      'https://api.deepseek.com/v1/tools/search',
+      { Authorization: `Bearer ${key}` },
+      { query, count: Math.min(q.maxResults, DEEPSEEK_MAX_RESULTS) },
+      signal,
+    );
+    return (data.results ?? []).map((r: any): SearchHit => ({
+      title: r.title || r.url,
+      url: r.url,
+      date: r.date?.slice(0, 10),
+      snippet: clip(r.summary || r.snippet, WEB_LIMITS.snippet),
     }));
   },
 };

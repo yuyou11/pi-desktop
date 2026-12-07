@@ -69,6 +69,32 @@ describe('WebSearch', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe('https://mcp.exa.ai/mcp');
   });
 
+  it('searches DeepSeek with its query operators and prefers the long summary', async () => {
+    const web = new WebSearch(dir);
+    web.save({ engine: 'deepseek', keys: { deepseek: 'd' } });
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      json({
+        results: [
+          { title: 'A', url: 'https://a.test', summary: 'long', snippet: 'short', date: '2026-02-03T00:00:00+00:00' },
+          { title: '', url: 'https://b.test', summary: '', snippet: 'short only', date: null },
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const out = await web.search({ ...q, domains: ['a.test'], freshness: 'week' });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://api.deepseek.com/v1/tools/search');
+    const init = fetchMock.mock.calls[0]![1]!;
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer d');
+    const body = JSON.parse(String(init.body)) as { query: string; count: number };
+    expect(body.query).toMatch(/^pi desktop \(site:a\.test\) after:\d{4}-\d{2}-\d{2}$/);
+    expect(body.count).toBe(3);
+    expect(out.hits).toEqual([
+      { title: 'A', url: 'https://a.test', date: '2026-02-03', snippet: 'long' },
+      { title: 'https://b.test', url: 'https://b.test', date: undefined, snippet: 'short only' },
+    ]);
+  });
+
   it('needs a key for a fixed engine that has none, and keeps or removes keys on save', async () => {
     const web = new WebSearch(dir);
     web.save({ engine: 'brave', keys: {} });
