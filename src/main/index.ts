@@ -121,10 +121,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PRELOAD = path.join(here, '../preload/index.js');
 const RENDERER = path.join(here, '../renderer');
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
-// A packaged app takes its window icon from the executable; an unpackaged one would show Electron's.
-const WINDOW_ICON = app.isPackaged
-  ? path.join(process.resourcesPath, 'icon.png')
-  : path.join(here, '../../build/icon-win.png');
+// A packaged app carries resources/icon.png (extraResources); an unpackaged one would show Electron's.
+// Tests load this module without Electron's resourcesPath, so keep that case icon-less rather than fail.
+const WINDOW_ICON = !app.isPackaged
+  ? path.join(here, '../../build/icon-win.png')
+  : process.resourcesPath
+    ? path.join(process.resourcesPath, 'icon.png')
+    : undefined;
 
 app.setName('Pi Desktop');
 configureWindowsAppId(app, process.platform);
