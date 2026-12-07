@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Generates build/icon.png (1024×1024), build/icon-win.png (same mark, nearly full-bleed: Windows
-// does not crop the margin the macOS squircle needs) and, on macOS, build/icon.icns.
+// does not crop the margin the macOS squircle needs), build/icons/ (the Linux hicolor sizes) and,
+// on macOS, build/icon.icns.
 // Dependency-free on purpose: the shape is drawn with signed distance fields
 // and encoded as PNG by hand, so `make icon` works before `npm install`.
 import fs from 'node:fs';
@@ -46,8 +47,9 @@ const INK = hex('#fffdf9');
 
 const MAC_INSET = 100; // transparent margin around the macOS squircle
 const WIN_INSET = 24; // taskbar and title bar draw the icon edge to edge
-const C = SIZE / 2;
 const RADIUS = 185;
+/** The sizes Linux icon themes index; 1024 is not in hicolor's index.theme, so it alone is invisible. */
+const LINUX_ICONS = [16, 24, 32, 48, 64, 128, 256, 512];
 
 // The π mark, in icon coordinates.
 const GLYPH = [
@@ -58,20 +60,21 @@ const GLYPH = [
   [564, 655, 652, 655, 18], // right foot
 ];
 
-function render(INSET) {
-  const HALF = (SIZE - INSET * 2) / 2;
+function render(inset, size = SIZE) {
+  const C = size / 2;
+  const HALF = (size - inset * 2) / 2;
   // The glyph and corner radius are authored for MAC_INSET; scale them with the body.
   const k = HALF / ((SIZE - MAC_INSET * 2) / 2);
   const rad = (v) => v * k;
-  const at = (v) => C + (v - C) * k;
-  const rgba = Buffer.alloc(SIZE * SIZE * 4);
-  for (let y = 0; y < SIZE; y++) {
+  const at = (v) => C + (v - SIZE / 2) * k;
+  const rgba = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
     // Gradient + highlight are constant per row, so they are computed once.
-    const t = clamp((y - INSET) / (HALF * 2), 0, 1);
+    const t = clamp((y - inset) / (HALF * 2), 0, 1);
     const base = TOP.map((v, i) => mix(v, BOTTOM[i], t));
     const gloss = 0.16 * Math.max(0, 1 - t * 2.6); // soft light from the top
     const shade = 0.06 * Math.max(0, (t - 0.72) / 0.28); // slight foot shading
-    for (let x = 0; x < SIZE; x++) {
+    for (let x = 0; x < size; x++) {
       const body = cover(sdRoundRect(x, y, C, C, HALF, HALF, rad(RADIUS)));
       if (body <= 0) continue;
       let r = mix(base[0], 255, gloss);
@@ -92,7 +95,7 @@ function render(INSET) {
       g = mix(g, INK[1], glyph);
       b = mix(b, INK[2], glyph);
 
-      const i = (y * SIZE + x) * 4;
+      const i = (y * size + x) * 4;
       rgba[i] = Math.round(r);
       rgba[i + 1] = Math.round(g);
       rgba[i + 2] = Math.round(b);
@@ -188,4 +191,15 @@ fs.writeFileSync(pngPath, png(render(MAC_INSET), SIZE, SIZE));
 console.log(`build/icon.png written (${SIZE}×${SIZE})`);
 fs.writeFileSync(path.join(OUT_DIR, 'icon-win.png'), png(render(WIN_INSET), SIZE, SIZE));
 console.log('build/icon-win.png written');
+
+// Linux launchers look the icon up by size; hicolor does not declare 1024x1024, so ship the sizes
+// its index actually lists. electron-builder reads this directory and installs each file.
+const iconsDir = path.join(OUT_DIR, 'icons');
+fs.rmSync(iconsDir, { recursive: true, force: true });
+fs.mkdirSync(iconsDir, { recursive: true });
+for (const size of LINUX_ICONS) {
+  const inset = Math.round((MAC_INSET * size) / SIZE);
+  fs.writeFileSync(path.join(iconsDir, `${size}x${size}.png`), png(render(inset, size), size, size));
+}
+console.log(`build/icons/ written (${LINUX_ICONS.join(', ')})`);
 writeIcns(pngPath);

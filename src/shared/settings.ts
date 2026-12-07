@@ -45,8 +45,6 @@ export const DEFAULT_SETTINGS: Settings = {
   pet: true,
   petSkin: DEFAULT_PET_ID,
   terminalShell: null,
-  autoUpdateCheck: true,
-  ignoredUpdate: null,
   terminalContextLines: TERMINAL_DEFAULT_LINES,
   idleResetMinutes: IDLE_RESET_DEFAULT_MINUTES,
   idleResetModels: {},

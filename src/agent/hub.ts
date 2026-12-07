@@ -176,6 +176,7 @@ import { pickSideModel } from './side-model';
 import { ActivityRecorder } from './activity';
 import { Store } from './store';
 import { ProjectBook } from './remote/workspace';
+import { PersonaBook } from './personas';
 import { editProject, projectContext, remember } from './work-project';
 import type { WorkScope } from './work-scope';
 import * as prediction from './suggest';
@@ -435,6 +436,8 @@ export class SessionHub {
   private readonly store: Store;
   /** The Work projects, kept in the same store the app's Projects page edits. */
   readonly projects: ProjectBook;
+  /** Persona cards a session can adopt; covers sit beside the sessions. */
+  readonly personas: PersonaBook;
   /** What the user did each day; fed by the handlers, so tasks, peers and PR watches never count. */
   readonly activity: ActivityRecorder;
   /** The user's S3-compatible bucket, for everything the app keeps off this machine. */
@@ -478,6 +481,7 @@ export class SessionHub {
     this.store = new Store(opts.dataDir);
     this.prBar = normalizePrBar(this.storedSettings().prBar);
     this.projects = new ProjectBook(this.store, (resource) => this.resourceChanged(resource));
+    this.personas = new PersonaBook(this.store, opts.dataDir);
     this.activity = new ActivityRecorder(this.store);
     this.storage = new ObjectStorage(opts.dataDir);
     this.artifacts = new ArtifactService(opts.dataDir, this.storage);
@@ -733,6 +737,7 @@ export class SessionHub {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       pr: null,
+      personaId: opts.personaId ?? null,
       ...(opts.parentId ? { parentId: opts.parentId } : {}),
     } satisfies Partial<SessionMeta>;
     let meta: SessionMeta;
@@ -1069,6 +1074,10 @@ export class SessionHub {
       state: live.kit,
       cwd: this.meta(live.id).cwd,
       scope: hub.workScope(live.id),
+      persona: {
+        // Read fresh every turn: editing or removing the card applies to its sessions at once.
+        card: () => hub.personas.get(hub.meta(live.id).personaId),
+      },
       review: (command, cwd, signal) => hub.reviewCommand(live, command, cwd, signal),
       prAutomation: () => live.prAutomation && live.prTurnAllowed?.() === true,
       setCiWatch:
@@ -2482,6 +2491,11 @@ export class SessionHub {
       }
     }
     if (patch.pinned !== undefined) m.pinned = patch.pinned || undefined;
+    if (patch.personaId !== undefined) {
+      // The card is read fresh each turn, so switching it applies to the next message, not this one.
+      if (patch.personaId && !this.personas.get(patch.personaId)) throw new Error(tr('personas.missing'));
+      m.personaId = patch.personaId || null;
+    }
     if (patch.prAuto) {
       const a = patch.prAuto;
       if ((a.fixCi && !allowsPrRepair(this.prBar)) || (a.merge && (!this.prBar.enabled || !this.prBar.autoMerge)))

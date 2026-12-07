@@ -1,6 +1,6 @@
 // Settings window. Every value comes from the main process (single source of
 // truth), so the main window and this one can never disagree.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   BrainIcon,
   ChevronRightIcon,
@@ -10,7 +10,7 @@ import {
   FolderIcon,
   InfoIcon,
   KeyboardIcon,
-  MonitorSmartphoneIcon,
+  MessageCircleIcon,
   MoonIcon,
   PlusIcon,
   SettingsIcon,
@@ -33,8 +33,8 @@ import type {
 } from '@shared/protocol';
 import { LOCALES, LOCALE_NAMES, type LanguageSetting, type MessageKey } from '@shared/i18n';
 import {
-  PALETTES,
   CODE_PROJECT_POLICIES,
+  PALETTE_BG,
   UI_DENSITIES,
   AUTO_REVIEW_DEFAULT_TIMEOUT,
   AUTO_REVIEW_MAX_TIMEOUT,
@@ -47,7 +47,7 @@ import {
   UI_FONT_SIZE_MAX,
   UI_FONT_SIZE_MIN,
 } from '@shared/protocol';
-import { BUILTIN_PETS, BUILTIN_PET_IDS, DEFAULT_PET_ID } from '@shared/pets';
+import { BUILTIN_PETS, BUILTIN_PET_IDS, DEFAULT_PET_ID, allPets } from '@shared/pets';
 import { PET_SOUND_EVENTS, SOUND_EVENTS } from '@shared/sounds';
 import { useCopy } from '@/components/common/Copy';
 import { WindowControls } from '@/components/common/WindowControls';
@@ -69,7 +69,7 @@ import { petVoices, previewSound } from '@/lib/sounds';
 import { resolveCodeProject } from '@/lib/code-project';
 import { applyTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import { allPets, PetSprite } from '@/components/composer/Clawd';
+import { PetSprite } from '@/components/composer/Clawd';
 import { ContextSection } from './ContextSection';
 import {
   normalizePrBar,
@@ -83,7 +83,7 @@ import { FontPicker } from './FontPicker';
 import { ModelPicker } from './ModelPicker';
 import { ModelsSection } from './ModelsSection';
 import { PrivacySection } from './PrivacySection';
-import { RemoteSection } from './RemoteSection';
+import { ChannelsSection } from './ChannelsSection';
 import { StorageSection } from './StorageSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { UpdateSection } from './UpdateSection';
@@ -99,7 +99,7 @@ type Section =
   | 'models'
   | 'projects'
   | 'privacy'
-  | 'remote'
+  | 'channels'
   | 'storage'
   | 'about';
 /** A group inside a section: a leaf of the sidebar tree that scrolls to the group's DOM id (`group-<id>`). */
@@ -147,7 +147,7 @@ const SECTIONS: { id: Section; label: MessageKey | null; icon: ReactNode; groups
     ],
   },
   { id: 'privacy', label: 'settings.section.privacy', icon: <ShieldCheckIcon className="size-4" /> },
-  { id: 'remote', label: 'settings.section.remote', icon: <MonitorSmartphoneIcon className="size-4" /> },
+  { id: 'channels', label: 'im.section', icon: <MessageCircleIcon className="size-4" /> },
   { id: 'storage', label: 'settings.section.storage', icon: <DatabaseIcon className="size-4" /> },
   { id: 'about', label: 'settings.section.about', icon: <InfoIcon className="size-4" /> },
 ];
@@ -158,7 +158,12 @@ const isSection = (s: string): s is Section => SECTIONS.some((x) => x.id === s |
 const SYSTEM_SHELL = 'system';
 const revealKey = isMac ? 'settings.showInFinder' : 'settings.showInExplorer';
 /** Built-in pets are named in the app's language; the user's own keep the label they gave. */
-const PET_LABEL_KEY: Record<string, MessageKey> = { cat: 'pet.cat', robot: 'pet.robot' };
+const PET_LABEL_KEY: Record<string, MessageKey> = {
+  cat: 'pet.cat',
+  robot: 'pet.robot',
+  'deepy-whale': 'pet.deepyWhale',
+  'whale-girl': 'pet.whaleGirl',
+};
 const MODEL_MODE_LABELS = [
   { id: 'session', label: 'settings.followSession' },
   { id: 'auto', label: 'settings.auto' },
@@ -174,6 +179,8 @@ interface Swatch<T extends string> {
   label: string;
   /** Classes for the preview tile. */
   tile?: string;
+  /** Inline style for the preview tile, when the colour comes from the palette data. */
+  tileStyle?: CSSProperties;
   preview?: ReactNode;
 }
 
@@ -206,6 +213,7 @@ function SwatchGroup<T extends string>({
               'flex h-16 w-24 items-center justify-center rounded-lg border-2 border-border group-data-[state=on]/swatch:border-primary',
               o.tile,
             )}
+            style={o.tileStyle}
           >
             {o.preview}
           </span>
@@ -218,15 +226,27 @@ function SwatchGroup<T extends string>({
   );
 }
 
-const PALETTE_LABELS: Record<Palette, MessageKey> = {
-  default: 'settings.paletteDefault',
-  vscode: 'settings.paletteVscode',
-};
-const THEMES: readonly { id: 'light' | 'dark' | 'system'; label: MessageKey; tile: string }[] = [
-  { id: 'light', label: 'settings.themeLight', tile: 'bg-[#faf9f5]' },
-  { id: 'dark', label: 'settings.themeDark', tile: 'bg-[#262624]' },
-  { id: 'system', label: 'settings.themeSystem', tile: 'bg-gradient-to-r from-[#faf9f5] from-50% to-[#262624] to-50%' },
+const PALETTE_SWATCHES: readonly { id: Palette; label: MessageKey; dot: string }[] = [
+  { id: 'default', label: 'settings.paletteDefault', dot: '#c96442' },
+  { id: 'blue', label: 'settings.paletteBlue', dot: '#2563eb' },
+  { id: 'green', label: 'settings.paletteGreen', dot: '#2f7d4f' },
+  { id: 'vscode', label: 'settings.paletteVscode', dot: '#007acc' },
 ];
+/** Theme tiles preview the current palette's own light and dark backgrounds. */
+const themeSwatches = (
+  palette: Palette,
+): readonly { id: 'light' | 'dark' | 'system'; label: MessageKey; tileStyle: CSSProperties }[] => {
+  const { light, dark } = PALETTE_BG[palette];
+  return [
+    { id: 'light', label: 'settings.themeLight', tileStyle: { background: light } },
+    { id: 'dark', label: 'settings.themeDark', tileStyle: { background: dark } },
+    {
+      id: 'system',
+      label: 'settings.themeSystem',
+      tileStyle: { background: `linear-gradient(to right, ${light} 50%, ${dark} 50%)` },
+    },
+  ];
+};
 
 /** Number input that commits on blur or Enter, so a half-typed count is never saved. */
 function CountInput({
@@ -583,24 +603,20 @@ export function SettingsApp() {
             <SwatchGroup
               value={theme}
               onChange={(id) => void patch({ theme: id })}
-              options={THEMES.map((o) => ({ ...o, label: t(o.label) }))}
+              options={themeSwatches(settings.palette ?? 'default').map((o) => ({ ...o, label: t(o.label) }))}
             />
           </Row>
-          <Row title={t('settings.palette')}>
-            <Select value={settings.palette} onValueChange={(v) => void patch({ palette: v as Palette })}>
-              <SelectTrigger className="w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {PALETTES.map((p) => (
-                    <SelectItem key={p} value={p}>
-                      {t(PALETTE_LABELS[p])}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+          <Row title={t('settings.palette')} col>
+            <SwatchGroup
+              value={settings.palette ?? 'default'}
+              onChange={(id) => void patch({ palette: id })}
+              options={PALETTE_SWATCHES.map((p) => ({
+                ...p,
+                label: t(p.label),
+                tileStyle: { background: PALETTE_BG[p.id].light },
+                preview: <span className="size-6 rounded-full" style={{ background: p.dot }} />,
+              }))}
+            />
           </Row>
           <Row title={t('settings.density')} hint={t('settings.density.hint')}>
             <Segmented
@@ -1046,8 +1062,8 @@ export function SettingsApp() {
     body = <StorageSection />;
   } else if (section === 'privacy') {
     body = <PrivacySection />;
-  } else if (section === 'remote') {
-    body = <RemoteSection />;
+  } else if (section === 'channels') {
+    body = <ChannelsSection />;
   } else if (section === 'projects') {
     const worktreePath = settings.worktreeDir || info?.defaultWorktreeDir || '';
     const pickWorktree = async () => {
@@ -1210,6 +1226,7 @@ export function SettingsApp() {
         <Heading title={t('settings.section.about')} sub={t('settings.about.sub')} />
         <Panel>
           <Row title={`Pi Desktop${info?.demo ? t('settings.about.demo') : ''}`} hint={ver} />
+          {v.pi && <Row title={t('settings.about.piCore')} hint={<span className="font-mono">v{v.pi}</span>} />}
           <Row title={t('settings.about.dataDir')} hint={<span className="font-mono break-all">{info?.dataDir}</span>}>
             <Button
               size="sm"
@@ -1254,7 +1271,7 @@ export function SettingsApp() {
           </Row>
         </Panel>
         <div className="mt-6">
-          <UpdateSection version={info?.version ?? ''} settings={settings} onPatch={(v) => void patch(v)} />
+          <UpdateSection />
         </div>
       </>
     );

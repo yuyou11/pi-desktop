@@ -8,7 +8,11 @@
   "arrowParens": "always",
   "sortTailwindcss": {
     "stylesheet": "./src/renderer/src/styles/globals.css",
-    "functions": ["cn", "clsx", "cva"]
+    "functions": [
+      "cn",
+      "clsx",
+      "cva"
+    ]
   },
   "ignorePatterns": [
     "package-lock.json",
@@ -21,6 +25,7 @@
     "dist/**",
     "coverage/**",
     "test-results/**",
-    "playwright-report/**"
+    "playwright-report/**",
+    "src/renderer/src/assets/**"
   ]
 }

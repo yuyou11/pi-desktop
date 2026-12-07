@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { EndpointDiscovery, EndpointDraft, EndpointInfo, EndpointModel, ModelMeta } from '@shared/protocol';
 import { isGptModel, modelKey } from '@shared/fast-mode';
+import { isOpencodeCatalog, parseOpencodeCatalog } from '@shared/opencode-go';
 import {
   alignModel,
   cleanThinkingLevelMap,
@@ -132,6 +133,11 @@ function costEntry(cost: EndpointModel['cost']): Json | undefined {
  */
 function modelEntry(model: EndpointModel, previous: Json | undefined): Json {
   const out: Json = { ...previous, id: model.id };
+  // A model may pin its own protocol and base URL (OpenCode Go's per-protocol endpoints).
+  for (const key of ['api', 'baseUrl'] as const) {
+    if (model[key]) out[key] = model[key];
+    else delete out[key];
+  }
   for (const key of ['name', 'contextWindow', 'maxTokens', 'reasoning', 'thinkingLevelMap', 'input'] as const) {
     const value = model[key];
     if (value !== undefined) out[key] = value;
@@ -154,6 +160,8 @@ function cleanModels(list: unknown): EndpointModel[] {
     if (!id) continue;
     out.push({
       id,
+      api: str(model.api),
+      baseUrl: str(model.baseUrl),
       name: str(model.name),
       contextWindow: num(model.contextWindow),
       maxTokens: num(model.maxTokens),
@@ -427,7 +435,10 @@ export async function discoverModels(options: DiscoverOptions): Promise<Endpoint
         failures.push(`GET ${url} → ${res.status}`);
         continue;
       }
-      const models = parseModelList(await res.json());
+      // The OpenCode Go gateway answers `/models` with a richer catalog (limits, prices, reasoning);
+      // plain OpenAI-style lists keep the generic reader.
+      const payload = await res.json();
+      const models = isOpencodeCatalog(payload) ? parseOpencodeCatalog(payload) : parseModelList(payload);
       if (!models.length) {
         failures.push(`GET ${url} → ${tr('ag.noModels')}`);
         continue;

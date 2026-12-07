@@ -64,6 +64,7 @@
 - 🤖 **子 agent 与后台任务**：`explore` / `plan` 内置，自定义身份放 `~/.pi-desktop/agents/`。
 - ⏰ **定时任务**：手动 / 每小时 / 每天 / 工作日 / 每周 / 一次性 / cron。
 - 🧩 **Customize**：技能、MCP、插件、提示模板，读写 pi 自己的文件，和 CLI 一致。
+- 🎭 **人格卡片**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。
 - 🌐 **远程**：遥控另一台电脑上的 Pi Desktop 或装了 `pi-remote` 的 pi 命令行。
 - 📎 **附件与引用**：粘贴截图、拖入文件，Diff / 文件正文里选代码加评论。
 
@@ -101,6 +102,7 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 |---|---|
 | `~/.pi-desktop/settings.json` | 应用偏好：主题、通知、输入预测、默认分区、worktree 位置… |
 | `~/.pi-desktop/sessions.json`、`projects.json`、`workFolders.json` | 会话元数据、Code 项目列表、Work 文件夹列表 |
+| `~/.pi-desktop/personas.json`、`personas/` | 人格卡片和封面；卡片由 agent host 持有，远程会话用运行它的那台机器的卡片 |
 | `~/.pi-desktop/cache/models-dev.json` | models.dev 目录缓存（按天刷新，可随时删除） |
 | `~/.pi-desktop/demo/` | 首次启动复制的演示项目和 Work 演示文件夹 |
 | `~/.pi-desktop/work/` | 没有选择文件夹时 Work 任务的临时工作区 |

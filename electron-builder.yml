@@ -26,6 +26,11 @@ files:
   - '!**/node_modules/@earendil-works/pi-coding-agent/docs/images/**'
   - '!**/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/assets/**'
 
+# The window icon on Linux/X11 comes from the packaged app, not from /usr/share/icons.
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+
 asar: false
 # Chromium locale packs are ~45 MB; the UI only ships zh-CN and en.
 electronLanguages:
@@ -83,13 +88,24 @@ nsis:
   deleteAppDataOnUninstall: false
 
 linux:
-  icon: build/icon.png
+  # A directory of NxN.png sizes: hicolor's index does not list 1024, so a single 1024 icon is invisible.
+  icon: build/icons
   category: Development
+  # The .desktop entry and the window's WM_CLASS both derive from desktopName (see package.json).
+  syncDesktopName: true
+  # Debian packages require a maintainer; this is the address on the upstream commits.
+  maintainer: LiusCraft <47062832+LiusCraft@users.noreply.github.com>
   target:
     - target: AppImage
       arch:
         - x64
+    - target: deb
+      arch:
+        - x64
   artifactName: Pi-Desktop-${version}-linux-${arch}.${ext}
+
+deb:
+  synopsis: A Claude-desktop style agent app built on the pi coding agent SDK
 
 publish:
   provider: github

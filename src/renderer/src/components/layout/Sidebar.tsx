@@ -16,6 +16,7 @@ import {
   GitPullRequestIcon,
   BrainIcon,
   ListChecksIcon,
+  MessageCircleIcon,
   MonitorSmartphoneIcon,
   MoonIcon,
   MoreHorizontalIcon,
@@ -32,6 +33,7 @@ import {
   SunIcon,
   Trash2Icon,
   TriangleAlertIcon,
+  UserRoundIcon,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -70,6 +72,7 @@ import {
   showArchived,
   showArtifacts,
   showCustomize,
+  showPersonas,
   showPluginPage,
   showProjects,
   showScheduled,
@@ -751,9 +754,11 @@ const usePage = () =>
               ? 'artifacts'
               : s.workProjects
                 ? 'projects'
-                : s.pluginPage
-                  ? `plugin:${s.pluginPage}`
-                  : null,
+                : s.personasPage
+                  ? 'personas'
+                  : s.pluginPage
+                    ? `plugin:${s.pluginPage}`
+                    : null,
   );
 
 function FolderHeader({
@@ -1032,9 +1037,9 @@ function UserMenu() {
           <BrainIcon />
           {t('sidebar.models')}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => call('settings:open', 'remote')}>
-          <MonitorSmartphoneIcon />
-          {t('sidebar.remote')}
+        <DropdownMenuItem onSelect={() => call('settings:open', 'channels')}>
+          <MessageCircleIcon />
+          {t('sidebar.im')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => call('settings:open')}>
           <SettingsIcon />
@@ -1083,6 +1088,7 @@ function RemoteBar() {
 export function Sidebar() {
   const t = useT();
   const view = useApp((s) => s.view);
+  const personasPage = useApp((s) => s.personasPage);
   const sessionsHint = useShortcutHint('sessions', t('shortcuts.sessions'));
   const paletteHint = useShortcutHint('palette', t('sidebar.search'));
   const workHint = useShortcutHint('work', t('shortcuts.work'));
@@ -1128,6 +1134,16 @@ export function Sidebar() {
         {view === 'work' ? <WorkNav /> : <CodeNav />}
       </div>
       <RemoteBar />
+      <div className="mx-2 mb-1">
+        <NavItem
+          icon={<UserRoundIcon className="size-4" />}
+          active={personasPage}
+          hint={t('sidebar.personasHint')}
+          onClick={showPersonas}
+        >
+          {t('sidebar.personas')}
+        </NavItem>
+      </div>
       <div className="flex items-center gap-1 border-t border-sidebar-border p-2">
         <UserMenu />
         {view === 'code' && (

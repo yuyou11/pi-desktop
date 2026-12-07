@@ -53,7 +53,7 @@ export const sidebar = defineMessages({
   'sidebar.toggleTheme': { en: 'Switch dark / light', zh: '切换深色 / 浅色' },
   'sidebar.activity': { en: 'Activity', zh: '活动' },
   'sidebar.models': { en: 'Manage models…', zh: '模型管理…' },
-  'sidebar.remote': { en: 'Remote…', zh: '远程…' },
+  'sidebar.im': { en: 'IM control…', zh: 'IM 控制…' },
   'sidebar.settings': { en: 'Settings', zh: '设置' },
   'sidebar.linkConnecting': { en: 'Connecting…', zh: '连接中…' },
   'sidebar.linkConnected': { en: 'Connected', zh: '已连接' },

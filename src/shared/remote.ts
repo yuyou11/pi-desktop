@@ -106,7 +106,16 @@ export interface RemoteArtifactSite {
 export type RemoteTransferResult = AttachmentImportResult | RemoteArtifactSite | null;
 
 /** Calls that need the serving machine's own UI (browser logins) and so are never served. */
-const NOT_SERVED: ReadonlySet<string> = new Set(['models:login', 'models:loginRespond', 'models:loginCancel']);
+const NOT_SERVED: ReadonlySet<string> = new Set([
+  // A browser login needs this machine's own window.
+  'models:login',
+  'models:loginRespond',
+  'models:loginCancel',
+  // The IM bridge is this machine's own channel to the outside: a remote client must not read the bot
+  // token or switch the bot on and off.
+  'channels:state',
+  'channels:save',
+]);
 
 const SERVED: ReadonlySet<string> = new Set<string>(
   [...HOST_CHANNELS, ...REMOTE_WORKSPACE_METHODS, ...REMOTE_TRANSFER_METHODS, ...REMOTE_TERMINAL_METHODS].filter(

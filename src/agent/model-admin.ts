@@ -381,7 +381,10 @@ export class ModelAdmin {
       );
     }
     const found = await discoverModels({ baseUrl: draft.baseUrl, api: draft.api, apiKey, headers });
-    await this.dev.ready();
+    // models.dev only fills gaps the endpoint did not describe. Waiting for its network fetch made a
+    // first discovery sit for half a minute with nothing on screen; let it land in the background and
+    // align with whatever is cached now.
+    this.dev.ensure();
     return {
       models: found.models.map((model) => alignModel(model, this.dev.lookup(model.id, id))),
       error: found.error,

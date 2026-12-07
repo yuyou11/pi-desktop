@@ -224,6 +224,118 @@
   --tok-attr: #9cdcfe;
 }
 
+/* Cool blue: the same warm-paper structure, tinted toward slate, with a blue accent. */
+:root[data-palette='blue'] {
+  --background: #f2f5fa;
+  --foreground: #0f172a;
+  --card: #fcfdff;
+  --card-foreground: #0f172a;
+  --popover: #fcfdff;
+  --popover-foreground: #0f172a;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #e6edf8;
+  --secondary-foreground: #1e2a3f;
+  --muted: #e6edf8;
+  --muted-foreground: #5b6b82;
+  --accent: rgba(15, 23, 42, 0.06);
+  --accent-foreground: #0f172a;
+  --destructive: #c4352b;
+  --border: rgba(15, 23, 42, 0.1);
+  --input: rgba(15, 23, 42, 0.16);
+  --ring: rgba(37, 99, 235, 0.45);
+  --sidebar: #e8eef8;
+  --sidebar-foreground: #1e2a3f;
+  --sidebar-accent: rgba(15, 23, 42, 0.07);
+  --sidebar-border: rgba(15, 23, 42, 0.09);
+  --user-bubble: #e1eaf7;
+  --code-bg: #edf2fa;
+  --info: #2563eb;
+}
+:root[data-palette='blue'].dark {
+  --background: #161c26;
+  --foreground: #eef2f8;
+  --card: #1e2632;
+  --card-foreground: #eef2f8;
+  --popover: #1e2632;
+  --popover-foreground: #eef2f8;
+  --primary: #60a5fa;
+  --primary-foreground: #0b1220;
+  --secondary: #283243;
+  --secondary-foreground: #dde5f1;
+  --muted: #283243;
+  --muted-foreground: #9dafc6;
+  --accent: rgba(238, 242, 248, 0.07);
+  --accent-foreground: #eef2f8;
+  --destructive: #e5675d;
+  --border: rgba(238, 242, 248, 0.12);
+  --input: rgba(238, 242, 248, 0.18);
+  --ring: rgba(96, 165, 250, 0.5);
+  --sidebar: #131922;
+  --sidebar-foreground: #dde5f1;
+  --sidebar-accent: rgba(238, 242, 248, 0.07);
+  --sidebar-border: rgba(238, 242, 248, 0.08);
+  --user-bubble: #0e131b;
+  --code-bg: #111722;
+  --info: #7aa7f0;
+}
+
+/* Moss green: paper tinted toward the garden, with a green accent. */
+:root[data-palette='green'] {
+  --background: #f2f7f2;
+  --foreground: #11201a;
+  --card: #fbfdfb;
+  --card-foreground: #11201a;
+  --popover: #fbfdfb;
+  --popover-foreground: #11201a;
+  --primary: #2f7d4f;
+  --primary-foreground: #ffffff;
+  --secondary: #e5efe7;
+  --secondary-foreground: #1f3329;
+  --muted: #e5efe7;
+  --muted-foreground: #5c7266;
+  --accent: rgba(17, 32, 26, 0.06);
+  --accent-foreground: #11201a;
+  --destructive: #c4352b;
+  --border: rgba(17, 32, 26, 0.1);
+  --input: rgba(17, 32, 26, 0.16);
+  --ring: rgba(47, 125, 79, 0.45);
+  --sidebar: #e7f0e9;
+  --sidebar-foreground: #1f3329;
+  --sidebar-accent: rgba(17, 32, 26, 0.07);
+  --sidebar-border: rgba(17, 32, 26, 0.09);
+  --user-bubble: #dfeee2;
+  --code-bg: #ecf5ee;
+  --info: #2f7d4f;
+}
+:root[data-palette='green'].dark {
+  --background: #17201b;
+  --foreground: #edf5ef;
+  --card: #1f2a23;
+  --card-foreground: #edf5ef;
+  --popover: #1f2a23;
+  --popover-foreground: #edf5ef;
+  --primary: #6cc08b;
+  --primary-foreground: #0c1712;
+  --secondary: #29372f;
+  --secondary-foreground: #dcebe1;
+  --muted: #29372f;
+  --muted-foreground: #a0b5a7;
+  --accent: rgba(237, 245, 239, 0.07);
+  --accent-foreground: #edf5ef;
+  --destructive: #e5675d;
+  --border: rgba(237, 245, 239, 0.12);
+  --input: rgba(237, 245, 239, 0.18);
+  --ring: rgba(108, 192, 139, 0.5);
+  --sidebar: #131b16;
+  --sidebar-foreground: #dcebe1;
+  --sidebar-accent: rgba(237, 245, 239, 0.07);
+  --sidebar-border: rgba(237, 245, 239, 0.08);
+  --user-bubble: #0f1511;
+  --code-bg: #111914;
+  --info: #6cc08b;
+}
+
 @theme inline {
   /* Native UI fonts per OS (no web fonts): the app should look like it belongs to the platform. */
   /* --app-font-* are set from the font settings (lib/theme.ts) and lead the system stack when present. */
@@ -939,6 +1051,18 @@ button.chip-inline:hover {
 .clawd * {
   transform-box: fill-box;
   transform-origin: center;
+}
+/* Sprite-sheet skins (deepy-whale, whale-girl): one cell of the strip per frame, moved by script.
+   The box is sized to the vector sprite so both kinds sit on the same floor; taller cells overflow up. */
+.clawd-sheet {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+.pet-sheet {
+  position: absolute;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
 }
 .clawd .fx-think,
 .clawd .fx-alert,

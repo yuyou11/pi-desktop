@@ -106,7 +106,7 @@ export function ModelsSection() {
   const [showAll, setShowAll] = useState(false);
   const [login, setLogin] = useState<{ provider: string; providerName: string; authType: AuthType } | null>(null);
   const [auth, setAuth] = useState<AuthUiState>({});
-  const [editor, setEditor] = useState<{ endpoint: EndpointInfo | null } | null>(null);
+  const [editor, setEditor] = useState<{ endpoint: EndpointInfo | null; model?: string } | null>(null);
   const [deleting, setDeleting] = useState<EndpointInfo | null>(null);
   const metadataRetried = useRef(false);
 
@@ -558,7 +558,19 @@ export function ModelsSection() {
                           <span className="ml-2 text-xs text-muted-foreground">{model.name}</span>
                         )}
                       </div>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">{modelMetaLine(model)}</span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-[11px] text-muted-foreground">{modelMetaLine(model)}</span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-1.5 text-[11px]"
+                          disabled={Boolean(busy)}
+                          onClick={() => setEditor({ endpoint, model: model.id })}
+                        >
+                          <PencilIcon className="size-3" />
+                          {t('models.params')}
+                        </Button>
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -627,6 +639,7 @@ export function ModelsSection() {
       {editor && (
         <EndpointDialog
           endpoint={editor.endpoint}
+          initialModel={editor.model}
           catalogAt={catalog?.catalogAt ?? null}
           onClose={() => setEditor(null)}
           onSaved={(next) => {

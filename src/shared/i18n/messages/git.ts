@@ -195,4 +195,6 @@ export const git = defineMessages({
 
   'pet.cat': { en: 'Pixel cat', zh: '像素猫' },
   'pet.robot': { en: 'Robot', zh: '机器人' },
+  'pet.deepyWhale': { en: 'Deepy Whale', zh: 'Deepy 小鲸鱼' },
+  'pet.whaleGirl': { en: 'Whale Girl', zh: '鲸娘' },
 });

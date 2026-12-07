@@ -53,8 +53,10 @@ export const settings = defineMessages({
     zh: '跟随系统时使用系统语言，不支持则用英文。',
   },
   'settings.language.system': { en: 'Follow system', zh: '跟随系统' },
-  'settings.palette': { en: 'Colors', zh: '配色' },
+  'settings.palette': { en: 'Theme color', zh: '主题色' },
   'settings.paletteDefault': { en: 'Default', zh: '默认' },
+  'settings.paletteBlue': { en: 'Blue', zh: '蓝色' },
+  'settings.paletteGreen': { en: 'Green', zh: '绿色' },
   'settings.paletteVscode': { en: 'VS Code', zh: 'VS Code' },
   'settings.density': { en: 'Interface density', zh: '界面密度' },
   'settings.density.hint': {
@@ -299,9 +301,10 @@ export const settings = defineMessages({
   'settings.workFolders': { en: 'Work folders', zh: 'Work 文件夹' },
 
   'settings.about.sub': {
-    en: 'A desktop client built on the pi coding agent SDK.',
-    zh: '基于 pi coding agent SDK 的桌面客户端。',
+    en: 'A mod of the open-source Pi Desktop: it adds IM and opencode go connections and two more pet skins.',
+    zh: '基于开源项目 Pi Desktop 魔改：加入 IM 与 opencode go 连接功能，并增加两只宠物皮肤。',
   },
+  'settings.about.piCore': { en: 'pi core', zh: 'pi 内核' },
   'settings.about.demo': { en: ' (demo mode)', zh: '（演示模式）' },
   'settings.about.dataDir': { en: 'Data folder', zh: '数据目录' },
   'settings.about.extensionsDir': { en: 'Pi Desktop extensions folder', zh: 'Pi Desktop 扩展目录' },

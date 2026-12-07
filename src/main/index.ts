@@ -14,6 +14,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   net,
   Notification,
@@ -32,7 +33,6 @@ import {
   type BootPayload,
   type DesktopPluginInfo,
   type HostEvent,
-  type Palette,
   type Project,
   type PushChannel,
   type PushEvents,
@@ -41,6 +41,7 @@ import {
   type WindowControlAction,
   type WindowTarget,
   type WorktreeInfo,
+  PALETTE_BG,
   UI_FONT_SIZE_DEFAULT,
   UI_FONT_SIZE_MAX,
   UI_FONT_SIZE_MIN,
@@ -115,14 +116,15 @@ import { Terminals, terminalShells } from './terminal';
 import { PluginServer, PLUGIN_SCHEME } from './plugins';
 import { checkForUpdate, downloadInstaller } from './updater';
 import { configureWindowsAppId } from './windows-app-id';
-import { UPDATE_CHECK_INTERVAL_MS, UPDATE_FIRST_CHECK_MS } from '@shared/update';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PRELOAD = path.join(here, '../preload/index.js');
 const RENDERER = path.join(here, '../renderer');
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
 // A packaged app takes its window icon from the executable; an unpackaged one would show Electron's.
-const WINDOW_ICON = app.isPackaged ? undefined : path.join(here, '../../build/icon-win.png');
+const WINDOW_ICON = app.isPackaged
+  ? path.join(process.resourcesPath, 'icon.png')
+  : path.join(here, '../../build/icon-win.png');
 
 app.setName('Pi Desktop');
 configureWindowsAppId(app, process.platform);
@@ -291,11 +293,7 @@ function watchSettings() {
 
 // ------------------------------------------------------------ windows
 
-const BG: Record<Palette, { light: string; dark: string }> = {
-  default: { light: '#faf9f5', dark: '#262624' },
-  vscode: { light: '#ffffff', dark: '#1e1e1e' },
-};
-const bgColor = (dark: boolean) => BG[settingsValue().palette][dark ? 'dark' : 'light'];
+const bgColor = (dark: boolean) => PALETTE_BG[settingsValue().palette][dark ? 'dark' : 'light'];
 /** The caption buttons sit over the page header, so they take the page background, not the sidebar's. */
 function overlay(dark: boolean) {
   return dark
@@ -1124,24 +1122,6 @@ function showMainWindow() {
   win.focus();
 }
 
-/** Quietly look for a newer release and offer it unless the user turned this off or dismissed that very version. */
-async function autoCheckUpdate() {
-  const { autoUpdateCheck, ignoredUpdate } = settingsValue();
-  if (!autoUpdateCheck) return;
-  try {
-    const { available } = await checkForUpdate(app.getVersion(), net.fetch);
-    if (available && available.version !== ignoredUpdate) broadcast('update:found', available);
-  } catch (err) {
-    // Offline or rate-limited: try again at the next round.
-    console.error('[main] update check failed:', err);
-  }
-}
-function scheduleUpdateChecks() {
-  if (!app.isPackaged) return;
-  setTimeout(() => void autoCheckUpdate(), UPDATE_FIRST_CHECK_MS).unref();
-  setInterval(() => void autoCheckUpdate(), UPDATE_CHECK_INTERVAL_MS).unref();
-}
-
 let installing = false;
 /** Fetch the newest installer and hand over to it: Windows runs the setup and quits, macOS opens the dmg. */
 async function installUpdate() {
@@ -1170,6 +1150,17 @@ async function installUpdate() {
   }
 }
 
+/** The pi SDK version the agent host runs: read from the installed package, which sits at the app root. */
+function piCoreVersion(): string | undefined {
+  try {
+    const pkg = path.join(app.getAppPath(), 'node_modules/@earendil-works/pi-coding-agent/package.json');
+    const { version } = JSON.parse(fs.readFileSync(pkg, 'utf8'));
+    return typeof version === 'string' ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const handlers: MainHandlers = {
   'plugin:call': (pluginId, method, args) =>
     pluginServer.call(String(pluginId), String(method), Array.isArray(args) ? args : []),
@@ -1181,7 +1172,12 @@ const handlers: MainHandlers = {
     agentDir: piAgentDir(),
     extensionsDir: appExtensionsDir(dataDir()),
     defaultWorktreeDir: defaultWorktreeDir(dataDir()),
-    versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
+    versions: {
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+      pi: piCoreVersion(),
+    },
   }),
   'window:control': (target: WindowTarget, action: WindowControlAction) => {
     const w = target === 'settings' ? settingsWin : win;
@@ -1229,6 +1225,26 @@ const handlers: MainHandlers = {
     // A deleted skin that was in use falls back to the default one.
     if (settingsValue().petSkin === id) store.set('settings', { ...settingsValue(), petSkin: DEFAULT_PET_ID });
     return petsChanged();
+  },
+  // The card is stored on the host, but the file dialog belongs to this machine.
+  'personas:pickCover': async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? win;
+    const options: Electron.OpenDialogOptions = {
+      title: tr('personas.coverPick'),
+      properties: ['openFile'],
+      filters: [{ name: tr('personas.coverImages'), extensions: ['png', 'jpg', 'jpeg'] }],
+    };
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    const file = result.canceled ? undefined : result.filePaths[0];
+    if (!file) return null;
+    if (fs.statSync(file).size > 12 * 1024 * 1024) throw new Error(tr('personas.coverTooLarge'));
+    const image = nativeImage.createFromPath(file);
+    if (image.isEmpty()) throw new Error(tr('personas.coverUnsupported'));
+    const width = image.getSize().width;
+    let dataUrl = (width > 900 ? image.resize({ width: 900 }) : image).toDataURL();
+    // A 900px PNG can still be heavy; shrink once more before refusing.
+    if (dataUrl.length > 1_500_000) dataUrl = image.resize({ width: 480 }).toDataURL();
+    return { dataUrl };
   },
   'settings:close': () => settingsWin?.close(),
   'diagram:open': (svg) => openDiagram(svg),
@@ -1476,7 +1492,6 @@ void app.whenReady().then(async () => {
     broadcast('settings:changed', settingsPayload());
   });
   createWindow();
-  scheduleUpdateChecks();
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
 

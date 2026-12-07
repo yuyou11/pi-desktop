@@ -46,7 +46,7 @@ test: ## Typecheck and run the test suite (real pi sessions, no API key needed)
 	$(NPM) run typecheck
 	$(NPM) test
 
-icon: ## Regenerate build/icon.png and build/icon.icns
+icon: ## Regenerate build/icon.png, build/icon-win.png, build/icons/ and build/icon.icns
 	node scripts/make-icon.mjs
 
 app: check-darwin ## Build a runnable .app (ad-hoc signed, fastest iteration)

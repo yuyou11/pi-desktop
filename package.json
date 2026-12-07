@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Claude-desktop style agent app built on the pi coding agent SDK",
+  "desktopName": "pi-desktop",
   "author": "LiusCraft",
   "license": "MIT",
   "homepage": "https://github.com/liuscraft/pi-desktop",

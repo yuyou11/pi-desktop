@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpIcon,
+  CheckIcon,
   FolderIcon,
   FolderPlusIcon,
   GitBranchIcon,
@@ -9,6 +10,7 @@ import {
   LoaderCircleIcon,
   PlusIcon,
   SquareIcon,
+  UserRoundIcon,
   XIcon,
 } from 'lucide-react';
 import {
@@ -27,7 +29,16 @@ import { useShortcutTarget } from '@/lib/shortcut-keys';
 import { useT } from '@/lib/i18n';
 import { fmtTokPerSec, fname } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { addWorkFolder, addProject, selectProject, send, setWorkFolder, stop } from '@/store/actions';
+import {
+  addWorkFolder,
+  addProject,
+  loadPersonas,
+  selectProject,
+  send,
+  setWorkFolder,
+  showPersonas,
+  stop,
+} from '@/store/actions';
 import { modelName, setApp, setPref, useApp, useCurrent } from '@/store/app';
 import { chooseBase, refreshBranches, useWelcomeBranches } from '@/store/welcome-branches';
 import { useDrafts } from '@/store/drafts';
@@ -88,6 +99,44 @@ function Chip({ children, className, title, ...props }: React.ComponentProps<'bu
     </button>
   );
   return <TooltipHint title={title}>{button}</TooltipHint>;
+}
+
+/** The persona card the next new session adopts; "No persona" keeps the plain assistant. */
+function PersonaPicker() {
+  const t = useT();
+  const personas = useApp((st) => st.personas ?? []);
+  const personaId = useApp((st) => st.prefs.personaId);
+  const current = personas.find((p) => p.id === personaId);
+  useEffect(() => {
+    if (!personas.length) void loadPersonas();
+  }, [personas.length]);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Chip title={t('personas.label')} className="max-w-44">
+          <UserRoundIcon className="size-4 shrink-0" />
+          <span className="truncate">
+            {current ? current.name.trim() || t('personas.untitled') : t('personas.label')}
+          </span>
+        </Chip>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="w-64">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">{t('personas.label')}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => setPref('personaId', null)}>
+          {t('personas.none')}
+          {!personaId && <CheckIcon className="ml-auto size-4" />}
+        </DropdownMenuItem>
+        {personas.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => setPref('personaId', p.id)}>
+            <span className="min-w-0 truncate">{p.name.trim() || t('personas.untitled')}</span>
+            {personaId === p.id && <CheckIcon className="ml-auto size-4" />}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={showPersonas}>{t('personas.manage')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 /** Where a new session runs: environment, project, branch / worktree. */
@@ -219,6 +268,7 @@ function NewSessionChips() {
       <Chip title={t('composer.openFolder')} className="w-8 justify-center px-0" onClick={() => void addProject()}>
         <FolderPlusIcon className="size-4" />
       </Chip>
+      <PersonaPicker />
     </div>
   );
 }
@@ -450,6 +500,7 @@ export function WorkComposer() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <PersonaPicker />
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="p-1 text-muted-foreground">

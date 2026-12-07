@@ -475,3 +475,25 @@ describe('sessions talking to each other', { timeout: 120_000 }, () => {
     await waitSettled(b.id);
   });
 });
+
+describe('persona binding', { timeout: 120_000 }, () => {
+  it('adopts a card at creation, switches it later and rejects a card that no longer exists', async () => {
+    const project = makeProject('persona-binding');
+    const card = hub.personas.save({
+      id: 'persona-lifecycle',
+      name: 'Architect',
+      identity: 'A backend engineer.',
+      personality: '',
+      background: '',
+      requirements: '',
+    });
+    const meta = await code(project, { personaId: card.id });
+    expect(hub.meta(meta.id).personaId).toBe(card.id);
+
+    hub.update(meta.id, { personaId: null });
+    expect(hub.meta(meta.id).personaId).toBeNull();
+
+    expect(() => hub.update(meta.id, { personaId: 'no-such-persona' })).toThrow(/no longer exists/);
+    expect(hub.meta(meta.id).personaId).toBeNull();
+  });
+});

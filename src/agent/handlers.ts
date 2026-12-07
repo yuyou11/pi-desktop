@@ -5,6 +5,7 @@ import type { HOST_CHANNELS } from '@shared/protocol';
 import * as git from './git';
 import { readCustomizeFile } from './customize';
 import type { SessionHub } from './hub';
+import type { ChannelService } from './channels/service';
 import type { Scheduler } from './scheduler';
 
 export type HostChannel = (typeof HOST_CHANNELS)[number];
@@ -14,7 +15,9 @@ type Handler = (...args: any[]) => unknown;
 export function sessionHandlers(
   ready: Promise<SessionHub>,
   getScheduler: () => Scheduler | null,
+  getChannels?: () => ChannelService | null,
 ): Record<HostChannel, Handler> {
+  const channels = () => getChannels?.() ?? null;
   const withHub =
     (fn: (hub: SessionHub, ...args: any[]) => unknown): Handler =>
     async (...args) =>
@@ -25,6 +28,38 @@ export function sessionHandlers(
     return s;
   };
   return {
+    'channels:state': withHub(async () => {
+      const service = channels();
+      if (!service) throw new Error('IM channels are not available on this host.');
+      return service.state();
+    }),
+    'channels:save': withHub(async (_h, config) => {
+      const service = channels();
+      if (!service) throw new Error('IM channels are not available on this host.');
+      return service.save(config);
+    }),
+    'channels:weixinQr': withHub(async () => {
+      const service = channels();
+      if (!service) throw new Error('IM channels are not available on this host.');
+      return service.weixinLogin();
+    }),
+    'channels:weixinPoll': withHub(async (_h, qrcode) => {
+      const service = channels();
+      if (!service) throw new Error('IM channels are not available on this host.');
+      return service.weixinPoll(String(qrcode));
+    }),
+    'personas:list': withHub((h) => h.personas.list()),
+    'personas:save': withHub((h, draft) => {
+      const card = h.personas.save(draft);
+      // Cards are host-owned: every view showing one (the page, the composer, the session header) rereads.
+      h.resourceChanged('personas');
+      return card;
+    }),
+    'personas:remove': withHub((h, id) => {
+      h.personas.remove(String(id));
+      h.resourceChanged('personas');
+    }),
+    'personas:cover': withHub((h, id) => h.personas.cover(String(id))),
     'sessions:fromPr': withHub((h, url, projects, parent, prefs, requestId) =>
       h.fromPr(url, projects, parent, prefs, requestId),
     ),

@@ -373,12 +373,13 @@ function runEffects(id: string, fx: Effects) {
 // ------------------------------------------------------------ boot
 
 export async function bootstrap() {
-  const [info, projects, sessions, folders, tasks] = await Promise.all([
+  const [info, projects, sessions, folders, tasks, personas] = await Promise.all([
     call('app:info'),
     call('projects:list'),
     call('sessions:list'),
     call('work:folders'),
     call('tasks:list'),
+    call('personas:list'),
   ]);
   setApp((st) => {
     st.info = info;
@@ -390,6 +391,8 @@ export async function bootstrap() {
     }
     st.workFolders = folders;
     st.tasks = tasks;
+    st.personas = Array.isArray(personas) ? personas : [];
+    if (st.prefs.personaId && !st.personas.some((p) => p.id === st.prefs.personaId)) st.prefs.personaId = null;
     const f = st.prefs.workFolder;
     if (f === undefined || (f && !folders.some((x) => x.path === f))) st.prefs.workFolder = folders[0]?.path ?? null;
   });
@@ -528,6 +531,7 @@ export function loadPlugins() {
     .catch(() => {});
 }
 subscribeResource('plugins', () => void loadPlugins());
+subscribeResource('personas', () => void loadPersonas());
 
 // ------------------------------------------------------------ navigation
 
@@ -540,6 +544,7 @@ const noPage = (st: AppState) => {
   st.activity = false;
   st.artifacts = false;
   st.workProjects = false;
+  st.personasPage = false;
   st.pluginPage = null;
 };
 
@@ -590,6 +595,30 @@ export function showArchived() {
     st.archived = true;
     st.menu = null;
   });
+}
+
+/** The persona cards a session can adopt; the cards themselves live on the host. */
+export function showPersonas() {
+  setApp((st) => {
+    noPage(st);
+    st.personasPage = true;
+    st.menu = null;
+  });
+  void loadPersonas();
+}
+
+export async function loadPersonas() {
+  try {
+    const personas = await call('personas:list');
+    if (!Array.isArray(personas)) return;
+    setApp((st) => {
+      st.personas = personas;
+      // A card deleted elsewhere must not stay selected for the next session.
+      if (st.prefs.personaId && !personas.some((p) => p.id === st.prefs.personaId)) st.prefs.personaId = null;
+    });
+  } catch (err) {
+    toast.error(errText(err));
+  }
 }
 
 /** A desktop plugin's page, named `<pluginId>:<pageId>` (see `PluginPage`). */
@@ -1050,6 +1079,7 @@ async function createSession(firstPrompt: string, draftKey: string) {
     ...newSessionModelOptions(st),
     mode: st.prefs.mode,
     outputStyle: st.prefs.outputStyle,
+    personaId: st.prefs.personaId,
   });
   setApp((x) => {
     x.sessions[meta.id] ??= emptySession(meta);
@@ -1317,6 +1347,16 @@ export function setOutputStyle(style: OutputStyle) {
   if (s) {
     updateSession(s.meta.id, (v) => void (v.meta.outputStyle = style));
     call('sessions:setStyle', s.meta.id, style).catch(fail);
+  }
+}
+
+/** The card this session speaks as; the host reads it again on the next message. */
+export async function setSessionPersona(id: string, personaId: string | null) {
+  try {
+    const meta = await call('sessions:update', id, { personaId });
+    updateSession(id, (v) => void (v.meta = meta));
+  } catch (err) {
+    fail(err);
   }
 }
 

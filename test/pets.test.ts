@@ -63,6 +63,8 @@ describe('pet files', () => {
 
   it('will not shadow a built-in pet and skips broken files', () => {
     expect(() => savePet(dir, { ...fox, id: 'cat' })).toThrow(/built-in/);
+    // Bundled sprite-sheet skins are built-ins too, so a pasted file cannot take their place.
+    expect(() => savePet(dir, { ...fox, id: 'deepy-whale' })).toThrow(/built-in/);
     fs.writeFileSync(path.join(dir, 'broken.json'), '{nope');
     fs.writeFileSync(path.join(dir, 'cat.json'), JSON.stringify({ ...fox, id: 'cat' }));
     expect(listPets(dir)).toEqual([]);

@@ -9,6 +9,7 @@ import {
   LaptopIcon,
   LoaderCircleIcon,
   PanelRightIcon,
+  UserRoundIcon,
 } from 'lucide-react';
 import { AttachmentTiles } from '@/components/common/Attachments';
 import { ContextCards } from '@/components/composer/ContextCards';
@@ -27,6 +28,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
@@ -41,11 +45,14 @@ import { WindowControls } from '@/components/common/WindowControls';
 import { cn } from '@/lib/utils';
 import {
   archiveSession,
+  loadPersonas,
+  showPersonas,
   startFromPr,
   deleteSession,
   exportHtml,
   openNewWorkspaceTab,
   setOutputStyle,
+  setSessionPersona,
   setSessionTitle,
   setViewMode,
   toggleWorkspaceVisibility,
@@ -61,6 +68,7 @@ import { CustomizePage } from '@/customize/CustomizePage';
 import { ScheduledPage } from '@/scheduled/ScheduledPage';
 import { ActivityPage } from '@/activity/ActivityPage';
 import { ArchivedPage } from '@/archived/ArchivedPage';
+import { PersonasPage } from '@/personas/PersonasPage';
 import { ArtifactsPage } from '@/artifacts/ArtifactsPage';
 import { RecentArtifacts } from '@/artifacts/RecentArtifacts';
 import { ProjectsPage } from '@/projects/ProjectsPage';
@@ -87,10 +95,15 @@ function SessionMenu({
 }) {
   const t = useT();
   const view = useApp((st) => st.prefs.viewMode);
+  const personas = useApp((st) => st.personas ?? []);
   const viewHint = useShortcutHint('view');
   const views = VIEW_MODES.filter((m) => m.id !== 'thinking' || hasThinking(s));
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState({ x: 0, y: 0 });
+  // The picker is a fallback: the host's `personas` signal keeps the list fresh while the menu is open.
+  useEffect(() => {
+    if (open && !personas.length) void loadPersonas();
+  }, [open, personas.length]);
   const onClick = (e: MouseEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     // A keyboard "click" has no pointer position.
@@ -132,6 +145,28 @@ function SessionMenu({
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <UserRoundIcon className="size-4" />
+              {t('personas.label')}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-56">
+              <DropdownMenuRadioGroup
+                value={s.meta.personaId ?? ''}
+                onValueChange={(v) => void setSessionPersona(s.meta.id, v || null)}
+              >
+                <DropdownMenuRadioItem value="">{t('personas.none')}</DropdownMenuRadioItem>
+                {personas.map((p) => (
+                  <DropdownMenuRadioItem key={p.id} value={p.id}>
+                    <span className="truncate">{p.name.trim() || t('personas.untitled')}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={showPersonas}>{t('personas.manage')}</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => void archiveSession(s.meta.id)}>{t('main.archive')}</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => void deleteSession(s.meta.id)}>
@@ -191,6 +226,22 @@ function SessionBranch({ s }: { s: SessionView }) {
           <EyeIcon className="size-3" />
         </button>
       )}
+    </span>
+  );
+}
+
+/** The persona card the session adopted, when the store still knows it. */
+function PersonaBadge({ id }: { id: string }) {
+  const t = useT();
+  const persona = useApp((st) => (st.personas ?? []).find((p) => p.id === id));
+  if (!persona) return null;
+  return (
+    <span
+      className="flex max-w-40 items-center gap-1 truncate rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+      title={t('personas.label')}
+    >
+      <UserRoundIcon className="size-3 shrink-0" />
+      <span className="truncate">{persona.name.trim() || t('personas.untitled')}</span>
     </span>
   );
 }
@@ -257,6 +308,7 @@ function Header({ s, title }: { s?: SessionView; title?: string }) {
           ) : (
             <SessionBranch s={s} />
           )}
+          {s.meta.personaId && <PersonaBadge id={s.meta.personaId} />}
           <span className="flex-1" />
           <SessionOverview key={s.meta.id} s={s} />
           <IconBtn
@@ -478,6 +530,7 @@ export function Main() {
   const activity = useApp((st) => st.activity);
   const artifacts = useApp((st) => st.artifacts);
   const projects = useApp((st) => st.workProjects);
+  const personasPage = useApp((st) => st.personasPage);
   const pluginPage = useApp((st) => st.pluginPage);
   const plugins = useApp((st) => st.plugins);
   // The plugin page's title is the plugin's own (its manifest names it); the others have a fixed one.
@@ -497,9 +550,11 @@ export function Main() {
             ? t('page.artifacts')
             : projects
               ? t('page.projects')
-              : pluginPage
-                ? pluginTitle
-                : undefined;
+              : personasPage
+                ? t('page.personas')
+                : pluginPage
+                  ? pluginTitle
+                  : undefined;
   const page = customize ? (
     <CustomizePage />
   ) : scheduled ? (
@@ -512,6 +567,8 @@ export function Main() {
     <ArtifactsPage />
   ) : projects ? (
     <ProjectsPage />
+  ) : personasPage ? (
+    <PersonasPage />
   ) : pluginPage ? (
     <PluginPage />
   ) : null;

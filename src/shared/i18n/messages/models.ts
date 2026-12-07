@@ -181,6 +181,17 @@ export const models = defineMessages({
     en: "Written to pi's models.json, so the pi CLI sees this endpoint too. The key is saved in auth.json, never in models.json.",
     zh: '写入 pi 的 models.json，pi CLI 也会看到这个端点。密钥保存在 auth.json，不会写进 models.json。',
   },
+  'endpoint.opencodeGo.cache': {
+    en: 'OpenCode Go: x-opencode-session is added automatically, which keeps prompt cache hits stable.',
+    zh: 'OpenCode Go：自动附加 x-opencode-session，稳定命中 Prompt 缓存。',
+  },
+  'models.params': { en: 'Params', zh: '参数' },
+  'endpoint.pick': { en: 'Import {id}', zh: '导入 {id}' },
+  'endpoint.fetching': { en: 'Fetching…', zh: '获取中…' },
+  'endpoint.pickHint': {
+    en: 'Tick the models to import; the rest are not written to models.json. Click a row to edit its parameters.',
+    zh: '勾选要导入的模型，未勾选的不会写进 models.json。点某一行可以改它的参数。',
+  },
   'endpoint.idHint': { en: 'Models appear in the model menu as {ref}.', zh: '模型会以 {ref} 出现在模型菜单里。' },
   'endpoint.displayName': { en: 'Display name', zh: '显示名称' },
   'endpoint.optional': { en: 'Optional', zh: '可留空' },

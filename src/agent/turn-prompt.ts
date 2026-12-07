@@ -1,0 +1,57 @@
+// The prompt contributions desktop-kit adds before each turn: the persona, the project's standing
+// context and the selected output style. They are named sections rather than one appended blob, so pi
+// can diff and replace each of them, and removing a card or switching a style withdraws exactly that
+// section instead of rebuilding the whole prompt.
+import { PERSONA_SECTION, PERSONA_SUFFIX_SECTION, personaPromptParts, type PersonaText } from '@shared/personas';
+
+/** Section names owned by desktop-kit; `persona` and `persona_suffix` are shared with the card model. */
+export const TURN_SECTIONS = {
+  persona: PERSONA_SECTION,
+  personaSuffix: PERSONA_SUFFIX_SECTION,
+  project: 'project',
+  style: 'output_style',
+} as const;
+
+/** The subset of pi's mutable prompt options this module touches. */
+export interface PromptSectionTarget {
+  customPrompt?: string;
+  sections: Record<string, string>;
+}
+
+export interface TurnPromptExtras {
+  /** The card the session adopted, read fresh for this turn. */
+  persona: PersonaText | null;
+  /** The project's standing context, if the session runs in one. */
+  project: string | null;
+  /** The selected output style's prompt, or null for the default style. */
+  style: string | null;
+}
+
+/** A closing tag in the content would end the section wrapping it, so escape it. */
+export const escapeClosingTag = (text: string, tag: string) =>
+  text.replace(new RegExp(`</${tag}`, 'gi'), `&lt;/${tag}`);
+
+function setSection(target: PromptSectionTarget, name: string, text: string | null) {
+  if (text?.trim()) target.sections[name] = escapeClosingTag(text, name);
+  else delete target.sections[name];
+}
+
+/**
+ * Apply this turn's contributions in reading order: persona, project context, output style, then the
+ * persona's standing instructions. pi appends custom sections after its built-ins (including `cwd`),
+ * so ordering here decides how the four sections read relative to each other; the suffix stays last,
+ * after the app's own guidance.
+ */
+export function applyTurnPrompt(target: PromptSectionTarget, extras: TurnPromptExtras): void {
+  const persona = personaPromptParts(extras.persona);
+  delete target.sections[TURN_SECTIONS.persona];
+  delete target.sections[TURN_SECTIONS.personaSuffix];
+
+  if (persona?.replaceIdentity && persona.prefix) target.customPrompt = persona.prefix;
+  else if (persona?.prefix) target.sections[TURN_SECTIONS.persona] = persona.prefix;
+
+  setSection(target, TURN_SECTIONS.project, extras.project);
+  setSection(target, TURN_SECTIONS.style, extras.style);
+
+  if (persona?.suffix) target.sections[TURN_SECTIONS.personaSuffix] = persona.suffix;
+}

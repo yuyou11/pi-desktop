@@ -1,11 +1,12 @@
 // Claude Code's pixel mascot. It strolls along the composer's top edge while nothing is
 // happening and acts out what the agent is doing (thinking, editing, running a command…).
 import { useEffect, useRef, useState } from 'react';
-import { BUILTIN_PETS, DEFAULT_PET_ID, type PetDef } from '@shared/pets';
+import { BUILTIN_PETS, DEFAULT_PET_ID, allPets, isSheetPet, type PetDef, type PetSkin } from '@shared/pets';
 import type { MessageKey } from '@shared/i18n';
 import { t as tr } from '@/lib/i18n';
 import { onPetCue, type PetCue } from '@/lib/pet-cue';
 import { playSound } from '@/lib/sounds';
+import { SheetPetSprite } from '@/pets/SheetPetSprite';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/store/app';
 import type { SessionView } from '@/store/types';
@@ -49,6 +50,8 @@ const BLOCK_POLL_MS = 250;
 const DRAG_THRESHOLD = 3; // px of pointer travel before a press becomes a drag
 const JOY_MS = 1400; // how long a double-click reaction lasts
 const CUE_MS = 1800; // how long the pet reacts to a finished turn or an error
+const SLEEP_AFTER_MS = 60_000; // quiet time before a sprite-sheet skin falls asleep
+const WAKE_MS = 1600; // how long the waking strip plays before the mood takes over
 const HELD_LIFT = 8; // px the pet is lifted while the user holds it
 const GRAVITY = 1400; // px per second squared
 const JUMP_ARC = 12; // px it clears a ledge by at the top of a hop
@@ -128,6 +131,7 @@ interface Gait {
 function usePatrol(
   enabled: boolean,
   working: boolean,
+  paused: boolean,
   track: React.RefObject<HTMLDivElement | null>,
   pos: React.RefObject<HTMLDivElement | null>,
 ) {
@@ -140,7 +144,7 @@ function usePatrol(
     const el = track.current;
     const node = pos.current;
     // While held, the effect is torn down: its cleanup stops every walk and timer.
-    if (!enabled || !el || !node || held) return;
+    if (!enabled || !el || !node || held || paused) return;
     if (pinnedFor.current !== working) pinnedFor.current = null;
     const pinned = pinnedFor.current === working;
     const still = reducedMotion();
@@ -276,7 +280,7 @@ function usePatrol(
       observer.disconnect();
       setGait((p) => ({ ...p, walking: false, arrived: false }));
     };
-  }, [enabled, working, held, track, pos]);
+  }, [enabled, working, paused, held, track, pos]);
 
   const grab = () => setHeld(true);
   const dragTo = (left: number) => {
@@ -299,11 +303,6 @@ function usePatrol(
     setHeld(false);
   };
   return { ...gait, held, grab, dragTo, drop };
-}
-
-/** Every skin the user can pick: the built-in pets, then their own. */
-export function allPets(custom: readonly PetDef[] | undefined): PetDef[] {
-  return [...BUILTIN_PETS, ...(custom ?? [])];
 }
 
 /** One pet drawn from its definition; limbs, eyes and mouth keep their part names so one set of CSS animates every skin. */
@@ -352,17 +351,37 @@ export function PetSprite({
   walking = false,
   held = false,
   joy = false,
+  sleeping = false,
+  waking = false,
   facing = 1,
   size = 1,
 }: {
-  pet: PetDef;
+  pet: PetSkin;
   mood?: Mood;
   walking?: boolean;
   held?: boolean;
   joy?: boolean;
+  /** Sheet skins nod off after a long quiet spell; the vector ones have no sleeping pose. */
+  sleeping?: boolean;
+  waking?: boolean;
   facing?: 1 | -1;
   size?: number;
 }) {
+  if (isSheetPet(pet))
+    return (
+      <SheetPetSprite
+        pet={pet}
+        activity={mood}
+        walking={walking}
+        held={held}
+        joy={joy}
+        sleeping={sleeping}
+        waking={waking}
+        facing={facing}
+        size={size}
+        boxWidth={PET_W}
+      />
+    );
   return (
     <svg
       className={cn('clawd', `mood-${mood}`, walking && 'walking', held && 'held', joy && 'joy')}
@@ -454,7 +473,32 @@ export function Clawd({ mood }: { mood: Mood }) {
   const custom = useApp((s) => s.settings.pets);
   const pet = allPets(custom).find((p) => p.id === skin) ?? BUILTIN_PETS.find((p) => p.id === DEFAULT_PET_ID)!;
   const pos = useRef<HTMLDivElement>(null);
-  const patrol = usePatrol(enabled, mood !== 'idle', track, pos);
+  // Sheet skins doze off when the session has been quiet, like the packs do on a phone; a vector skin
+  // has no sleeping pose, so it stays awake. Sleeping pauses the patrol instead of letting the pet
+  // sleepwalk around the composer.
+  const dozes = isSheetPet(pet);
+  const [asleep, setAsleep] = useState(false);
+  const [waking, setWaking] = useState(false);
+  const patrol = usePatrol(enabled, mood !== 'idle', asleep, track, pos);
+  useEffect(() => {
+    if (!dozes || mood !== 'idle' || patrol.held) {
+      setAsleep(false);
+      return;
+    }
+    const timer = setTimeout(() => setAsleep(true), SLEEP_AFTER_MS);
+    return () => clearTimeout(timer);
+    // `asleep` re-arms the timer: a pet poked awake dozes off again after the next quiet spell.
+  }, [dozes, mood, patrol.held, asleep]);
+  const wasAsleep = useRef(false);
+  useEffect(() => {
+    if (wasAsleep.current && !asleep) {
+      setWaking(true);
+      const timer = setTimeout(() => setWaking(false), WAKE_MS);
+      wasAsleep.current = asleep;
+      return () => clearTimeout(timer);
+    }
+    wasAsleep.current = asleep;
+  }, [asleep]);
   const press = useRef<{ startX: number; startLeft: number; moved: boolean } | null>(null);
   const [joy, setJoy] = useState(false);
   const joyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -519,6 +563,7 @@ export function Clawd({ mood }: { mood: Mood }) {
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
+          setAsleep(false); // a poke wakes a dozing pet
           e.currentTarget.setPointerCapture(e.pointerId);
           press.current = { startX: e.clientX, startLeft: left(e.currentTarget), moved: false };
         }}
@@ -559,6 +604,8 @@ export function Clawd({ mood }: { mood: Mood }) {
           walking={walking}
           held={held}
           joy={joy}
+          sleeping={asleep}
+          waking={waking}
           facing={facing}
         />
       </div>

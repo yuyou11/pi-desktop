@@ -9,6 +9,9 @@ home/
 test-results/
 playwright-report/
 
+# Local scratch (package inspection, one-off caches)
+/.cache/
+
 # macOS
 .DS_Store
 *.dmg

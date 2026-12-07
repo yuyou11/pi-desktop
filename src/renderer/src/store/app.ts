@@ -16,6 +16,7 @@ import type {
   WorktreeInfo,
 } from '@shared/protocol';
 import type { RemoteActive } from '@shared/remote';
+import type { PersonaCard } from '@shared/personas';
 import type { ScheduledTask } from '@shared/schedule';
 import { bridge } from '@/lib/api';
 import type { ViewMode } from '@/lib/constants';
@@ -55,6 +56,8 @@ export interface Prefs {
   previewUrl: string;
   /** Branch bar: merge or rebase when the base branch has moved on. */
   syncStrategy: SyncStrategy;
+  /** Persona card the next new session adopts; null means no persona. */
+  personaId: string | null;
 }
 
 const PREF_KEYS: Record<keyof Prefs, string> = {
@@ -69,6 +72,7 @@ const PREF_KEYS: Record<keyof Prefs, string> = {
   workFolder: 'pd_work_folder',
   previewUrl: 'pd_preview',
   syncStrategy: 'pd_sync_strategy',
+  personaId: 'pd_persona',
 };
 
 function loadPrefs(): Prefs {
@@ -84,6 +88,7 @@ function loadPrefs(): Prefs {
     workFolder: read<string | null | undefined>('pd_work_folder', undefined),
     previewUrl: read('pd_preview', 'http://localhost:5173'),
     syncStrategy: read('pd_sync_strategy', 'merge'),
+    personaId: read<string | null>('pd_persona', null),
   };
   if (p.syncStrategy !== 'rebase') p.syncStrategy = 'merge';
   if (!['normal', 'thinking', 'verbose'].includes(p.viewMode)) p.viewMode = 'normal';
@@ -129,6 +134,10 @@ export interface AppState {
   artifacts: boolean;
   /** The Work Projects page (its projects, or one project's detail) replaces the conversation area while it is open. */
   workProjects: boolean;
+  /** The Personas page (persona cards a session can adopt) replaces the conversation area while it is open. */
+  personasPage: boolean;
+  /** Persona cards, with their fields; covers are fetched per card. */
+  personas: PersonaCard[];
   /** A desktop plugin's page replaces the conversation area: `<pluginId>:<pageId>`. */
   pluginPage: string | null;
   /** The desktop plugins of the configured packages (host-owned; `loadPlugins` re-reads it). */
@@ -174,6 +183,8 @@ export const useApp = create<AppState>()(
     activity: false,
     artifacts: false,
     workProjects: false,
+    personasPage: false,
+    personas: [],
     pluginPage: null,
     plugins: [],
     openProject: null,

@@ -13,6 +13,8 @@ import type { Attachment, DecodedUserContent, PromptSubmission } from './attachm
 import type { Forge } from './forge';
 import type { PeerMessage } from './peer-message';
 import type { PetDef } from './pets';
+import type { PersonaCard, PersonaDraft } from './personas';
+import type { ChannelsConfig, ChannelsState, WeixinLogin, WeixinStatus } from './channels';
 import type { SoundEvent } from './sounds';
 import type { ArtifactMeta } from './artifacts';
 import type { ObjectStorageDraft, ObjectStorageInfo } from './storage';
@@ -42,7 +44,7 @@ import type {
 import type { ScheduledTask, TaskDraft } from './schedule';
 import type { SearchResult } from './text-search';
 import type { PromptTokens } from './usage';
-import type { ReleaseNote, UpdateCheck, UpdateProgress } from './update';
+import type { UpdateCheck, UpdateProgress } from './update';
 
 export type SessionKind = 'code' | 'work';
 export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypass';
@@ -164,6 +166,8 @@ export interface SessionMeta {
   /** Latest assistant text response, independent of prompt or shell activity. */
   lastResponseAt?: number;
   pr: PrSummary | null;
+  /** The persona card this session speaks as, if any. The card is read fresh every turn. */
+  personaId?: string | null;
   prBinding?: PrBinding;
   /** The branch Pi created, even if the user later switches branches. */
   ownedPrBranch?: string;
@@ -206,6 +210,8 @@ export interface CreateSessionOptions {
   adoptPath?: string;
   /** Code: the branch (or ref) the new worktree starts from; the project's current HEAD when omitted. */
   baseRef?: string;
+  /** Persona card the session adopts; null or omitted means no persona. */
+  personaId?: string | null;
   parentId?: string;
 }
 
@@ -914,6 +920,8 @@ export const HOST_RESOURCES = [
   'activity',
   'sideChats',
   'browserTasks',
+  'channels',
+  'personas',
 ] as const;
 export type HostResource = (typeof HOST_RESOURCES)[number];
 
@@ -1025,6 +1033,13 @@ export interface EndpointModel extends ModelMeta {
   id: string;
   /** Overrides model-ID detection for this endpoint. */
   supportsFast?: boolean;
+  /**
+   * Per-model protocol override. pi's models.json accepts `api` and `baseUrl` on a model, which is how
+   * one gateway (OpenCode Go) can serve the same catalog over chat-completions, responses, messages and
+   * google endpoints: each model keeps the protocol and base URL its catalog row declares.
+   */
+  api?: string;
+  baseUrl?: string;
 }
 
 /** A models.json provider, as the settings UI edits it. */
@@ -1102,8 +1117,15 @@ export type AuthEvent =
 
 export type ThemeSetting = 'light' | 'dark' | 'system';
 /** The colour scheme; light/dark is `theme`'s job, so each palette carries both. */
-export const PALETTES = ['default', 'vscode'] as const;
+export const PALETTES = ['default', 'blue', 'green', 'vscode'] as const;
 export type Palette = (typeof PALETTES)[number];
+/** Page background per palette: the window paints before the renderer does, and the theme preview tiles use it. */
+export const PALETTE_BG: Record<Palette, { light: string; dark: string }> = {
+  default: { light: '#faf9f5', dark: '#262624' },
+  blue: { light: '#f2f5fa', dark: '#161c26' },
+  green: { light: '#f2f7f2', dark: '#17201b' },
+  vscode: { light: '#ffffff', dark: '#1e1e1e' },
+};
 /** The visual density used by the interface's shared spacing and type tokens. */
 export const UI_DENSITIES = ['compact', 'comfortable'] as const;
 export type UiDensity = (typeof UI_DENSITIES)[number];
@@ -1202,10 +1224,6 @@ export interface Settings {
   petSkin: string;
   /** Executable the terminal panel starts (a `TerminalShell.file`); null picks the system default. */
   terminalShell: string | null;
-  /** Look for a newer release at startup and every few hours, and offer it in the main window. */
-  autoUpdateCheck: boolean;
-  /** The release version the user dismissed; it is not offered again, a newer one is. */
-  ignoredUpdate: string | null;
   /** How many lines of a terminal tab an @ mention captures. */
   terminalContextLines: number;
   /** Minutes of inactivity after which a session's context is rebuilt from a handoff card; 0 turns it off. */
@@ -1248,7 +1266,7 @@ export interface AppInfo {
   extensionsDir: string;
   /** Fallback worktree root when `settings.worktreeDir` is unset (`<dataDir>/.worktree`). */
   defaultWorktreeDir: string;
-  versions: { electron?: string; chrome?: string; node?: string };
+  versions: { electron?: string; chrome?: string; node?: string; pi?: string };
 }
 export interface BootPayload {
   settings: SettingsPayload;
@@ -1327,6 +1345,8 @@ export interface Api {
   /** Add or replace a custom pet skin; throws a readable message when the definition is invalid. */
   'pets:save'(pet: unknown): SettingsPayload;
   'pets:remove'(id: string): SettingsPayload;
+  /** Native image picker for a persona cover; a resized PNG data URL, or null when cancelled. */
+  'personas:pickCover'(): { dataUrl: string } | null;
   'settings:close'(): void;
   /** Show a rendered diagram (SVG markup) in its own pan/zoom window. */
   'diagram:open'(svg: string): void;
@@ -1434,6 +1454,7 @@ export interface Api {
       autoUpdateMetadata?: boolean;
       pinned?: boolean;
       pr?: PrSummary | null;
+      personaId?: string | null;
       suggestion?: { key: string; state: 'here' | 'dismissed' };
       prAuto?: { fixCi?: boolean; merge?: boolean; fixDone?: string; mergeDone?: string };
     },
@@ -1615,6 +1636,19 @@ export interface Api {
   'models:endpointDiscover'(draft: EndpointDraft): EndpointDiscovery;
   /** Reload models.json and refresh pi's catalogs + the models.dev metadata cache. */
   'models:refresh'(): ModelCatalogInfo;
+  /** IM channels that drive sessions from a chat app (Telegram today). */
+  'channels:state'(): ChannelsState;
+  'channels:save'(config: ChannelsConfig): ChannelsState;
+  /** WeChat ClawBot binds by scanning: ask for a QR, then poll until it is confirmed. */
+  'channels:weixinQr'(): Promise<WeixinLogin>;
+  'channels:weixinPoll'(qrcode: string): Promise<WeixinStatus>;
+
+  /** Persona cards, stored with the sessions so a remote host serves its own set. */
+  'personas:list'(): PersonaCard[];
+  'personas:save'(draft: PersonaDraft): PersonaCard;
+  'personas:remove'(id: string): void;
+  /** Cover image of a card as a data URL, or null when it has none. */
+  'personas:cover'(id: string): string | null;
 }
 
 export type WorkspaceFileContent =
@@ -1757,6 +1791,14 @@ export const HOST_CHANNELS = [
   'models:endpointRemove',
   'models:endpointDiscover',
   'models:refresh',
+  'channels:state',
+  'channels:save',
+  'channels:weixinQr',
+  'channels:weixinPoll',
+  'personas:list',
+  'personas:save',
+  'personas:remove',
+  'personas:cover',
 ] as const satisfies readonly ApiChannel[];
 
 export const MAIN_CHANNELS = [
@@ -1773,6 +1815,7 @@ export const MAIN_CHANNELS = [
   'settings:set',
   'pets:save',
   'pets:remove',
+  'personas:pickCover',
   'settings:close',
   'diagram:open',
   'diagram:get',
@@ -1848,8 +1891,6 @@ export interface PushEvents {
   'terminal:data': { id: string; data: string };
   'terminal:exit': { id: string; code: number };
   'update:progress': UpdateProgress;
-  /** The automatic check found a release newer than this app. */
-  'update:found': ReleaseNote;
 }
 export type PushChannel = keyof PushEvents;
 export const PUSH_CHANNELS: readonly PushChannel[] = [
@@ -1863,7 +1904,6 @@ export const PUSH_CHANNELS: readonly PushChannel[] = [
   'terminal:data',
   'terminal:exit',
   'update:progress',
-  'update:found',
 ];
 
 // ------------------------------------------------------------ main ⇄ host messages

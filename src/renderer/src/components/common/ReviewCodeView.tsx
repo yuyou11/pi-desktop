@@ -37,6 +37,8 @@ import { SelectionComposer, type CodeReference } from './SelectionComposer';
 
 const THEMES = {
   default: { dark: 'pierre-dark', light: 'pierre-light' },
+  blue: { dark: 'pierre-dark', light: 'pierre-light' },
+  green: { dark: 'pierre-dark', light: 'pierre-light' },
   vscode: { dark: 'dark-plus', light: 'light-plus' },
 } as const;
 const WORKER_POOL_SIZE = 3;

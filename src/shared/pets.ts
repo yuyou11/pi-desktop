@@ -31,6 +31,23 @@ export interface PetDef {
   sounds?: Voices;
 }
 
+/**
+ * A skin drawn from a pixel-art sprite sheet that ships with the app. The frames live in
+ * `src/renderer/src/assets/pets/<id>/` (a pack.json plus one PNG strip per animation), so a sheet
+ * skin cannot be added by pasting JSON the way a rectangle skin can.
+ */
+export interface SheetPetDef {
+  kind: 'sheet';
+  id: string;
+  /** English fallback; the UI localizes the built-in ones. */
+  label: string;
+}
+
+/** Anything the composer can walk around: a rectangle skin (`PetDef`) or a bundled sprite sheet. */
+export type PetSkin = PetDef | SheetPetDef;
+
+export const isSheetPet = (pet: PetSkin): pet is SheetPetDef => (pet as SheetPetDef).kind === 'sheet';
+
 /** The drawing area in sprite units; the sprite's viewBox is wider only to make room for props. */
 export const PET_GRID = { minX: -8, maxX: 30, minY: -6, maxY: 14 } as const;
 export const PET_LIMITS = { label: 20, shapes: 24, rects: 160 } as const;
@@ -288,9 +305,26 @@ export const BUILTIN_PETS: readonly PetDef[] = [
     ],
   },
 ];
-export const BUILTIN_PET_IDS: readonly string[] = BUILTIN_PETS.map((p) => p.id);
+/**
+ * Sheet skins that ship with the app (see `src/renderer/src/pets/packs.ts` for their frames). They
+ * are listed next to the rectangle skins in Settings and cannot be shadowed by a custom file.
+ */
+export const BUILTIN_SHEET_PETS: readonly SheetPetDef[] = [
+  { kind: 'sheet', id: 'deepy-whale', label: 'Deepy Whale' },
+  { kind: 'sheet', id: 'whale-girl', label: 'Whale Girl' },
+];
+
+export const BUILTIN_PET_IDS: readonly string[] = [
+  ...BUILTIN_PETS.map((p) => p.id),
+  ...BUILTIN_SHEET_PETS.map((p) => p.id),
+];
 /** The skin used when the saved one is missing or was deleted. */
 export const DEFAULT_PET_ID = BUILTIN_PETS[0].id;
+
+/** Every skin the user can pick: the built-in rectangle pets, the bundled sheets, then the user's own. */
+export function allPets(custom: readonly PetDef[] | undefined): PetSkin[] {
+  return [...BUILTIN_PETS, ...BUILTIN_SHEET_PETS, ...(custom ?? [])];
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const fail = (msg: string): never => {

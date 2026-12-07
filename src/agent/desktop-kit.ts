@@ -48,6 +48,8 @@ import {
 import type { WebSearch } from './web-search';
 import { checkScope, type WorkScope } from './work-scope';
 import type { CommandVerdict } from './command-review';
+import { applyTurnPrompt } from './turn-prompt';
+import type { PersonaCard } from '@shared/personas';
 import { tr } from '@shared/i18n/runtime';
 import { ENGINE_INFO, SEARCH_FRESHNESS, WEB_LIMITS } from '@shared/web-search';
 import {
@@ -171,6 +173,10 @@ export interface KitHost {
   artifacts?: ArtifactHost;
   /** Web search and page fetching with the user's keys; omit it (subagents) to leave out the web tools. */
   web?: WebSearch;
+  /** The persona card this session adopted, read fresh every turn; omit it for sessions without one. */
+  persona?: {
+    card(): PersonaCard | undefined;
+  };
   /** The project this session runs in (Work or Code): its standing context each turn, and its memory; omit it for sessions in no project. */
   project?: {
     context(): string | null;
@@ -600,7 +606,6 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
 
     pi.on('before_agent_start', async (event) => {
       const style = state.outputStyle;
-      const stylePrompt = style !== 'default' ? STYLE_PROMPTS[style] : null;
       const planMessage =
         state.mode === 'plan' && setMode
           ? {
@@ -612,14 +617,15 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 '(Context, Changes as a numbered list, Verification) and wait for approval.',
             }
           : null;
-      // Read fresh each turn, so an edit on the Projects page or a note just saved applies at once.
-      const projectPrompt = host.project?.context();
-      if (!stylePrompt && !planMessage && !projectPrompt) return undefined;
-      const extras = [projectPrompt, stylePrompt].filter(Boolean);
-      return {
-        ...(extras.length ? { systemPrompt: `${event.systemPrompt}\n\n${extras.join('\n\n')}` } : {}),
-        ...(planMessage ? { message: planMessage } : {}),
-      };
+      // Named sections, not one appended blob: pi keeps them separate in the transcript, diffs only
+      // what changed, and withdraws the persona when its card is cleared or deleted.
+      applyTurnPrompt(event.systemPromptOptions, {
+        // Read fresh each turn, so an edit on the Personas or Projects page applies at once.
+        persona: host.persona?.card() ?? null,
+        project: host.project?.context() ?? null,
+        style: style !== 'default' ? STYLE_PROMPTS[style] : null,
+      });
+      return planMessage ? { message: planMessage } : undefined;
     });
 
     if (host.setCiWatch) {

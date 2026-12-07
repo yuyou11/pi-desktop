@@ -2,12 +2,14 @@
 // through the SDK. The main process talks to it over the parent port with
 // id-correlated calls; session events flow back as a single event stream.
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type { BrowserTaskCommand } from '@shared/browser-task';
 import { setActiveLocale } from '@shared/i18n/runtime';
 import type { HostMethod, HostToMain, MainToHost } from '@shared/protocol';
 import { importAttachments } from './attachments';
 import * as git from './git';
 import { sessionHandlers } from './handlers';
+import { ChannelService } from './channels/service';
 import { applyChildPath } from './env';
 import { SessionHub } from './hub';
 import { isTransferMethod } from '@shared/remote';
@@ -58,6 +60,7 @@ function runBrowser(sid: string, command: BrowserTaskCommand, signal?: AbortSign
 let dataDir = '';
 let hub: SessionHub | null = null;
 let scheduler: Scheduler | null = null;
+let channels: ChannelService | null = null;
 let resolveReady!: (hub: SessionHub) => void;
 const ready = new Promise<SessionHub>((resolve) => (resolveReady = resolve));
 
@@ -80,7 +83,11 @@ const handlers: Record<HostMethod, Handler> = {
       agentDir,
       demoModel: demo,
       browser: runBrowser,
-      emit: (event) => send({ kind: 'event', event }),
+      emit: (event) => {
+        // The IM bridge reads turns from the same stream the window does.
+        channels?.observe(event);
+        send({ kind: 'event', event });
+      },
     });
     await hub.init();
     // The scheduler writes the task list; the pages showing it read it again (see HOST_RESOURCES).
@@ -89,6 +96,10 @@ const handlers: Record<HostMethod, Handler> = {
     );
     hub.scheduler = scheduler;
     scheduler.start();
+    // IM channels: a chat app drives the same sessions the window does. Optional network work, so it
+    // starts in the background and reports failures through its own state.
+    channels = new ChannelService(hub, new Store(path.join(dataDir, 'channels')));
+    void channels.init().catch(() => undefined);
     resolveReady(hub);
   },
   'host:cancelLogins': withHub((h) => h.admin.cancelAll()),
@@ -105,10 +116,15 @@ const handlers: Record<HostMethod, Handler> = {
   'host:pluginCall': withHub((h, plugin, method, args) => h.pluginHosts.call(plugin, method, args)),
   'host:shutdown': async () => {
     scheduler?.stop();
+    await channels?.shutdown();
     await hub?.shutdown();
   },
 
-  ...sessionHandlers(ready, () => scheduler),
+  ...sessionHandlers(
+    ready,
+    () => scheduler,
+    () => channels,
+  ),
 };
 
 port.on('message', async ({ data }) => {

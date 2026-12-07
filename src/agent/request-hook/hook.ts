@@ -13,7 +13,9 @@ import {
   type RequestStatus,
 } from '@shared/request-log';
 import { modelKey } from '@shared/fast-mode';
+import { isOpencodeGoUrl, OPENCODE_SESSION_HEADER } from '@shared/opencode-go';
 import { fastPayload } from './fast';
+import { opencodeSessionValue } from './opencode';
 import type { RequestLog } from './log';
 import { Redactor, redactionWanted, type MaskPass } from './redact';
 import { currentOrigin } from './origin';
@@ -57,6 +59,11 @@ export function recordRequests(
     let pass: MaskPass | undefined;
     let firstTokenMs: number | undefined;
     const origin = currentOrigin() ?? log.originOf(options?.sessionId);
+    // OpenCode Go pins a conversation's prompt cache to one gateway node; the route key must stay the
+    // same for every request of that conversation or each turn re-bills the prompt as fresh input.
+    const opencodeRoute = isOpencodeGoUrl(model.baseUrl)
+      ? { [OPENCODE_SESSION_HEADER]: opencodeSessionValue(options?.sessionId ?? origin?.session) }
+      : undefined;
     // Pi's cache warmer replays a request with a one-token cap and continuation disabled.
     const cacheWarm = options?.maxTokens === 1 && options.disableContinuation && options.maxRetries === 0;
     const fastModel =
@@ -67,6 +74,7 @@ export function recordRequests(
     const masking = redactionWanted(settings.redact);
     const wrapped: typeof options = {
       ...options,
+      ...(opencodeRoute ? { headers: { ...options?.headers, ...opencodeRoute } } : {}),
       onPayload: async (payload, m) => {
         const changed = await options?.onPayload?.(payload, m);
         const tierPayload = fastModel

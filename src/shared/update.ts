@@ -1,13 +1,10 @@
 // Update checking: the GitHub releases of the project are the source of truth. The release workflow names
-// its assets by platform, and every release body (the "changes") is shown before anything is downloaded.
+// its assets by platform; nothing is fetched until the user asks from Settings → About.
 
 export const UPDATE_REPO = 'liuscraft/pi-desktop';
 export const UPDATE_RELEASES_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases`;
-/** How many past releases the changes list covers. */
+/** How many past releases one check asks for. */
 export const UPDATE_HISTORY_LIMIT = 20;
-/** Delay after launch before the first automatic check, and the gap between later ones. */
-export const UPDATE_FIRST_CHECK_MS = 10_000;
-export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export interface ReleaseAsset {
   name: string;

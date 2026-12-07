@@ -1,7 +1,7 @@
 // Add or edit a custom endpoint in pi's models.json. The model list can be
 // fetched from the endpoint itself, and every model id is matched against
 // models.dev so context window, output limit and prices are filled automatically.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2Icon, PencilIcon, PlusIcon, RefreshCwIcon, SearchIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -11,6 +11,7 @@ import {
   type EndpointModel,
   type ModelCatalogInfo,
 } from '@shared/protocol';
+import { isOpencodeGoUrl } from '@shared/opencode-go';
 import { alignModel } from '@shared/model-metadata';
 import { ModelEditor } from './ModelEditor';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +34,8 @@ import { cn } from '@/lib/utils';
 import { API_LABELS, agoLabel, modelMetaLine } from './model-format';
 
 const DEFAULT_API = 'openai-completions';
+/** pi's built-in OpenCode Go provider id; its requests carry the desktop's cache route header. */
+const OPENCODE_GO_ID = 'opencode-go';
 
 /** Merge a freshly fetched list over what the editor already has; local values win. */
 export function mergeModels(current: EndpointModel[], fetched: EndpointModel[]): EndpointModel[] {
@@ -44,6 +47,8 @@ export function mergeModels(current: EndpointModel[], fetched: EndpointModel[]):
       existing
         ? {
             id: existing.id,
+            api: existing.api ?? model.api,
+            baseUrl: existing.baseUrl ?? model.baseUrl,
             name: existing.name ?? model.name,
             contextWindow: existing.contextWindow ?? model.contextWindow,
             maxTokens: existing.maxTokens ?? model.maxTokens,
@@ -74,27 +79,32 @@ function ModelRow({
   onEdit: () => void;
 }) {
   return (
-    <div className="flex items-center gap-1">
-      <Label
-        className={cn(
-          'min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-2 leading-normal font-normal hover:bg-accent',
-          !disabled && 'cursor-pointer',
-        )}
+    <div className={cn('flex items-start gap-2 rounded-md px-2 py-2 hover:bg-accent', disabled && 'opacity-60')}>
+      <Checkbox
+        checked={selected}
+        disabled={disabled}
+        onCheckedChange={onToggle}
+        aria-label={t('endpoint.pick', { id: model.id })}
+        className="mt-0.5"
+      />
+      {/* The name block is the parameter entry: one click opens this model's editor. */}
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onEdit}
+        className="min-w-0 flex-1 cursor-pointer text-left disabled:cursor-default"
       >
-        <Checkbox checked={selected} disabled={disabled} onCheckedChange={onToggle} className="mt-0.5" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className="truncate font-mono text-xs">{model.id}</span>
-            {model.source === 'models.dev' && (
-              <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] text-muted-foreground">
-                models.dev
-              </Badge>
-            )}
-          </span>
-          {model.name && model.name !== model.id && <span className="mt-0.5 block truncate text-xs">{model.name}</span>}
-          <span className="mt-0.5 block text-[11px] text-muted-foreground">{modelMetaLine(model)}</span>
+        <span className="flex items-center gap-2">
+          <span className="truncate font-mono text-xs">{model.id}</span>
+          {model.source === 'models.dev' && (
+            <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] text-muted-foreground">
+              models.dev
+            </Badge>
+          )}
         </span>
-      </Label>
+        {model.name && model.name !== model.id && <span className="mt-0.5 block truncate text-xs">{model.name}</span>}
+        <span className="mt-0.5 block text-[11px] text-muted-foreground">{modelMetaLine(model)}</span>
+      </button>
       <Button
         type="button"
         variant="ghost"
@@ -112,12 +122,15 @@ function ModelRow({
 
 export function EndpointDialog({
   endpoint,
+  initialModel,
   catalogAt,
   onClose,
   onSaved,
 }: {
   /** null: add a new endpoint. */
   endpoint: EndpointInfo | null;
+  /** Open this model's parameter editor straight away (the model list's row button). */
+  initialModel?: string;
   catalogAt: number | null;
   onClose: () => void;
   onSaved: (catalog: ModelCatalogInfo) => void;
@@ -133,10 +146,16 @@ export function EndpointDialog({
   const [models, setModels] = useState<EndpointModel[]>(endpoint?.models ?? []);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(endpoint?.models.map((model) => model.id) ?? []));
   const [newModel, setNewModel] = useState('');
-  const [editingModel, setEditingModel] = useState<string | null>(null);
+  const [editingModel, setEditingModel] = useState<string | null>(initialModel ?? null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'discover' | 'save' | null>(null);
+  const editingRef = useRef<HTMLDivElement>(null);
+
+  // A model's parameters open below its row, often past the bottom of the dialog: bring them into view.
+  useEffect(() => {
+    if (editingModel) editingRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [editingModel]);
 
   const apiOptions = useMemo(() => {
     const known = ENDPOINT_APIS as readonly string[];
@@ -160,22 +179,24 @@ export function EndpointDialog({
     });
   };
 
-  const discover = async () => {
+  const discover = async (over: { id?: string; name?: string; baseUrl?: string; api?: string } = {}) => {
     setError(null);
     setBusy('discover');
     try {
       const result = await call('models:endpointDiscover', {
-        id: id.trim().toLowerCase(),
-        name: name.trim() || undefined,
-        baseUrl: baseUrl.trim(),
-        api,
+        id: (over.id ?? id).trim().toLowerCase(),
+        name: (over.name ?? name).trim() || undefined,
+        baseUrl: (over.baseUrl ?? baseUrl).trim(),
+        api: over.api ?? api,
         apiKey: apiKey.trim() || undefined,
         models: [],
       } satisfies EndpointDraft);
       if (result.models.length) {
         const firstLoad = models.length === 0;
         setModels((prev) => mergeModels(prev, result.models));
-        if (firstLoad) setSelected(new Set(result.models.map((model) => model.id)));
+        // Nothing is imported until the user picks: a fetched catalog lists every model the gateway
+        // has, and silently saving all of them is not what "add an endpoint" should mean.
+        if (firstLoad) setSelected(new Set());
         toast.success(
           t(result.models.some((m) => m.source === 'models.dev') ? 'endpoint.fetchedAligned' : 'endpoint.fetched', {
             n: result.models.length,
@@ -275,7 +296,11 @@ export function EndpointDialog({
               placeholder="https://api.example.com/v1"
               onChange={(e) => setBaseUrl(e.target.value)}
             />
-            <p className="text-[11px] text-muted-foreground">{t('endpoint.urlHint')}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {isOpencodeGoUrl(baseUrl) || endpoint?.id === OPENCODE_GO_ID
+                ? t('endpoint.opencodeGo.cache')
+                : t('endpoint.urlHint')}
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -372,7 +397,7 @@ export function EndpointDialog({
                 ) : (
                   <RefreshCwIcon className="size-3.5" />
                 )}
-                {t('endpoint.fetch')}
+                {busy === 'discover' ? t('endpoint.fetching') : t('endpoint.fetch')}
               </Button>
             </div>
 
@@ -407,7 +432,11 @@ export function EndpointDialog({
               </div>
             )}
 
-            <div className="max-h-64 overflow-y-auto">
+            {models.length > 0 && selected.size === 0 && (
+              <p className="text-[11px] text-muted-foreground">{t('endpoint.pickHint')}</p>
+            )}
+
+            <div className="max-h-[42vh] overflow-y-auto">
               {visibleModels.length ? (
                 visibleModels.map((model) => (
                   <div key={model.id}>
@@ -419,17 +448,19 @@ export function EndpointDialog({
                       onEdit={() => setEditingModel(model.id)}
                     />
                     {editingModel === model.id && (
-                      <ModelEditor
-                        model={model}
-                        api={api}
-                        onCancel={() => setEditingModel(null)}
-                        onApply={(updated) => {
-                          setModels((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
-                          setSelected((previous) => new Set(previous).add(updated.id));
-                          setEditingModel(null);
-                          setError(null);
-                        }}
-                      />
+                      <div ref={editingRef}>
+                        <ModelEditor
+                          model={model}
+                          api={api}
+                          onCancel={() => setEditingModel(null)}
+                          onApply={(updated) => {
+                            setModels((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
+                            setSelected((previous) => new Set(previous).add(updated.id));
+                            setEditingModel(null);
+                            setError(null);
+                          }}
+                        />
+                      </div>
                     )}
                   </div>
                 ))

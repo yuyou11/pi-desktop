@@ -17,7 +17,6 @@ import { getApp, setApp, useApp } from '@/store/app';
 import { drafts } from '@/store/drafts';
 import { watchSideWindows } from '@/store/side';
 import { watchCodeSession } from '@/store/refresh';
-import { watchUpdates } from '@/store/update';
 
 export function App() {
   useTheme();
@@ -36,11 +35,9 @@ export function App() {
     const offFocus = bridge.on('session:focus', (id) => void openSession(id));
     const offSide = watchSideWindows();
     const offRefresh = watchCodeSession();
-    const offUpdates = watchUpdates();
     bootstrap().catch(fail);
     return () => {
       offRefresh();
-      offUpdates();
       offSide();
       offFocus();
       offHost();

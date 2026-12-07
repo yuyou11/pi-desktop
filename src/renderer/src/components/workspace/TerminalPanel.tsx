@@ -4,7 +4,7 @@ import { PlusIcon, XIcon } from 'lucide-react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { UI_FONT_SIZE_DEFAULT, type TerminalInfo } from '@shared/protocol';
+import { UI_FONT_SIZE_DEFAULT, type Palette, type TerminalInfo } from '@shared/protocol';
 import { bridge, call } from '@/lib/api';
 import { t as tr, useT } from '@/lib/i18n';
 import { fontStack, resolvedTheme } from '@/lib/theme';
@@ -22,8 +22,20 @@ const THEMES: Record<'light' | 'dark', ITheme> = {
   light: { background: '#f5f4ef', foreground: '#29261b', cursor: '#29261b', selectionBackground: '#d9d6c9' },
   dark: { background: '#1f1e1d', foreground: '#e5e3dc', cursor: '#e5e3dc', selectionBackground: '#4a4842' },
 };
-const termTheme = (palette = document.documentElement.dataset.palette, mode: 'light' | 'dark' = resolvedTheme()) =>
-  (palette === 'vscode' ? VSCODE_THEMES : THEMES)[mode];
+const TERM_THEMES: Record<Palette, Record<'light' | 'dark', ITheme>> = {
+  default: THEMES,
+  blue: {
+    light: { background: '#f2f5fa', foreground: '#1e2a3f', cursor: '#2563eb', selectionBackground: '#cfe0fb' },
+    dark: { background: '#161c26', foreground: '#dde5f1', cursor: '#93c5fd', selectionBackground: '#2f4468' },
+  },
+  green: {
+    light: { background: '#f2f7f2', foreground: '#1f3329', cursor: '#2f7d4f', selectionBackground: '#cfe7d6' },
+    dark: { background: '#17201b', foreground: '#dcebe1', cursor: '#86d5a3', selectionBackground: '#2d4637' },
+  },
+  vscode: VSCODE_THEMES,
+};
+const termTheme = (palette?: string, mode: 'light' | 'dark' = resolvedTheme()) =>
+  (TERM_THEMES[palette as Palette] ?? THEMES)[mode];
 const FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 const TERM_FONT_SIZE = 12;
 const terminalFontSize = (fontSize?: number) =>

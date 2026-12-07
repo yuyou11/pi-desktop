@@ -1,6 +1,7 @@
 import type { Entry } from '../define';
 import { agent } from './agent';
 import { actions } from './actions';
+import { personas } from './personas';
 import { pet } from './pet';
 import { widgets } from './widgets';
 import { git } from './git';
@@ -12,6 +13,7 @@ import { pages } from './pages';
 import { scheduled } from './scheduled';
 import { customize } from './customize';
 import { remote } from './remote';
+import { channels } from './channels';
 import { models } from './models';
 import { common } from './common';
 import { composer } from './composer';
@@ -27,6 +29,7 @@ import { shortcuts } from './shortcuts';
 export const MESSAGES = {
   ...agent,
   ...actions,
+  ...personas,
   ...pet,
   ...widgets,
   ...git,
@@ -38,6 +41,7 @@ export const MESSAGES = {
   ...scheduled,
   ...customize,
   ...remote,
+  ...channels,
   ...models,
   ...common,
   ...composer,
