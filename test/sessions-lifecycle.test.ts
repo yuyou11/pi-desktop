@@ -12,6 +12,7 @@ import * as fromPr from '../src/agent/from-pr';
 import * as git from '../src/agent/git';
 import { SessionHub, readTranscript } from '../src/agent/hub';
 import { sessionHandlers } from '../src/agent/handlers';
+import { removeTemporary } from './tmp-dir';
 
 const ROOT = path.join(__dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-desktop-lifecycle-'));
@@ -53,7 +54,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await hub.shutdown();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  removeTemporary(tmp);
 });
 
 const WAIT_POLL_INTERVAL_MS = 25;
