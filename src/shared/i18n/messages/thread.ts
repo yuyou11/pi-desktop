@@ -123,7 +123,8 @@ export const thread = defineMessages({
   'tool.viewDiff': { en: 'View diff', zh: '查看 diff' },
   'tool.thoughtFor': { en: 'Thought for {secs}s', zh: '思考了 {secs} 秒' },
   'tool.thought': { en: 'Thought', zh: '思考' },
-  'tool.thinking': { en: 'Thinking…', zh: '思考中…' },
+  'tool.thoughtSummary': { en: 'Thought · {words}', zh: '思考 · {words}' },
+  'tool.thinking': { en: 'Thinking…', zh: '正在思考中…' },
 
   'toolLabel.skillLoading': { en: 'Loading skill', zh: '正在加载技能' },
   'toolLabel.skillLoaded': { en: 'Used skill', zh: '使用了技能' },

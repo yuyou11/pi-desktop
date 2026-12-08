@@ -2,7 +2,7 @@
 // taken from dsh-go's `app/assets/pets`). Each pack is a `pack.json` describing its animation strips
 // plus one PNG per strip, cropped frame by frame. The PNGs are inlined as data URLs so the packaged
 // renderer never has to resolve a second file path.
-import type { SheetPetDef } from '@shared/pets';
+import { isSheetPet, type PetSkin, type SheetPetDef } from '@shared/pets';
 
 export interface PetFrame {
   /** Frame index inside the strip, counted left to right, top to bottom. */
@@ -30,10 +30,20 @@ export interface PetPack {
   pixelArt: boolean;
   /** Sheet pixels per canvas unit. */
   scale: number;
+  /**
+   * How much taller than the standard 34px sprite this pack is drawn, for art that reads smaller than
+   * the others at the shared height (whale-girl is drawn at 1.5x the height). Absent means 1.
+   */
+  displayScale?: number;
   canvas: { w: number; h: number };
   /** The point of the canvas that stays put: horizontal centre of the body, and the baseline it stands on. */
   anchor: { x: number; baseline: number };
   animations: Record<string, PetAnim>;
+  /** Where the visible body sits in the pack canvas, in canvas units; `byAnim` overrides it per strip. */
+  hitBoxes?: {
+    default?: { x: number; y: number; w: number; h: number };
+    byAnim?: Record<string, { x: number; y: number; w: number; h: number }>;
+  };
   /** Agent states the pack knows how to show, in the pack's own vocabulary. */
   states: Record<string, string[]>;
   idlePool: { everyMs: { mean: number; min: number; max: number }; anims: { anim: string; ms: number }[] };
@@ -80,4 +90,9 @@ export const SHEET_PACKS: Readonly<Record<string, LoadedPetPack>> = load();
 /** The bundled sheet skins, for code that only has a `SheetPetDef` in hand. */
 export function sheetPack(pet: SheetPetDef): LoadedPetPack | undefined {
   return SHEET_PACKS[pet.id];
+}
+
+/** How much taller than the standard 34px sprite a skin is drawn (1 for the vector skins). */
+export function petDisplayScale(pet: PetSkin): number {
+  return isSheetPet(pet) ? (SHEET_PACKS[pet.id]?.displayScale ?? 1) : 1;
 }

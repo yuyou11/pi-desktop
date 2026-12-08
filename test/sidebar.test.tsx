@@ -21,7 +21,7 @@ function mountSidebar(kind: SessionKind, description: string, unread = false) {
     updatedAt: Date.now(),
   } as SessionMeta;
   setApp((state) => {
-    state.view = kind;
+    state.view = kind === 'code' ? 'code' : 'work';
     state.current = null;
     state.sessions = { [meta.id]: { ...emptySession(meta), loaded: true, unread } };
   });

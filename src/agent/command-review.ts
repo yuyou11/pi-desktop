@@ -1,9 +1,17 @@
 // Auto mode's review: before a shell command that no rule settles runs, a model reads it and says
 // whether it could do real harm, given what the user asked and what the assistant has done so far. One tool-less request outside the conversation,
 // with thinking off; it never runs anything and any failure (or running past the timeout setting) falls back to asking the user.
+import type { SessionKind } from '@shared/protocol';
 import { contentText } from './suggest';
 
 export const REVIEW_MAX_TOKENS = 200;
+
+/** How the reviewer is told what kind of session the command runs in. */
+const MODE_LABEL: Record<SessionKind, string> = {
+  work: "Work (everyday tasks on the user's own files)",
+  code: 'Code (software project)',
+  chat: 'Chat (a plain conversation with no project)',
+};
 
 const MAX_COMMAND = 4000;
 const MAX_REQUEST = 1000;
@@ -49,14 +57,14 @@ For "allow", use an empty summary. No labels, no markdown, no code fence, nothin
 export function reviewRequest(input: {
   command: string;
   cwd: string;
-  kind: 'code' | 'work';
+  kind: SessionKind;
   request: string | null;
   history?: string | null;
   steps?: string | null;
 }): string {
   return [
     `Working folder: ${input.cwd}`,
-    `Mode: ${input.kind === 'work' ? "Work (everyday tasks on the user's own files)" : 'Code (software project)'}`,
+    `Mode: ${MODE_LABEL[input.kind]}`,
     ...(input.history ? [`Recent conversation, oldest first:\n${input.history}`] : []),
     `User's latest request:\n${input.request?.trim().slice(0, MAX_REQUEST) || '(none)'}`,
     ...(input.steps ? [`The assistant's steps since that request, oldest first:\n${input.steps}`] : []),
@@ -68,7 +76,7 @@ export function reviewRequest(input: {
 export function reviewCacheKey(input: {
   command: string;
   cwd: string;
-  kind: 'code' | 'work';
+  kind: SessionKind;
   request: string | null;
 }): string {
   return [input.kind, input.cwd, input.request?.trim() ?? '', input.command.trim().replace(/\s+/g, ' ')].join('\0');

@@ -4,7 +4,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { convertToPng, resizeImage } from '@earendil-works/pi-coding-agent';
-import { LIMITS, validateAttachments, type Attachment, type PromptSubmission } from '@shared/attachments';
+import {
+  base64Size,
+  LIMITS,
+  rasterMime,
+  validateAttachments,
+  type Attachment,
+  type PromptSubmission,
+  type RasterMime,
+} from '@shared/attachments';
 import type { AttachmentImportResult, AttachmentSource } from '@shared/protocol';
 import { localPath } from './local-path';
 
@@ -86,6 +94,43 @@ async function normalizeImage(bytes: Buffer, mimeType: string) {
     throw new Error('This image could not be prepared within the 4.5 MiB image limit.');
   }
   return { data: image.data, mimeType: image.mimeType };
+}
+
+/**
+ * Prepare an image read from a file (an imported conversation's upload) for a stored message:
+ * the same decode, conversion and size limits a fresh attachment goes through. Null when it
+ * cannot be made into an inline image, so the caller can leave it out instead of failing.
+ *
+ * `hint` is what the source already knows about the image. An image that is already within the
+ * limits is stored as it is: decoding and re-encoding every upload is slow, and changes nothing.
+ */
+export async function prepareStoredImage(
+  bytes: Buffer,
+  hint?: { width?: number; height?: number },
+): Promise<{ data: string; mimeType: RasterMime } | null> {
+  const mimeType = sniffImage(bytes);
+  if (!mimeType) return null;
+  const width = hint?.width;
+  const height = hint?.height;
+  if (
+    rasterMime(mimeType) &&
+    typeof width === 'number' &&
+    typeof height === 'number' &&
+    width > 0 &&
+    height > 0 &&
+    width <= LIMITS.dimension &&
+    height <= LIMITS.dimension &&
+    Math.ceil(bytes.length / 3) * 4 <= LIMITS.imageBytes
+  ) {
+    const data = bytes.toString('base64');
+    if (base64Size(data) >= 0 && data.length <= LIMITS.imageBytes) return { data, mimeType };
+  }
+  try {
+    const image = await normalizeImage(bytes, mimeType);
+    return rasterMime(image.mimeType) ? { data: image.data, mimeType: image.mimeType } : null;
+  } catch {
+    return null;
+  }
 }
 
 interface SourceInput {

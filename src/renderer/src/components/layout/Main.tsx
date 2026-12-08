@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   ChevronDownIcon,
   CircleAlertIcon,
@@ -8,6 +8,7 @@ import {
   GitForkIcon,
   LaptopIcon,
   LoaderCircleIcon,
+  MessageSquareIcon,
   PanelRightIcon,
   UserRoundIcon,
 } from 'lucide-react';
@@ -182,6 +183,12 @@ function SessionMenu({
 function SessionIcon({ s }: { s: SessionView }) {
   const t = useT();
   const cls = 'size-4 shrink-0 text-muted-foreground';
+  if (s.meta.kind === 'chat')
+    return (
+      <span className="flex shrink-0 items-center p-1.5">
+        <MessageSquareIcon className={cls} />
+      </span>
+    );
   if (s.meta.kind === 'work')
     return (
       <span className="flex shrink-0 items-center p-1.5">
@@ -251,12 +258,14 @@ function Header({ s, title }: { s?: SessionView; title?: string }) {
   const collapsed = useApp((st) => st.sidebarCollapsed);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const work = s?.meta.kind === 'work';
+  // Chat has no workspace, so it has no dock to toggle.
+  const chat = s?.meta.kind === 'chat';
   const hasWorkspaceTabs = !!s && openWorkspaceTabs(s, canTerminal).length > 0;
   const workspaceVisible = hasWorkspaceTabs && !s?.workspaceHidden;
   return (
     <header
       className={cn(
-        'app-drag titlebar-inset @container flex h-11 shrink-0 items-center gap-1 px-3',
+        'app-drag @container flex h-11 shrink-0 items-center gap-1 px-3',
         collapsed && isMac && 'pl-[84px]',
       )}
     >
@@ -305,25 +314,30 @@ function Header({ s, title }: { s?: SessionView; title?: string }) {
             <span className="truncate rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               {s.meta.scratch ? t('main.tempWorkspace') : fname(s.meta.projectPath)}
             </span>
-          ) : (
+          ) : s.meta.kind === 'code' ? (
             <SessionBranch s={s} />
-          )}
+          ) : null}
           {s.meta.personaId && <PersonaBadge id={s.meta.personaId} />}
           <span className="flex-1" />
           <SessionOverview key={s.meta.id} s={s} />
-          <IconBtn
-            title={t(workspaceVisible ? 'panel.hideWorkspace' : 'panel.showWorkspace')}
-            className="no-drag aria-expanded:bg-accent aria-expanded:text-foreground"
-            aria-expanded={workspaceVisible}
-            aria-controls={hasWorkspaceTabs ? WORKSPACE_PANEL_ID : undefined}
-            onClick={() => (hasWorkspaceTabs ? toggleWorkspaceVisibility(s.meta.id) : openNewWorkspaceTab(s.meta.id))}
-          >
-            <PanelRightIcon className="size-4" aria-hidden />
-          </IconBtn>
+          {!chat && (
+            <IconBtn
+              title={t(workspaceVisible ? 'panel.hideWorkspace' : 'panel.showWorkspace')}
+              className="no-drag aria-expanded:bg-accent aria-expanded:text-foreground"
+              aria-expanded={workspaceVisible}
+              aria-controls={hasWorkspaceTabs ? WORKSPACE_PANEL_ID : undefined}
+              onClick={() => (hasWorkspaceTabs ? toggleWorkspaceVisibility(s.meta.id) : openNewWorkspaceTab(s.meta.id))}
+            >
+              <PanelRightIcon className="size-4" aria-hidden />
+            </IconBtn>
+          )}
         </>
       ) : (
         <span className="px-2 text-sm text-muted-foreground">
-          {title ?? (useApp.getState().view === 'work' ? t('main.newTask') : t('main.newSession'))}
+          {title ??
+            (useApp.getState().view === 'work'
+              ? t(useApp.getState().welcomeKind === 'work' ? 'main.newTask' : 'chat.new')
+              : t('main.newSession'))}
         </span>
       )}
       <WindowControls target="main" />
@@ -421,6 +435,23 @@ function WorkIdeas() {
   );
 }
 
+/** The Chat side's landing page: the conversation is the whole task, so there is no folder to pick. */
+function ChatWelcome() {
+  const t = useT();
+  const h = new Date().getHours();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-16">
+      <div className="w-full max-w-2xl">
+        <h1 className="mb-8 flex items-center justify-center gap-3 font-serif text-4xl font-normal tracking-tight">
+          <span className="spark size-7!" aria-hidden />
+          {h < 5 || h >= 22 ? t('main.stillUp') : t('main.youreHere')}
+        </h1>
+        <CodeComposer chat />
+      </div>
+    </div>
+  );
+}
+
 function WorkWelcome() {
   const t = useT();
   const h = new Date().getHours();
@@ -470,11 +501,78 @@ function CreatingThread({ preview }: { preview: NonNullable<AppState['creating']
   );
 }
 
+/** How long the right dock takes to hand its width to the conversation (and to take it back). */
+const WORKSPACE_ANIM_MS = 220;
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * Open and close the right dock through its width (see the `data-workspace-split` rules in
+ * globals.css): the panel's flex-grow animates, so the conversation on its left compresses and expands
+ * with it instead of snapping. A panel that is already open renders at once (its content may want
+ * focus); a closing one stays in the split at zero width until the transition ends, then leaves it.
+ */
+function useDockVisibility(open: boolean) {
+  /** Kept rendered while closing, so the width can animate before the panel leaves the layout. */
+  const [held, setHeld] = useState(open);
+  /** Forced to zero width: the first frame of an opening, or all of a closing. */
+  const [closed, setClosed] = useState(!open);
+  const heldRef = useRef(open);
+  const raf = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const forceClosed = (value: boolean) => setClosed(value);
+
+  useEffect(() => {
+    if (open) {
+      clearTimeout(timer.current);
+      // Staying held while open is what lets the next close render before its removal.
+      heldRef.current = true;
+      setHeld(true);
+      return () => clearTimeout(timer.current);
+    }
+    // Already removed from the layout: nothing to animate.
+    if (!heldRef.current) return;
+    forceClosed(true);
+    if (reducedMotion()) {
+      heldRef.current = false;
+      setHeld(false);
+      return;
+    }
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      heldRef.current = false;
+      setHeld(false);
+    }, WORKSPACE_ANIM_MS + 40);
+    return () => clearTimeout(timer.current);
+    // `closed`/`held` change only through the setters above; a requested open/close is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Opening: the panel is committed at zero width first, then released, so flex-grow has a start value.
+  useEffect(() => {
+    if (!open || !closed) return;
+    const first = requestAnimationFrame(() => {
+      raf.current = requestAnimationFrame(() => forceClosed(false));
+    });
+    raf.current = first;
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(raf.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, closed]);
+
+  return { render: open || held, closed };
+}
+
 function Thread({ s }: { s: SessionView }) {
   const browserApproval = useBrowserTaskApproval(s.meta.id);
   const tabs = openWorkspaceTabs(s, canTerminal);
   const hidden = s.workspaceHidden;
-  const expanded = !hidden && s.workspaceExpanded;
+  const dock = useDockVisibility(!hidden && tabs.length > 0);
+  // Kept through the close transition, so an expanded workspace fades out instead of jumping into the split.
+  const expanded = dock.render && s.workspaceExpanded;
   // The conversation/workspace split belongs to the session, so switching back restores it.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({ id: `${s.meta.id}:thread` });
   const conversation = (
@@ -493,6 +591,7 @@ function Thread({ s }: { s: SessionView }) {
       defaultLayout={defaultLayout}
       onLayoutChanged={onLayoutChanged}
       className="relative"
+      data-workspace-split=""
     >
       <ResizablePanel id="conversation" minSize={320} inert={expanded}>
         {conversation}
@@ -500,18 +599,27 @@ function Thread({ s }: { s: SessionView }) {
       <ResizableHandle
         className={cn('bg-transparent', expanded && 'invisible')}
         disabled={expanded || hidden}
-        hidden={hidden}
+        hidden={!dock.render}
       />
-      {/* Hiding removes the dock from the split without unmounting its tabs or changing the split sizes. */}
+      {/* The dock keeps its place in the split while its width animates away, then leaves the layout. */}
       <ResizablePanel
         id={WORKSPACE_PANEL_ID}
         minSize={220}
         defaultSize="48%"
-        hidden={hidden}
+        hidden={!dock.render}
+        inert={hidden}
+        data-dock=""
+        data-closed={dock.closed ? '' : undefined}
         style={{ overflow: 'hidden' }}
       >
         {/* Full width without moving or remounting the tab contents, or changing the saved split. */}
-        <div className={cn('h-full p-1 pb-2', expanded && 'absolute inset-0 z-20 bg-background')}>
+        <div
+          className={cn(
+            'h-full p-1 pb-2 transition-opacity duration-200 ease-out motion-reduce:transition-none',
+            hidden && 'opacity-0',
+            expanded && 'absolute inset-0 z-20 bg-background',
+          )}
+        >
           <Workspace s={s} tabs={tabs} />
         </div>
       </ResizablePanel>
@@ -524,6 +632,7 @@ export function Main() {
   const s = useCurrent();
   const view = useApp((st) => st.view);
   const creating = useApp((st) => st.creating);
+  const welcomeKind = useApp((st) => st.welcomeKind);
   const customize = useApp((st) => st.customize);
   const scheduled = useApp((st) => st.scheduled);
   const archived = useApp((st) => st.archived);
@@ -582,7 +691,11 @@ export function Main() {
           ) : creating ? (
             <CreatingThread preview={creating} />
           ) : view === 'work' ? (
-            <WorkWelcome />
+            welcomeKind === 'work' ? (
+              <WorkWelcome />
+            ) : (
+              <ChatWelcome />
+            )
           ) : (
             <CodeWelcome />
           ))}

@@ -123,7 +123,8 @@ test('Code and Chat use one card for the editor and its controls', async () => {
   await expect(work.send).toBeDisabled();
   await work.input.fill('Hello from Work');
   await work.send.click();
-  await expect(page.getByText('Hello from Work', { exact: true })).toBeVisible();
+  // The prompt lands in the thread as a user bubble; the title may take the same words a moment later.
+  await expect(page.locator('[data-selectable].bg-user-bubble', { hasText: 'Hello from Work' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rewind to here', exact: true })).toBeEnabled();
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(720, 900));
@@ -502,7 +503,8 @@ test('workspace boundaries stay clear without elevation in populated layouts', a
   await expect(add).toBeVisible();
   await expect(dock.getByRole('tab', { name: 'Files', selected: true })).toBeVisible();
   await expect(files.getByRole('tab')).toHaveCount(2);
-  expect((await workspace.boundingBox())!.width).toBeCloseTo(splitWidth, 0);
+  // The dock animates back to its old width instead of snapping.
+  await expect.poll(async () => Math.round((await workspace.boundingBox())!.width)).toBe(Math.round(splitWidth));
 
   const branch = page.getByRole('region', { name: 'Branch status' });
   await expect(branch).toBeVisible();

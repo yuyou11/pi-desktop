@@ -63,7 +63,9 @@ export function SessionOverview({ s }: { s: SessionView }) {
   const prBar = useApp((st) => st.settings.prBar ?? DEFAULT_PR_BAR);
   const env = useEnvironmentName();
   const pr = s.pr;
-  const work = s.meta.kind === 'work';
+  const code = s.meta.kind === 'code';
+  // Chat has no workspace, so its info lives here only: nothing to open.
+  const chat = s.meta.kind === 'chat';
   const lines = s.changes.reduce(({ add, del }, file) => ({ add: add + file.add, del: del + file.del }), {
     add: 0,
     del: 0,
@@ -88,7 +90,12 @@ export function SessionOverview({ s }: { s: SessionView }) {
         aria-label={t('overview.title')}
         className="max-h-[var(--radix-popover-content-available-height)] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl p-2"
       >
-        <button type="button" aria-label={t('overview.summary')} className={cn(ROW, 'items-start')} onClick={openInfo}>
+        <button
+          type="button"
+          aria-label={t('overview.summary')}
+          className={cn(ROW, 'items-start', chat && 'cursor-default hover:bg-transparent')}
+          onClick={chat ? undefined : openInfo}
+        >
           <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium" title={s.meta.title}>
@@ -98,16 +105,20 @@ export function SessionOverview({ s }: { s: SessionView }) {
               {s.meta.description || t('overview.noSummary')}
             </span>
           </span>
-          <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          {!chat && <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />}
         </button>
-        <button type="button" className={ROW} onClick={openInfo}>
+        <button
+          type="button"
+          className={cn(ROW, chat && 'cursor-default hover:bg-transparent')}
+          onClick={chat ? undefined : openInfo}
+        >
           <LaptopIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="shrink-0">{t('overview.environment')}</span>
           <span className="ml-auto truncate text-xs text-muted-foreground" title={env}>
             {env}
           </span>
         </button>
-        {!work && (
+        {code && (
           <>
             <section className="mt-1 border-t pt-1" aria-label={t('panel.changes')}>
               <h2 className={HEADING}>{t('panel.changes')}</h2>
@@ -228,12 +239,12 @@ export function SessionInfo({ s }: { s: SessionView }) {
           <Field label={t('overview.environment')}>
             {env} · {t(meta.scratch ? 'main.tempWorkspace' : meta.worktree ? 'overview.worktree' : 'overview.checkout')}
           </Field>
-          {!meta.scratch && <Field label={t('overview.project')}>{meta.projectPath}</Field>}
-          <Field label={t('overview.cwd')}>{meta.cwd}</Field>
+          {!meta.scratch && meta.kind !== 'chat' && <Field label={t('overview.project')}>{meta.projectPath}</Field>}
+          {meta.kind !== 'chat' && <Field label={t('overview.cwd')}>{meta.cwd}</Field>}
           {!!model && <Field label={t('overview.model')}>{model}</Field>}
           <Field label={t('overview.permissions')}>{t(`mode.${meta.mode}`)}</Field>
-          {!!meta.branch && <Field label={t('overview.branch')}>{meta.branch}</Field>}
-          {!!meta.baseBranch && <Field label={t('overview.base')}>{meta.baseBranch}</Field>}
+          {meta.kind !== 'chat' && !!meta.branch && <Field label={t('overview.branch')}>{meta.branch}</Field>}
+          {meta.kind !== 'chat' && !!meta.baseBranch && <Field label={t('overview.base')}>{meta.baseBranch}</Field>}
           {!!gitState?.upstream && (
             <Field label={t('overview.upstream')}>
               {gitState.upstream}

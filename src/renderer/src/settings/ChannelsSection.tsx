@@ -14,14 +14,34 @@ import {
   type ChannelsState,
 } from '@shared/channels';
 import type { MessageKey } from '@shared/i18n';
+import { projectPathKey } from '@shared/project-path';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { call, errText } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { subscribeResource } from '@/store/resources';
 import { Group, Heading, Panel, Row } from './ui';
+
+/** Radix Select cannot carry an empty value, so "no default folder" needs a name of its own. */
+const NO_WORKPLACE = '__none__';
+
+/** One folder a channel can start its sessions in: a Work folder or a Code project. */
+interface WorkplaceOption {
+  path: string;
+  name: string;
+  kind: 'work' | 'code';
+}
 
 /** One chat id or @username per line, so the field stays a plain textarea. */
 const lines = (text: string) => [
@@ -65,13 +85,20 @@ const SCAN: Record<string, MessageKey> = {
   confirmed: 'im.weixin.status.confirmed',
 };
 
+const KIND_LABEL: Record<WorkplaceOption['kind'], MessageKey> = {
+  work: 'im.workplace.kind.work',
+  code: 'im.workplace.kind.code',
+};
+
 function ChannelCard({
   id,
   state,
+  workplaces,
   onSaved,
 }: {
   id: ChannelId;
   state: ChannelsState;
+  workplaces: readonly WorkplaceOption[];
   onSaved: (next: ChannelsState) => void;
 }) {
   const t = useT();
@@ -159,6 +186,9 @@ function ChannelCard({
           : t('im.state.off');
 
   const qrLogin = CHANNEL_LOGIN[id] === 'qr';
+  const workplace = config.workplace;
+  // A folder can be removed from Work/Code after it was picked; keep it visible instead of silently resetting.
+  const missing = !!workplace && !workplaces.some((item) => projectPathKey(item.path) === projectPathKey(workplace));
   return (
     <Group title={t(CHANNEL_LABEL[id])}>
       <Panel>
@@ -205,6 +235,37 @@ function ChannelCard({
             />
           </Row>
         )}
+        <Row title={t('im.workplace')} hint={t('im.workplace.hint')} col>
+          <Select
+            value={workplace ?? NO_WORKPLACE}
+            disabled={busy}
+            onValueChange={(next) => void save({ workplace: next === NO_WORKPLACE ? null : next })}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_WORKPLACE}>{t('im.workplace.none')}</SelectItem>
+              {(['work', 'code'] as const).map((kind) => {
+                const group = workplaces.filter((item) => item.kind === kind);
+                if (!group.length) return null;
+                return (
+                  <SelectGroup key={kind}>
+                    <SelectLabel>{t(KIND_LABEL[kind])}</SelectLabel>
+                    {group.map((item) => (
+                      <SelectItem key={item.path} value={item.path}>
+                        {item.name && item.name !== item.path ? `${item.name} — ${item.path}` : item.path}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                );
+              })}
+              {missing && workplace && (
+                <SelectItem value={workplace}>{`${workplace} · ${t('im.workplace.missing')}`}</SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+        </Row>
         <Row title={t('im.allow')} hint={t(TEXT[id].allowHint)} col>
           <Textarea
             value={allow}
@@ -217,16 +278,11 @@ function ChannelCard({
             }}
           />
         </Row>
-        <Row title={t('im.commands')} col>
-          <pre className="w-full overflow-x-auto rounded-md bg-muted/40 p-2 text-[11px] leading-relaxed text-muted-foreground">
-            {IM_COMMAND_HELP.map((command) => `${command.syntax} — ${t(command.description)}`).join('\n')}
-          </pre>
-          <div className="mt-2 flex gap-2">
-            <Button size="sm" disabled={busy} onClick={() => void save({ token: token.trim(), allow: lines(allow) })}>
-              {t('im.save')}
-            </Button>
-          </div>
-        </Row>
+        <div className="flex justify-end px-4 pb-3.5">
+          <Button size="sm" disabled={busy} onClick={() => void save({ token: token.trim(), allow: lines(allow) })}>
+            {t('im.save')}
+          </Button>
+        </div>
       </Panel>
     </Group>
   );
@@ -235,6 +291,7 @@ function ChannelCard({
 export function ChannelsSection() {
   const t = useT();
   const [state, setState] = useState<ChannelsState | null>(null);
+  const [workplaces, setWorkplaces] = useState<WorkplaceOption[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -244,19 +301,59 @@ export function ChannelsSection() {
     }
   }, []);
 
+  // Work folders first, then Code projects, deduplicated: the same order `/workplace` numbers.
+  const loadWorkplaces = useCallback(async () => {
+    try {
+      const [projects, folders] = await Promise.all([call('projects:list'), call('work:folders')]);
+      const seen = new Set<string>();
+      const items: WorkplaceOption[] = [];
+      for (const [kind, list] of [
+        ['work', folders],
+        ['code', projects],
+      ] as const) {
+        for (const item of list) {
+          const key = projectPathKey(item.path);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          items.push({ path: item.path, name: item.name, kind });
+        }
+      }
+      setWorkplaces(items);
+    } catch (err) {
+      toast.error(errText(err));
+    }
+  }, []);
+
   useEffect(() => {
     void load();
+    void loadWorkplaces();
     // The host announces every connect / disconnect / refusal; the page reads the state again.
-    return subscribeResource('channels', () => void load());
-  }, [load]);
+    const offChannels = subscribeResource('channels', () => void load());
+    // Both lists are host-owned: another window or the model can add or remove a folder.
+    const offProjects = subscribeResource('projects', () => void loadWorkplaces());
+    const offFolders = subscribeResource('workFolders', () => void loadWorkplaces());
+    return () => {
+      offChannels();
+      offProjects();
+      offFolders();
+    };
+  }, [load, loadWorkplaces]);
 
   if (!state) return null;
   return (
     <>
       <Heading title={t('im.section')} sub={t('im.section.sub')} />
       {CHANNEL_IDS.map((id) => (
-        <ChannelCard key={id} id={id} state={state} onSaved={setState} />
+        <ChannelCard key={id} id={id} state={state} workplaces={workplaces} onSaved={setState} />
       ))}
+      {/* One reminder for all channels: the commands are the same whichever app carries them. */}
+      <Group title={t('im.commands')} sub={t('im.commands.hint')}>
+        <Panel>
+          <pre className="overflow-x-auto p-4 text-[11px] leading-relaxed text-muted-foreground">
+            {IM_COMMAND_HELP.map((command) => `${command.syntax} — ${t(command.description)}`).join('\n')}
+          </pre>
+        </Panel>
+      </Group>
     </>
   );
 }

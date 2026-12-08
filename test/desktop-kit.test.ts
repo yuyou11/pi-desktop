@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { createDesktopKit, type KitHost, isPrAutomationCommand } from '../src/agent/desktop-kit';
+import { CHAT_TOOL_NAMES, createDesktopKit, type KitHost, isPrAutomationCommand } from '../src/agent/desktop-kit';
 import { SCOPE_KEY } from '../src/agent/work-scope';
 import { tr } from '../src/shared/i18n/runtime';
 import { PLAN_CHOICES, type UiResponse } from '../src/shared/protocol';
@@ -418,5 +418,34 @@ describe('PR automation command gate', () => {
     loaded.state.mode = 'default';
     await loaded.call({ command: 'git push && npm test' });
     expect(loaded.requests).toHaveLength(1);
+  });
+});
+
+describe('Chat sessions', () => {
+  it('refuses every tool that could change the computer, even in bypass mode', async () => {
+    const kit = load({ state: { mode: 'bypass', profile: 'chat', outputStyle: 'default', allowed: new Set() } });
+    const denied = { block: true, reason: tr('ag.chatReadOnly') };
+    await expect(kit.call({ path: 'note.txt', content: 'x' }, 'write')).resolves.toEqual(denied);
+    await expect(kit.call({ command: 'touch note.txt' })).resolves.toEqual(denied);
+    await expect(kit.call({ path: 'note.txt' }, 'read')).resolves.toBeUndefined();
+    await expect(kit.call({ query: 'news' }, 'pidesk_web_search')).resolves.toBeUndefined();
+    expect(kit.requests).toHaveLength(0);
+  });
+
+  it('offers only reading and searching tools', () => {
+    for (const name of ['read', 'grep', 'find', 'ls', 'pidesk_web_search', 'pidesk_web_fetch', 'pidesk_ask_question'])
+      expect(CHAT_TOOL_NAMES).toContain(name);
+    for (const name of [
+      'edit',
+      'write',
+      'bash',
+      'powershell',
+      'pidesk_bg_shell',
+      'pidesk_create_session',
+      'pidesk_present_files',
+      'pidesk_remember',
+      'codemode',
+    ])
+      expect(CHAT_TOOL_NAMES).not.toContain(name);
   });
 });

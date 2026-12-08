@@ -48,9 +48,9 @@ it('creates a session from the chat and answers the prompt with the turn text', 
     replies.push(text);
   };
   service['config'] = {
-    telegram: { enabled: false, token: '', allow: ['42'] },
-    qq: { enabled: false, token: '', allow: ['42'] },
-    weixin: { enabled: false, token: '', allow: ['42'] },
+    telegram: { enabled: false, token: '', allow: ['42'], workplace: null },
+    qq: { enabled: false, token: '', allow: ['42'], workplace: null },
+    weixin: { enabled: false, token: '', allow: ['42'], workplace: null },
   };
 
   await service.deliver({ chatId: '42', text: '/new 测试会话' });

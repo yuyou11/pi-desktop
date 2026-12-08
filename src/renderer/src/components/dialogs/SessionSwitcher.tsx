@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BriefcaseIcon, CodeIcon, GitMergeIcon, TriangleAlertIcon } from 'lucide-react';
+import { BriefcaseIcon, CodeIcon, GitMergeIcon, MessageSquareIcon, TriangleAlertIcon } from 'lucide-react';
 import {
   CommandDialog,
   CommandGroup,
@@ -54,14 +54,14 @@ function SessionResults({ onSelect }: { onSelect: (id: string) => void }) {
           return (
             <CommandGroup key={group} heading={t(`switcher.${group}`)}>
               {entries.map(({ meta }) => {
-                const Icon = meta.kind === 'work' ? BriefcaseIcon : CodeIcon;
+                const Icon = meta.kind === 'chat' ? MessageSquareIcon : meta.kind === 'work' ? BriefcaseIcon : CodeIcon;
                 return (
                   <CommandItem key={meta.id} value={meta.id} onSelect={() => onSelect(meta.id)}>
                     <Icon />
                     <div className="min-w-0 flex-1">
                       <div className="truncate">{meta.title}</div>
                       <div className="truncate text-xs text-muted-foreground">
-                        {meta.kind === 'work' ? 'Work' : 'Code'}
+                        {t(`kind.${meta.kind}`)}
                         {meta.projectPath ? ` · ${fname(meta.projectPath)}` : ''}
                       </div>
                     </div>

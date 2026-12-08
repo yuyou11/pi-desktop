@@ -131,6 +131,8 @@ export function sessionHandlers(
     'sessions:stopTask': withHub((h, id, toolCallId) => h.stopTask(id, toolCallId)),
     'sessions:importable': withHub((h, dir) => h.importable(dir)),
     'sessions:import': withHub((h, file) => h.importSession(file)),
+    'deepseek:scan': withHub((h, zip) => h.scanChatExport(zip)),
+    'deepseek:import': withHub((h, request) => h.importChats(request)),
     'git:branch': (dir) => git.currentBranch(dir),
     'git:branches': (dir) => git.branches(dir),
     'git:branchBases': (dir) => git.branchBases(dir),

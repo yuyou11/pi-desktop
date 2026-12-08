@@ -17,8 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { call, errText } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { Tip } from '@/components/common/Tip';
-import { Panel } from './ui';
+import { Group, Panel } from './ui';
 
 const fail = (err: unknown) => toast.error(errText(err));
 
@@ -120,7 +119,6 @@ export function WebSearchSection() {
   useEffect(() => {
     void call('web:get').then(setInfo).catch(fail);
   }, []);
-  if (!info) return null;
 
   const choose = async (engine: EngineChoice) => {
     try {
@@ -135,27 +133,33 @@ export function WebSearchSection() {
   ];
 
   return (
-    <section className="mt-7">
-      <h3 className="flex items-center gap-1.5 px-1 text-sm font-semibold">
-        {t('web.title')}
-        <Tip>{t('web.tip')}</Tip>
-      </h3>
-      <p className="mt-0.5 px-1 text-xs text-muted-foreground">{t('web.sub')}</p>
-      <div className="mt-3 flex flex-col gap-2 px-1">
-        <Segmented value={info.engine} options={choices} onChange={(id) => void choose(id)} className="self-start" />
-        <p className="text-xs text-muted-foreground">
-          {info.engine === ENGINE_AUTO
-            ? t('web.hint.auto')
-            : t('web.hint.fixed', { engine: ENGINE_INFO[info.engine].label })}
-        </p>
-      </div>
-      <div className="mt-2">
-        <Panel>
-          {SEARCH_ENGINES.map((e) => (
-            <EngineRow key={e} engine={e} info={info} onChange={setInfo} />
-          ))}
-        </Panel>
-      </div>
-    </section>
+    // The heading renders before the keys arrive: it is the sidebar's scroll anchor, and an empty
+    // anchor would let the jump stop short while the page is still growing.
+    <Group id="webSearch" title={t('web.title')} sub={t('web.sub')} tip={t('web.tip')}>
+      {info && (
+        <>
+          <div className="flex flex-col gap-2 px-1">
+            <Segmented
+              value={info.engine}
+              options={choices}
+              onChange={(id) => void choose(id)}
+              className="self-start"
+            />
+            <p className="text-xs text-muted-foreground">
+              {info.engine === ENGINE_AUTO
+                ? t('web.hint.auto')
+                : t('web.hint.fixed', { engine: ENGINE_INFO[info.engine].label })}
+            </p>
+          </div>
+          <div className="mt-2">
+            <Panel>
+              {SEARCH_ENGINES.map((e) => (
+                <EngineRow key={e} engine={e} info={info} onChange={setInfo} />
+              ))}
+            </Panel>
+          </div>
+        </>
+      )}
+    </Group>
   );
 }

@@ -1,5 +1,7 @@
 // Promise-based dialogs: `await dialogs.prompt(...)` from anywhere, rendered by <DialogHost/>.
 import { create } from 'zustand';
+import type { DeepSeekExportSummary } from '@shared/deepseek';
+import type { SessionMeta } from '@shared/protocol';
 
 export type DialogSpec =
   | {
@@ -18,7 +20,13 @@ export type DialogSpec =
       destructive?: boolean;
       resolve: (v: boolean) => void;
     }
-  | { kind: 'choose'; title: string; options: { label: string; hint?: string }[]; resolve: (v: number | null) => void };
+  | { kind: 'choose'; title: string; options: { label: string; hint?: string }[]; resolve: (v: number | null) => void }
+  | {
+      kind: 'chatImport';
+      zip: string;
+      summary: DeepSeekExportSummary;
+      resolve: (v: SessionMeta[] | null) => void;
+    };
 
 export const useDialogs = create<{ current: DialogSpec | null }>(() => ({ current: null }));
 
@@ -40,4 +48,7 @@ export const dialogs = {
     open<boolean>((resolve) => ({ kind: 'confirm', title, body, action, destructive, resolve })),
   choose: (title: string, options: { label: string; hint?: string }[]) =>
     open<number | null>((resolve) => ({ kind: 'choose', title, options, resolve })),
+  /** Pick which conversations of a DeepSeek export to import; the dialog imports them and resolves the new sessions. */
+  chatImport: (zip: string, summary: DeepSeekExportSummary) =>
+    open<SessionMeta[] | null>((resolve) => ({ kind: 'chatImport', zip, summary, resolve })),
 };

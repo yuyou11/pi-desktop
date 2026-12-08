@@ -3,7 +3,8 @@
 // chats, and drives the same sessions the window does. Shared so the settings page and the host agree.
 import type { MessageKey } from './i18n';
 
-export const CHANNEL_IDS = ['telegram', 'qq', 'weixin'] as const;
+/** Settings order: the two domestic apps people already have on their phone first, then Telegram. */
+export const CHANNEL_IDS = ['weixin', 'qq', 'telegram'] as const;
 export type ChannelId = (typeof CHANNEL_IDS)[number];
 
 export const CHANNEL_LABEL: Record<ChannelId, MessageKey> = {
@@ -21,6 +22,8 @@ export interface ChannelConfig {
   token: string;
   /** Chats allowed to command the agent (numeric id, `c2c:<openid>`, `group:<id>` or @username); empty denies everyone. */
   allow: string[];
+  /** Folder a new session from this channel runs in; null leaves it to the chat's `/workplace` or the newest session. */
+  workplace: string | null;
 }
 
 export interface ChannelsConfig {
@@ -59,15 +62,15 @@ export interface ChannelsState {
 }
 
 export const EMPTY_CHANNELS_CONFIG: ChannelsConfig = {
-  telegram: { enabled: false, token: '', allow: [] },
-  qq: { enabled: false, token: '', allow: [] },
-  weixin: { enabled: false, token: '', allow: [] },
+  weixin: { enabled: false, token: '', allow: [], workplace: null },
+  qq: { enabled: false, token: '', allow: [], workplace: null },
+  telegram: { enabled: false, token: '', allow: [], workplace: null },
 };
 
 export const EMPTY_CHANNEL_RUNTIME: Record<ChannelId, ChannelRuntime> = {
-  telegram: { state: 'off', chats: 0 },
-  qq: { state: 'off', chats: 0 },
   weixin: { state: 'off', chats: 0 },
+  qq: { state: 'off', chats: 0 },
+  telegram: { state: 'off', chats: 0 },
 };
 
 /** One command every channel accepts: the syntax stays language-neutral, the prose is localized. */

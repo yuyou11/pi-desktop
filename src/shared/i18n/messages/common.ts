@@ -1,6 +1,9 @@
 import { defineMessages } from '../define';
 
 export const common = defineMessages({
+  'kind.code': { en: 'Code', zh: 'Code' },
+  'kind.work': { en: 'Work', zh: 'Work' },
+  'kind.chat': { en: 'Chat', zh: 'Chat' },
   'mode.auto': { en: 'Auto', zh: '自动' },
   'mode.auto.desc': {
     en: 'Runs safe actions automatically; asks for risky actions',

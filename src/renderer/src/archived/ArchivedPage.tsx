@@ -24,8 +24,10 @@ export function ArchivedPage() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{s.meta.title}</div>
                 <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {s.meta.kind === 'work' ? 'Work' : 'Code'} ·{' '}
-                  {s.meta.scratch ? t('archived.tempWorkspace') : fname(s.meta.projectPath)}
+                  {t(`kind.${s.meta.kind}`)}
+                  {s.meta.kind === 'chat'
+                    ? ''
+                    : ` · ${s.meta.scratch ? t('archived.tempWorkspace') : fname(s.meta.projectPath)}`}
                   {s.meta.branch ? ` · ${s.meta.branch}` : ''} · {ago(s.meta.updatedAt || Date.now(), true)}
                 </div>
               </div>

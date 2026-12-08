@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArchiveIcon,
   BoxIcon,
@@ -17,6 +17,8 @@ import {
   BrainIcon,
   ListChecksIcon,
   MessageCircleIcon,
+  MessageSquarePlusIcon,
+  FileDownIcon,
   MonitorSmartphoneIcon,
   MoonIcon,
   MoreHorizontalIcon,
@@ -61,6 +63,8 @@ import {
   archiveSessions,
   collapseSidebarIfCompact,
   deleteSessions,
+  importDeepSeekHistory,
+  showTaskWelcome,
   openSession,
   pinSessions,
   removeProject,
@@ -79,7 +83,7 @@ import {
   showWelcome,
   toggleSidebar,
 } from '@/store/actions';
-import { setApp, useApp } from '@/store/app';
+import { setApp, useApp, type AppView } from '@/store/app';
 import { isSessionMerged } from '@/store/session-switcher';
 import { InlineEdit } from '@/components/common/InlineEdit';
 import { Tooltip, TooltipContent, TooltipHint, TooltipTrigger } from '@/components/ui/tooltip';
@@ -626,7 +630,7 @@ const NAV_ITEMS: {
 
 const NAV_PINNED_KEY = 'pi.sidebar.pinned';
 const NAV_MORE_KEY = 'pi.sidebar.navMore';
-const DEFAULT_PINNED: Record<SessionKind, NavId[]> = { work: ['projects', 'scheduled'], code: ['scheduled'] };
+const DEFAULT_PINNED: Record<AppView, NavId[]> = { work: ['projects', 'scheduled'], code: ['scheduled'] };
 
 function readStored<T>(key: string, fallback: T): T {
   try {
@@ -645,16 +649,25 @@ function writeStored(key: string, value: unknown) {
 }
 
 /** Top nav: "New session" plus pinned entries; "More" opens automatically when it contains the current page. */
-function TopNav({ view }: { view: SessionKind }) {
+function TopNav({
+  view,
+  extra,
+  primary,
+}: {
+  view: AppView;
+  extra?: React.ReactNode;
+  /** What the first row starts. Code starts a Code session; the Chat side starts a chat. */
+  primary?: { label: MessageKey; icon: ReactNode; run: () => void };
+}) {
   const t = useT();
   const page = usePage();
   // Pages a desktop plugin brings: not pinnable (they come and go with the plugin), listed under the fixed ones.
   const pluginPages = useApp((s) => s.plugins)
     .filter((p) => p.ready)
     .flatMap((plugin) => plugin.contributions.pages.map((def) => ({ plugin, def })));
-  const [pinned, setPinned] = useState<Record<SessionKind, NavId[]>>(() => ({
+  const [pinned, setPinned] = useState<Record<AppView, NavId[]>>(() => ({
     ...DEFAULT_PINNED,
-    ...readStored<Partial<Record<SessionKind, NavId[]>>>(NAV_PINNED_KEY, {}),
+    ...readStored<Partial<Record<AppView, NavId[]>>>(NAV_PINNED_KEY, {}),
   }));
   const [open, setOpen] = useState(() => readStored(NAV_MORE_KEY, false));
   const items = NAV_ITEMS.filter((i) => i.views.includes(view));
@@ -695,9 +708,10 @@ function TopNav({ view }: { view: SessionKind }) {
   );
   return (
     <nav className="space-y-0.5 px-2">
-      <NavItem icon={<PlusIcon className="size-4" />} onClick={showWelcome}>
-        {t('sidebar.newSession')}
+      <NavItem icon={primary?.icon ?? <PlusIcon className="size-4" />} onClick={primary?.run ?? showWelcome}>
+        {t(primary?.label ?? 'sidebar.newSession')}
       </NavItem>
+      {extra}
       {items.filter((i) => isPinned(i.id)).map(row)}
       {pluginPages
         .filter(({ def }) => !def.views || def.views.includes(view))
@@ -958,52 +972,118 @@ function CodeNav() {
   );
 }
 
-function WorkNav() {
-  const t = useT();
-  const page = usePage();
-  const sessions = useApp((s) => s.sessions);
-  const current = useApp((s) => s.current);
+/** One titled list of sessions: chats and work tasks share the Chat side, each in its own section. */
+function SessionSection({
+  title,
+  list,
+  page,
+  current,
+  empty,
+  action,
+  className,
+}: {
+  title: string;
+  list: SessionView[];
+  page: string | null;
+  current: string | null;
+  empty: string;
+  action?: { title: string; icon: React.ReactNode; run: () => void };
+  className?: string;
+}) {
   const saved = useOrder();
-  const all = Object.values(sessions)
-    .filter((s) => s.meta.kind === 'work' && !s.meta.archived)
-    .sort((a, b) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0));
-  const tasks = arrange(
-    all.filter((x) => !x.meta.pinned),
-    (x) => x.meta.id,
-    saved.sessions,
-  );
-  const ids = tasks.map((x) => x.meta.id);
-  const rows = nest(tasks);
+  const ordered = arrange(list, (x) => x.meta.id, saved.sessions);
+  const ids = ordered.map((x) => x.meta.id);
+  const rows = nest(ordered);
+  const visible = rows.map((r) => r.s.meta.id);
   return (
-    <>
-      <TopNav view="work" />
-      <PinnedGroup list={all.filter((x) => x.meta.pinned)} page={page} current={current} className="mt-4 px-2" />
-      <div className="mt-4 flex h-7 items-center px-4 text-xs font-medium text-muted-foreground">
-        <span className="flex-1">{t('sidebar.tasks')}</span>
-        <button
-          className="rounded p-0.5 hover:bg-sidebar-accent hover:text-foreground"
-          title={t('sidebar.search')}
-          onClick={() => setApp((s) => void (s.paletteOpen = true))}
-        >
-          <SearchIcon className="size-3.5" />
-        </button>
+    <div className={className}>
+      <div className="flex h-7 items-center px-4 text-xs font-medium text-muted-foreground">
+        <span className="flex-1">{title}</span>
+        {action && (
+          <button
+            className="rounded p-0.5 hover:bg-sidebar-accent hover:text-foreground"
+            title={action.title}
+            aria-label={action.title}
+            onClick={action.run}
+          >
+            {action.icon}
+          </button>
+        )}
       </div>
       <div className="px-2">
-        {tasks.length || all.some((x) => x.meta.pinned) ? (
+        {rows.length ? (
           rows.map(({ s, child }) => (
             <SessionRow
               key={s.meta.id}
               s={s}
               child={child}
               ids={ids}
-              visible={rows.map((r) => r.s.meta.id)}
+              visible={visible}
               active={!page && s.meta.id === current}
             />
           ))
         ) : (
-          <div className="px-2.5 py-2 text-sm text-muted-foreground">{t('sidebar.noTasks')}</div>
+          <div className="px-2.5 py-2 text-sm text-muted-foreground">{empty}</div>
         )}
       </div>
+    </div>
+  );
+}
+
+function WorkNav() {
+  const t = useT();
+  const page = usePage();
+  const sessions = useApp((s) => s.sessions);
+  const current = useApp((s) => s.current);
+  const mine = Object.values(sessions).filter(
+    (s) => (s.meta.kind === 'work' || s.meta.kind === 'chat') && !s.meta.archived,
+  );
+  const byRecency = (a: SessionView, b: SessionView) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0);
+  const pinned = mine.filter((s) => s.meta.pinned).sort(byRecency);
+  const chats = mine.filter((s) => !s.meta.pinned && s.meta.kind === 'chat').sort(byRecency);
+  const tasks = mine.filter((s) => !s.meta.pinned && s.meta.kind === 'work').sort(byRecency);
+  return (
+    <>
+      <TopNav
+        view="work"
+        primary={{ label: 'chat.new', icon: <MessageSquarePlusIcon className="size-4" />, run: showWelcome }}
+        extra={
+          <>
+            <NavItem icon={<ListChecksIcon className="size-4" />} onClick={showTaskWelcome}>
+              {t('main.newTask')}
+            </NavItem>
+            <NavItem
+              icon={<FileDownIcon className="size-4" />}
+              onClick={() => void importDeepSeekHistory()}
+              hint={t('ds.importHint')}
+            >
+              {t('ds.import')}
+            </NavItem>
+          </>
+        }
+      />
+      <PinnedGroup list={pinned} page={page} current={current} className="mt-4 px-2" />
+      <SessionSection
+        title={t('chat.chats')}
+        list={chats}
+        page={page}
+        current={current}
+        empty={t('chat.noChats')}
+        className="mt-4"
+        action={{
+          title: t('sidebar.search'),
+          icon: <SearchIcon className="size-3.5" />,
+          run: () => setApp((s) => void (s.paletteOpen = true)),
+        }}
+      />
+      <SessionSection
+        title={t('sidebar.tasks')}
+        list={tasks}
+        page={page}
+        current={current}
+        empty={t('sidebar.noTasks')}
+        className="mt-4"
+      />
     </>
   );
 }
@@ -1015,11 +1095,11 @@ function UserMenu() {
   const settingsHint = useShortcutHint('settings');
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm hover:bg-sidebar-accent">
+      <DropdownMenuTrigger className="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent">
         <span className="spark shrink-0" />
         <span className="truncate font-medium">Pi Desktop</span>
         {info?.demo && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">DEMO</span>}
-        <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground" />
+        <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-60">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
@@ -1106,7 +1186,7 @@ export function Sidebar() {
           <SearchIcon className="size-4" />
         </button>
       </div>
-      <Tabs value={view} onValueChange={(v) => setView(v as SessionKind)} className="mx-3 mb-3">
+      <Tabs value={view} onValueChange={(v) => setView(v as AppView)} className="mx-3 mb-3">
         <TabsList className="relative grid h-8 w-full grid-cols-2 bg-sidebar-accent p-0.5">
           {/* The highlight slides between the two halves. */}
           <span

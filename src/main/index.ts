@@ -22,6 +22,7 @@ import {
   screen,
   session,
   shell,
+  Tray,
 } from 'electron';
 import {
   HOST_CHANNELS,
@@ -47,6 +48,7 @@ import {
   UI_FONT_SIZE_MIN,
 } from '@shared/protocol';
 import { DEFAULT_PET_ID } from '@shared/pets';
+import { normalizeHiddenModels } from '@shared/model-visibility';
 import { DEFAULT_SETTINGS } from '@shared/settings';
 import { normalizePrBar } from '@shared/pr-bar-settings';
 import { normalizeShortcuts } from '@shared/shortcuts';
@@ -151,6 +153,9 @@ const pluginServer = new PluginServer({
 const isWin = process.platform === 'win32';
 let win: BrowserWindow | null = null;
 let settingsWin: BrowserWindow | null = null;
+let tray: Tray | null = null;
+/** Set once the app is really quitting: a close then goes through instead of hiding to the tray. */
+let quitting = false;
 const browserTasks = new BrowserTasks(
   () => broadcast('host:event', { type: 'changed', resource: 'browserTasks' }),
   () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !activeRemote,
@@ -201,6 +206,8 @@ function settingsValue(): Settings {
   const settings = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>('settings', {}) };
   settings.shortcuts = normalizeShortcuts(settings.shortcuts);
   settings.prBar = normalizePrBar(settings.prBar);
+  // A hand-edited file or an old version may carry anything here; only `provider/model` strings count.
+  settings.hiddenModels = normalizeHiddenModels(settings.hiddenModels);
   const rawFontSize = settings.fontSize;
   settings.fontSize =
     typeof rawFontSize === 'number' && Number.isFinite(rawFontSize)
@@ -260,6 +267,7 @@ function saveSettings(patch: ApiArgs<'settings:set'>[0]) {
   const { prBar, ...clean } = patch;
   if ('worktreeDir' in patch) clean.worktreeDir = normalizeWorktreeDir(patch.worktreeDir);
   if ('shortcuts' in patch) clean.shortcuts = normalizeShortcuts(patch.shortcuts);
+  if ('hiddenModels' in patch) clean.hiddenModels = normalizeHiddenModels(patch.hiddenModels);
   store.set('settings', { ...current, ...clean, prBar: normalizePrBar({ ...current.prBar, ...prBar }) });
   return applySettings();
 }
@@ -268,6 +276,8 @@ function applySettings() {
   const next = settingsValue();
   const locale = currentLocale();
   setActiveLocale(locale);
+  // The tray menu is native chrome built from messages: it follows a language change with the rest.
+  refreshTrayMenu();
   if (agent) {
     void agent.call('host:locale', locale).catch(() => {});
     void agent.call('host:prBarChanged').catch(() => {});
@@ -297,12 +307,6 @@ function watchSettings() {
 // ------------------------------------------------------------ windows
 
 const bgColor = (dark: boolean) => PALETTE_BG[settingsValue().palette][dark ? 'dark' : 'light'];
-/** The caption buttons sit over the page header, so they take the page background, not the sidebar's. */
-function overlay(dark: boolean) {
-  return dark
-    ? { color: bgColor(true), symbolColor: '#c3c1bb', height: 44 }
-    : { color: bgColor(false), symbolColor: '#55534d', height: 44 };
-}
 const isDark = () => settingsPayload().resolvedTheme === 'dark';
 
 function load(w: BrowserWindow, page: 'index' | 'settings' | 'diagram' | 'side', hash?: string) {
@@ -438,8 +442,9 @@ function createWindow() {
     minHeight: 480,
     title: 'Pi Desktop',
     backgroundColor: bgColor(dark),
+    // Frameless on Windows and Linux: both draw the caption buttons themselves (WindowControls).
     titleBarStyle: 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : !isWin ? { titleBarOverlay: overlay(dark) } : {}),
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 16 } } : {}),
     webPreferences: {
       preload: PRELOAD,
       contextIsolation: true,
@@ -450,6 +455,14 @@ function createWindow() {
   });
   if (saved?.maximized) win.maximize();
   trackWindowState(win);
+  // The close button (and Cmd/Ctrl+W/Alt+F4) hides the window; only the tray's Quit ends the app.
+  win.on('close', (event) => {
+    if (quitting) return;
+    // With no tray to bring it back from, a hidden window would strand the app: let the close go through.
+    if (!createTray()) return;
+    event.preventDefault();
+    win?.hide();
+  });
   load(win, 'index');
   harden(win, ({ url, disposition }) => {
     win?.webContents.send('preview:open', { partition: '', url, disposition });
@@ -619,7 +632,7 @@ function createSettingsWindow(section?: string) {
     title: tr('settings.title'),
     backgroundColor: bgColor(dark),
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 16, y: 18 } } : !isWin ? { titleBarOverlay: overlay(dark) } : {}),
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 18 } } : {}),
     show: false,
     maximizable: false,
     fullscreenable: false,
@@ -882,7 +895,6 @@ function applyThemeToWindows() {
   const dark = isDark();
   for (const w of [win, settingsWin, ...[...sideWindows.values()].map(({ w }) => w)]) {
     if (!w || w.isDestroyed()) continue;
-    if (!isMac && !isWin && (w === win || w === settingsWin)) w.setTitleBarOverlay(overlay(dark));
     w.setBackgroundColor(bgColor(dark));
   }
 }
@@ -1125,6 +1137,40 @@ function showMainWindow() {
   win.focus();
 }
 
+/** The tray menu: closing the window only hides it, so this is also where the app really ends. */
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: tr('main.trayShow'), click: showMainWindow },
+    { type: 'separator' },
+    { label: tr('main.trayQuit'), click: () => app.quit() },
+  ]);
+}
+
+/** The tray icon that keeps the app reachable while its window is hidden; null when the platform refuses one. */
+function createTray(): Tray | null {
+  if (tray && !tray.isDestroyed()) return tray;
+  const source = WINDOW_ICON ? nativeImage.createFromPath(WINDOW_ICON) : nativeImage.createEmpty();
+  // A tray slot is about 22px: hand the OS a small image instead of the 1024px app icon.
+  const image = source.isEmpty() ? source : source.resize({ width: 22, height: 22, quality: 'best' });
+  try {
+    tray = new Tray(image);
+  } catch (err) {
+    console.error('[main] cannot create the tray icon:', err);
+    tray = null;
+    return null;
+  }
+  tray.setToolTip(app.name);
+  tray.setContextMenu(trayMenu());
+  // Linux and Windows put the menu behind the right button; a left click should bring the window back.
+  tray.on('click', showMainWindow);
+  return tray;
+}
+
+/** The labels follow the app's language; the icon itself is made once. */
+function refreshTrayMenu() {
+  if (tray && !tray.isDestroyed()) tray.setContextMenu(trayMenu());
+}
+
 let installing = false;
 /** Fetch the newest installer and hand over to it: Windows runs the setup and quits, macOS opens the dmg. */
 async function installUpdate() {
@@ -1335,6 +1381,17 @@ const handlers: MainHandlers = {
     return r.canceled ? { attachments: [], errors: [] } : importAttachments(r.filePaths.map((p) => ({ path: p })));
   },
   // SAFETY: Electron's async clipboard.read is available at runtime but absent from its bundled type declarations.
+  // The archive is chosen on this machine, next to the window asking for it.
+  'deepseek:pick': async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? win;
+    const options: Electron.OpenDialogOptions = {
+      title: tr('ds.pickTitle'),
+      properties: ['openFile'],
+      filters: [{ name: tr('ds.pickFilter'), extensions: ['zip'] }],
+    };
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  },
   'attachments:clipboard': () =>
     clipboardAttachments(
       () => (clipboard as unknown as { read(): Promise<ClipboardItemLike[]> }).read(),
@@ -1442,6 +1499,21 @@ function registerIpc() {
 
 // ------------------------------------------------------------ app
 
+// Chromium binds KWin's wp_color_manager_v1 on Wayland and logs "Unable to set image transfer
+// function" (and on some Chromium versions paints a black window). The app has no HDR surfaces, so
+// opt out of the color manager on Wayland; X11 sessions keep Chromium's default.
+if (
+  process.platform === 'linux' &&
+  (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY) &&
+  app.commandLine
+) {
+  const disabled = app.commandLine
+    .getSwitchValue('disable-features')
+    .split(',')
+    .filter((feature) => feature && feature !== 'WaylandWpColorManagerV1');
+  app.commandLine.appendSwitch('disable-features', [...disabled, 'WaylandWpColorManagerV1'].join(','));
+}
+
 // The lock is per Electron profile. `make dev` / `make demo` give each run its own profile (see
 // scripts/isolated-app.mjs); everything else shares the installed app's, so a second copy quits.
 const primary = app.requestSingleInstanceLock();
@@ -1495,14 +1567,16 @@ void app.whenReady().then(async () => {
     broadcast('settings:changed', settingsPayload());
   });
   createWindow();
-  app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
+  createTray();
+  app.on('activate', showMainWindow);
 });
 
-let quitting = false;
 app.on('before-quit', async (e) => {
   if (quitting) return;
   e.preventDefault();
   quitting = true;
+  tray?.destroy();
+  tray = null;
   terminals.closeAll();
   closeRemote();
   remoteTunnel.stop();

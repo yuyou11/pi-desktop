@@ -5,6 +5,7 @@
 export const REQUEST_ORIGIN = {
   code: 'code',
   work: 'work',
+  chat: 'chat',
   subagent: 'subagent',
   naming: 'naming',
   suggest: 'suggest',

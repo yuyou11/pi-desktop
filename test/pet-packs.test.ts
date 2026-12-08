@@ -6,6 +6,7 @@ import {
   ACTIVITY_ANIM,
   animDuration,
   cellOf,
+  dragCropUnits,
   frameAt,
   poseAnim,
   stripRows,
@@ -41,6 +42,12 @@ describe('bundled sprite packs', () => {
         expect(pack.animations[name], `${pack.id} is missing "${name}"`).toBeTruthy();
   });
 
+  it('has a strip for both half-body poke reactions', () => {
+    for (const pack of packs)
+      for (const name of [pack.reactions.tapLeft, pack.reactions.tapRight])
+        expect(pack.animations[name], `${pack.id} is missing "${name}"`).toBeTruthy();
+  });
+
   it('lists the sheet pets next to the rectangle ones, and marks them as sheets', () => {
     const skins = allPets([]);
     expect(skins.filter(isSheetPet).map((p) => p.id)).toEqual(BUILTIN_SHEET_PETS.map((p) => p.id));
@@ -51,7 +58,6 @@ describe('bundled sprite packs', () => {
 const pose = (over: Partial<PetPose> = {}): PetPose => ({
   activity: 'idle',
   walking: false,
-  held: false,
   joy: false,
   sleeping: false,
   waking: false,
@@ -69,15 +75,34 @@ describe('poseAnim', () => {
 
   it('lets roaming, holding, tickling, sleeping and waking win over the mood', () => {
     expect(poseAnim(pack, pose({ activity: 'typing', walking: true }))).toBe(pack.roam.anim);
-    expect(poseAnim(pack, pose({ activity: 'typing', held: true }))).toBe(pack.reactions.drag);
     expect(poseAnim(pack, pose({ activity: 'typing', joy: true }))).toBe(pack.reactions.tickle);
     expect(poseAnim(pack, pose({ activity: 'typing', sleeping: true }))).toBe('sleeping');
     expect(poseAnim(pack, pose({ activity: 'typing', waking: true }))).toBe('waking');
   });
 
+  it('plays the poke reaction for the half that was clicked', () => {
+    expect(poseAnim(pack, pose({ activity: 'typing', tap: 'left' }))).toBe(pack.reactions.tapLeft);
+    expect(poseAnim(pack, pose({ activity: 'typing', tap: 'right' }))).toBe(pack.reactions.tapRight);
+  });
+
+  it('finishes waking or tickling before poking', () => {
+    expect(poseAnim(pack, pose({ tap: 'left', waking: true }))).toBe('waking');
+    expect(poseAnim(pack, pose({ tap: 'left', joy: true }))).toBe(pack.reactions.tickle);
+  });
+
   it('falls back to idle for a strip the pack does not have', () => {
     const bare = { ...pack, animations: { idle: pack.animations.idle } };
     expect(poseAnim(bare, pose({ activity: 'typing' }))).toBe('idle');
+    expect(poseAnim(bare, pose({ tap: 'left' }))).toBe('idle');
+  });
+});
+
+describe('dragCropUnits', () => {
+  it('measures the floor shadow a drag strip hangs below the body', () => {
+    // deepy-whale's floating strip hangs the body well above its shadow; whale-girl draws it on her
+    // baseline already, leaving only the strip's single row of shadow.
+    expect(dragCropUnits(SHEET_PACKS['deepy-whale'])).toBe(18);
+    expect(dragCropUnits(SHEET_PACKS['whale-girl'])).toBe(1);
   });
 });
 

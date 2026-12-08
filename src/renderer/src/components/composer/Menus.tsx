@@ -18,6 +18,7 @@ import {
   type ThinkingLevel,
 } from '@shared/protocol';
 import { cacheHitRate } from '@shared/usage';
+import { shownModels } from '@shared/model-visibility';
 import { Button } from '@/components/ui/button';
 import { ModelVendorIcon } from '@/components/common/ModelVendorIcon';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
@@ -38,6 +39,7 @@ import { useT } from '@/lib/i18n';
 import { fmtCost, fmtTok, fname } from '@/lib/format';
 import { fuzzyEntry, fuzzyRank } from '@/lib/fuzzy';
 import { cn } from '@/lib/utils';
+import { useHiddenModels } from '@/lib/hidden-models';
 import { chooseEffort, chooseModel, compactSession, fail, setPermMode } from '@/store/actions';
 import { setApp, useApp } from '@/store/app';
 import { watchSessionContext } from '@/lib/session-context';
@@ -129,7 +131,10 @@ export function ModelMenu({
 // Index and render the catalog only when the picker is mounted, not on the composer's first paint.
 function ModelChoices({ model, close }: { model: string | null; close: () => void }) {
   const t = useT();
-  const models = useApp((s) => s.models);
+  const hidden = useHiddenModels();
+  const allModels = useApp((s) => s.models);
+  // Hidden models stay configured; the picker just leaves them out (the current one always stays).
+  const models = useMemo(() => shownModels(allModels, hidden, model), [allModels, hidden, model]);
   const [query, setQuery] = useState('');
   const entries = useMemo(() => models.map((m) => fuzzyEntry(m, `${m.provider} ${m.id} ${m.name ?? ''}`)), [models]);
   const filtered = useMemo(() => {

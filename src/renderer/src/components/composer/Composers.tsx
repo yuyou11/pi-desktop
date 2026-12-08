@@ -8,6 +8,7 @@ import {
   InfoIcon,
   LaptopIcon,
   LoaderCircleIcon,
+  LockIcon,
   PlusIcon,
   SquareIcon,
   UserRoundIcon,
@@ -341,8 +342,25 @@ function ComposerAction({
   );
 }
 
+/** Chat never changes the computer, so it has no permission mode to pick; this replaces the mode menu. */
+function ReadOnlyBadge() {
+  const t = useT();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground">
+          <LockIcon aria-hidden className="size-3.5" />
+          {t('composer.readOnly')}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72">{t('composer.readOnlyHint')}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** The Code composer, also used inside every running thread (Code and Work). */
-export function CodeComposer() {
+/** `chat` is the Chat side's landing page: no project or worktree to choose, just a question. */
+export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
   const t = useT();
   const { s, ready, busy, stopMode } = useSendState();
   const prefs = useApp((st) => st.prefs);
@@ -353,11 +371,17 @@ export function CodeComposer() {
   const placeholder = s?.running
     ? t('composer.placeholderQueue', { mod: modKey })
     : s
-      ? t(s.meta.kind === 'work' ? 'composer.placeholderWork' : 'composer.placeholderCode')
-      : t('composer.placeholderNew');
+      ? t(
+          s.meta.kind === 'chat'
+            ? 'composer.placeholderChat'
+            : s.meta.kind === 'work'
+              ? 'composer.placeholderWork'
+              : 'composer.placeholderCode',
+        )
+      : t(chat ? 'composer.placeholderChat' : 'composer.placeholderNew');
   return (
     <div className="mx-auto w-full max-w-[786px] px-6 pb-3">
-      {!s && <NewSessionChips />}
+      {!s && !chat && <NewSessionChips />}
       {/* The pet lives on the input box and hops onto the PR bar above it (and onto the new-session chips). */}
       {s && (
         <div {...PET_GROUND}>
@@ -378,7 +402,11 @@ export function CodeComposer() {
             >
               <PlusIcon aria-hidden className="size-5" />
             </FootButton>
-            <ModeMenu mode={s ? s.meta.mode : prefs.mode} />
+            {s?.meta.kind === 'chat' || (!s && chat) ? (
+              <ReadOnlyBadge />
+            ) : (
+              <ModeMenu mode={s ? s.meta.mode : prefs.mode} />
+            )}
             {s && <SessionRate s={s} />}
           </>
         }

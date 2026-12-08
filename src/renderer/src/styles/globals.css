@@ -132,15 +132,41 @@
   inset-inline-end: 0;
 }
 
-/* Radix keeps portal content mounted during its exit animation. Hide the closed frame
-   immediately so an overlay never flashes at the document origin while Popper releases it. */
-[data-slot='tooltip-content'][data-state='closed'],
+/* The right dock gives its width to the conversation, and takes it back, over one short transition:
+   both sit in the same flex row, so the conversation compresses smoothly instead of snapping. While a
+   separator is dragged or nudged by keyboard, flex-grow changes every frame and must not be smoothed. */
+[data-workspace-split] > [data-panel][data-dock] {
+  transition: flex-grow 220ms ease;
+}
+
+[data-workspace-split]:has([data-separator='active']) > [data-panel][data-dock] {
+  transition: none;
+}
+
+/* A closing dock stays in the row at zero width until its transition ends; `hidden` then removes it. */
+[data-workspace-split] > [data-panel][data-dock][data-closed] {
+  flex-grow: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-workspace-split] > [data-panel][data-dock] {
+    transition: none;
+  }
+}
+
+/* Radix keeps portal content mounted for its exit animation, so a closed frame must stop taking
+   clicks — but stay visible: hiding it outright would swallow the retract. Tooltips are the exception:
+   their anchor can disappear mid-exit, and the detached frame would show at the document origin. */
 [data-slot='dropdown-menu-content'][data-state='closed'],
 [data-slot='dropdown-menu-sub-content'][data-state='closed'],
 [data-slot='context-menu-content'][data-state='closed'],
 [data-slot='context-menu-sub-content'][data-state='closed'],
 [data-slot='popover-content'][data-state='closed'],
 [data-slot='select-content'][data-state='closed'] {
+  pointer-events: none;
+}
+
+[data-slot='tooltip-content'][data-state='closed'] {
   visibility: hidden;
 }
 
@@ -578,10 +604,6 @@
 .app-drag a,
 .no-drag {
   -webkit-app-region: no-drag;
-}
-/* Linux draws its own caption buttons over the top-right corner. */
-[data-platform='linux'] .titlebar-inset {
-  padding-right: 148px;
 }
 .resizing * {
   user-select: none;

@@ -17,7 +17,7 @@ import {
   Trash2Icon,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AuthType, EndpointInfo, ModelCatalogInfo, ProviderInfo, ProviderModels } from '@shared/protocol';
+import type { AuthType, EndpointInfo, EndpointModel, ModelCatalogInfo, ProviderInfo } from '@shared/protocol';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,9 +39,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { bridge, call, errText, isRemote } from '@/lib/api';
+import { useHiddenModels } from '@/lib/hidden-models';
 import { t, useT } from '@/lib/i18n';
 import { subscribeResource } from '@/store/resources';
 import { EndpointDialog } from './EndpointDialog';
+import { ModelVisibilityDialog } from './ModelVisibilityDialog';
 import { LoginDialog, type AuthUiState } from './LoginDialog';
 import { API_LABELS, agoLabel, modelMetaLine } from './model-format';
 
@@ -107,9 +109,10 @@ export function ModelsSection() {
   const [login, setLogin] = useState<{ provider: string; providerName: string; authType: AuthType } | null>(null);
   const [auth, setAuth] = useState<AuthUiState>({});
   const [editor, setEditor] = useState<{ endpoint: EndpointInfo | null; model?: string } | null>(null);
-  const [chooser, setChooser] = useState<{ provider: ProviderInfo; found: ProviderModels } | null>(null);
+  const [chooser, setChooser] = useState<{ provider: ProviderInfo; models: EndpointModel[] } | null>(null);
   const [deleting, setDeleting] = useState<EndpointInfo | null>(null);
   const metadataRetried = useRef(false);
+  const hiddenModels = useHiddenModels();
 
   const load = useCallback(async () => {
     try {
@@ -168,14 +171,13 @@ export function ModelsSection() {
   }, [load, t]);
 
   /**
-   * Restrict a provider to the models the user picks: the chooser starts from the provider's whole
-   * catalog (so unchecking is the gesture, not adding) and saving writes a normal models.json override.
+   * Choose which of a provider's models the switcher lists. Local to this app: bulk catalogs such as
+   * OpenCode Go need no single base URL, and nothing here changes pi's models.json.
    */
   const chooseModels = async (provider: ProviderInfo) => {
     try {
       const found = await call('models:providerModels', provider.id);
-      if (!found.baseUrl) return toast.error(t('models.chooseModelsNoUrl', { name: provider.name }));
-      setChooser({ provider, found });
+      setChooser({ provider, models: found.models });
     } catch (err) {
       toast.error(errText(err));
     }
@@ -673,27 +675,11 @@ export function ModelsSection() {
       )}
 
       {chooser && (
-        // The same editor, opened on the provider's own entry: its models start checked, so the user
-        // only unchecks what they do not want, and saving writes the override.
-        <EndpointDialog
-          endpoint={{
-            id: chooser.provider.id,
-            name: chooser.provider.name,
-            baseUrl: chooser.found.baseUrl,
-            api: '',
-            builtin: true,
-            keySet: true,
-            keySource: chooser.provider.source,
-            models: chooser.found.models,
-            extra: [],
-          }}
-          catalogAt={catalog?.catalogAt ?? null}
-          title={t('models.chooseModelsTitle', { name: chooser.provider.name })}
+        <ModelVisibilityDialog
+          provider={chooser.provider}
+          models={chooser.models}
+          hidden={hiddenModels}
           onClose={() => setChooser(null)}
-          onSaved={(next) => {
-            setCatalog(next);
-            setChooser(null);
-          }}
         />
       )}
 

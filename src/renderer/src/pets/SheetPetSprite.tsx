@@ -2,7 +2,18 @@
 // background offset cell by cell, so a frame change never re-renders React.
 import { useEffect, useRef, useState } from 'react';
 import type { SheetPetDef } from '@shared/pets';
-import { animDuration, cellOf, frameAt, idleBreak, poseAnim, stripRows, type PetActivity, type PetPose } from './anim';
+import {
+  animDuration,
+  cellOf,
+  dragCropUnits,
+  frameAt,
+  idleBreak,
+  poseAnim,
+  stripRows,
+  type PetActivity,
+  type PetPose,
+  type PetTap,
+} from './anim';
 import { SHEET_PACKS, type LoadedPetPack } from './packs';
 
 /** The vector skins stand 34px tall; sheet pets are drawn to the same height so both sit on the floor. */
@@ -16,8 +27,11 @@ export interface SheetPetSpriteProps {
   pet: SheetPetDef;
   activity: PetActivity;
   walking?: boolean;
-  held?: boolean;
+  /** Off the floor: the pet plays its floating strip (cropped to the body's own bottom). */
+  floating?: boolean;
   joy?: boolean;
+  /** A one-shot poke reaction; `n` changes on every click so the same side replays. */
+  tap?: PetTap;
   sleeping?: boolean;
   waking?: boolean;
   facing?: 1 | -1;
@@ -37,8 +51,9 @@ function SheetSprite({
   pack,
   activity,
   walking = false,
-  held = false,
+  floating = false,
   joy = false,
+  tap,
   sleeping = false,
   waking = false,
   facing = 1,
@@ -48,25 +63,40 @@ function SheetSprite({
   const idle = pack.animations[pack.states.idle?.[0] ?? 'idle'] ?? Object.values(pack.animations)[0];
   const [diversion, setDiversion] = useState<string | null>(null);
 
-  const pose: PetPose = { activity, walking, held, joy, sleeping, waking };
-  const name =
-    diversion && activity === 'idle' && !walking && !held && !joy && !sleeping && !waking
-      ? diversion
-      : poseAnim(pack, pose);
-  const anim = pack.animations[name] ?? idle;
-
   // One scale for every strip of the pack: taller strips (a thought bubble, a spout) grow upwards
-  // instead of shrinking the body to fit a fixed box.
-  const k = (SHEET_HEIGHT * size) / idle.frameH;
+  // instead of shrinking the body to fit a fixed box. The pack's own display scale makes a skin whose
+  // art reads small (whale-girl) stand taller than the standard 34px without touching the walker's box.
+  const zoom = pack.displayScale ?? 1;
+  const k = (SHEET_HEIGHT * size * zoom) / idle.frameH;
+  const dragName = pack.animations[pack.reactions.drag] ? pack.reactions.drag : null;
+  /** Floor shadow under the floating body: cropped off so the body, not the shadow, sits at the floor. */
+  const crop = dragCropUnits(pack) * pack.scale * k;
+
+  const pose: PetPose = { activity, walking, joy, tap: tap?.side, sleeping, waking };
+  const name =
+    floating && dragName
+      ? dragName
+      : diversion && activity === 'idle' && !walking && !joy && !tap && !sleeping && !waking
+        ? diversion
+        : poseAnim(pack, pose);
+  const anim = pack.animations[name] ?? idle;
   const w = anim.frameW * k;
-  const h = anim.frameH * k;
+  /** One cell of the strip, before any crop: the background is laid out with this height. */
+  const cellH = anim.frameH * k;
+  // The floating strip is bottom-cropped by its shadow, so the body's own bottom stays on the floor.
+  const h = cellH - (name === dragName ? crop : 0);
   // The body's horizontal centre inside this strip, which is what the walker's position refers to.
   const unitPx = anim.frameW / anim.box.w;
   const anchorX = (pack.anchor.x - anim.box.x) * unitPx * k;
   const rows = stripRows(anim);
   const cellW = anim.cols * w;
-  const cellH = rows * h;
+  const stripH = rows * cellH;
   const sheet = useRef<HTMLDivElement>(null);
+  /**
+   * Replays the strip when the same poke side is clicked again (`anim` alone would not change). Other
+   * strips restart on their own when the name changes, so they never use this key.
+   */
+  const pokeKey = name === pack.reactions.tapLeft || name === pack.reactions.tapRight ? (tap?.n ?? 0) : 0;
 
   useEffect(() => {
     const el = sheet.current;
@@ -81,7 +111,7 @@ function SheetSprite({
       if (index !== drawn) {
         drawn = index;
         const { col, row } = cellOf(anim, index);
-        el.style.backgroundPosition = `${-col * w}px ${-row * h}px`;
+        el.style.backgroundPosition = `${-col * w}px ${-row * cellH}px`;
       }
       // A one-shot strip (waking, a tickle) stays on its last frame.
       if (!anim.loop && elapsed >= total) return;
@@ -89,10 +119,10 @@ function SheetSprite({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [anim, w, h]);
+  }, [anim, w, cellH, pokeKey]);
 
   useEffect(() => {
-    const standing = activity === 'idle' && !walking && !held && !joy && !sleeping && !waking;
+    const standing = activity === 'idle' && !walking && !floating && !joy && !tap && !sleeping && !waking;
     if (!standing) {
       setDiversion(null);
       return;
@@ -114,10 +144,10 @@ function SheetSprite({
     };
     wait();
     return () => clearTimeout(timer);
-  }, [pack, activity, walking, held, joy, sleeping, waking]);
+  }, [pack, activity, walking, floating, joy, tap, sleeping, waking]);
 
   return (
-    <div className="clawd-sheet" style={{ width: boxWidth * size, height: SHEET_HEIGHT * size }}>
+    <div className="clawd-sheet" style={{ width: boxWidth * size, height: SHEET_HEIGHT * size * zoom }}>
       <div
         ref={sheet}
         className="pet-sheet"
@@ -131,7 +161,7 @@ function SheetSprite({
           transform: `scaleX(${facing})`,
           transformOrigin: `${anchorX}px 100%`,
           backgroundImage: `url(${anim.src})`,
-          backgroundSize: `${cellW}px ${cellH}px`,
+          backgroundSize: `${cellW}px ${stripH}px`,
         }}
       />
     </div>

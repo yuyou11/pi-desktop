@@ -48,16 +48,17 @@
 
 ## 简介
 
-界面仿照 Claude desktop，有 **Work** 和 **Code** 两种模式。界面用 React + TypeScript + [shadcn/ui](https://ui.shadcn.com) 构建；agent 直接复用 **pi SDK**（`createAgentSession`），所有会话跑在一个常驻的 Electron utilityProcess 里。Claude 风格界面里 pi 没有的能力（权限模式、计划审批、待办、子 agent、后台任务）由内置的 desktop-kit 扩展补上。
+界面仿照 Claude desktop，侧栏分 **Chat** 和 **Code** 两侧：Chat 里是纯对话，也可以在其中新建 Work 文件夹任务。界面用 React + TypeScript + [shadcn/ui](https://ui.shadcn.com) 构建；agent 直接复用 **pi SDK**（`createAgentSession`），所有会话跑在一个常驻的 Electron utilityProcess 里。Claude 风格界面里 pi 没有的能力（权限模式、计划审批、待办、子 agent、后台任务）由内置的 desktop-kit 扩展补上。
 
 | | 做什么 |
 |---|---|
+| 💬 **Chat** | 没有项目的只读对话：选「新对话」直接聊，能读文件、搜网页，但不会改动电脑，也没有右侧工作区；DeepSeek 导出的历史也落在这里。 |
 | 💻 **Code** | 在项目的独立 git worktree 里写代码，配有 diff、PR / CI 状态、终端和预览。 |
-| 🗂️ **Work** | 在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi Desktop 生成的文件和任务上下文。 |
+| 🗂️ **Work** | 从 Chat 侧的「新任务」进入：在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi Desktop 生成的文件和任务上下文。 |
 
 ## 功能一览
 
-- 🔐 **权限模式**：Auto / Ask / Accept edits / Plan / Bypass，高风险命令始终先问。
+- 🔐 **权限模式**：Auto / Ask / Accept edits / Plan / Bypass，高风险命令始终先问；Chat 会话始终只读，没有权限模式。
 - 🌳 **独立 worktree**：每个 Code 会话一个分支，互不干扰，删会话时一并清理。
 - 🔀 **PR 条与 CI 自动化**：host 内监听 PR，CI 变红自动修、可合并时自动合并。
 - 🧠 **后台小请求**：会话命名、下一句输入预测，不占会话上下文。
@@ -67,6 +68,7 @@
 - 🎭 **人格卡片**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。
 - 🌐 **远程**：遥控另一台电脑上的 Pi Desktop 或装了 `pi-remote` 的 pi 命令行。
 - 📎 **附件与引用**：粘贴截图、拖入文件，Diff / 文件正文里选代码加评论。
+- 📥 **导入 DeepSeek 对话**：把 DeepSeek 应用 / 网页版导出的 `deepseek_data-*.zip` 转成 Chat 会话，保留思考、联网搜索步骤和上传的图片，导入后可以接着聊。
 
 ## 快速开始
 
@@ -91,6 +93,7 @@ npm run build && npm run demo  # 打开内置演示项目，默认使用离线�
   - **账号登录**：Anthropic（Claude Pro/Max）、OpenAI（ChatGPT）、GitHub Copilot、xAI、Meta、Kimi、OpenRouter、Radius 等 provider 的 OAuth 登录，浏览器授权或设备码，凭证写入 `~/.pi/agent/auth.json`。
   - **API 密钥**：所有支持密钥的 provider，交互流程和 pi 的 `/login` 完全一致（包括需要多个环境变量的 provider）。
   - **自定义端点**：OpenAI Chat Completions / Responses、Anthropic Messages、Google Generative AI 兼容地址写入 `~/.pi/agent/models.json`；可以直接从端点的 `/models` 拉取模型列表。每个模型都能编辑名称、上下文大小、最大输出、四项每百万 token 价格、推理与图像输入能力；[models.dev](https://models.dev) 仅补充缺失值，手动值（包括免费价格 0）始终优先。保存不等待公开目录网络请求；目录中的 0 token 限制会忽略，重新保存端点也能清理旧配置里的无效 0 值。密钥仍只存 `auth.json`，本地端点自动写入 pi 的占位密钥。
+  - **选择模型**：只决定切换模型列表里显示哪些模型，保存在本机 `settings.json` 的 `hiddenModels`，不写 `models.json`，也不影响已有会话、定时任务和工具；OpenCode Go 这类按模型分协议的网关同样可用。
   - 环境变量、`auth.json`、`models.json` 里已有的配置都会识别；你在 `~/.pi/agent` 里装的扩展、技能、提示模板和 MCP 服务器照常加载，和 CLI 一致。
 - 设置窗口（`Ctrl/⌘+,`）是独立窗口：外观（浅色 / 深色 / 跟随系统、侧边栏）、通用（通知、输入预测、默认分区）、模型管理、项目与文件夹（Code 项目、Work 文件夹、worktree 位置）、关于。偏好保存在 `~/.pi-desktop/settings.json`，修改后主窗口立即跟随；preload 用同步 IPC（`app:boot`）拿到首屏需要的值，不会先闪一下再变色。
 
@@ -139,6 +142,7 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | `src/agent/models-dev.ts` | models.dev 目录（按天缓存）：按模型 ID / canonical ID 匹配上下文、输出上限和价格 |
 | `src/agent/scheduler.ts` / `src/shared/schedule.ts` | 定时任务：任务存储与调度循环（host 内）；计划类型、cron 解析、下次运行时间（host 与界面共用的纯函数） |
 | `src/agent/customize.ts` / `src/agent/agents.ts` | Customize 页后端（技能 / MCP / 插件 / 提示模板读写 pi 自己的文件）；子 agent 身份加载 |
+| `src/agent/deepseek.ts` / `src/agent/zip.ts` | DeepSeek 导出包的解析与转换：只读 zip（stored / deflate / ZIP64），按 `current_message_id` 还原对话分支，附件、思考、联网搜索步骤写成普通 pi 会话 |
 | `src/agent/plugins.ts` / `src/agent/plugin-host.ts` | 桌面插件：清单发现与启用/授权登记（`~/.pi-desktop/plugins.json`）；host 入口在 agent 进程里加载并回答页面的调用 |
 | `src/main/plugins.ts` / `src/shared/plugin-sdk.ts` | `pidesk-plugin://` 文件服务（包内路径 + CSP）与页面调用的转发；iframe 里的 `pidesk` API |
 | `src/agent/pr-watch.ts` | host 内的 PR watcher（轮询 `gh pr view` / `glab mr view`，必要时起 turn） |
@@ -168,7 +172,7 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | `/compact` `/context` `/clear` `/export` | `compact`、`getSessionStats`、`runtime.newSession()`、`exportToHtml` |
 | `/reload` | `session.reload()`：保留对话，重载技能、提示模板、扩展与 MCP |
 | 终端面板里输入的命令 | `executeBash`（输出会进入下一轮上下文） |
-| Transcript view（Normal / Thinking / Verbose） | 纯前端：思考折进工具组，按模式决定摘要、思考或全部步骤 |
+| Transcript view（Normal / Thinking / Verbose） | 纯前端：思考始终单独一行（折叠时取思考内容自己的最后三个词），按模式决定是否展开思考与工具步骤 |
 | Output style（Default / Proactive / Concise / Explanatory / Learning） | desktop-kit 在 `before_agent_start` 追加对应系统提示 |
 
 ### Transcript view 与 Output style
@@ -177,8 +181,8 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 
 | 模式 | 显示内容 |
 |---|---|
-| **Normal**（默认） | 隐藏思考；同一段回复里的工具调用合并成一行摘要，例如 `Ran 2 commands, read 3 files, edited a file +14 −1` |
-| **Thinking** | 工具调用仍折叠成摘要，额外显示 `Thought for 12s`（可展开） |
+| **Normal**（默认） | 思考折叠成一行：思考中显示「正在思考中」，结束后显示 `思考 · <这段思考的最后三个词>`（不足三个就全部显示，例如 `思考 · 文件的内容`），点开看流式思考；同一段回复里的工具调用合并成一行摘要，例如 `Ran 2 commands, read 3 files, edited a file +14 −1` |
+| **Thinking** | 思考默认展开（流式可见），工具调用仍折叠成摘要 |
 | **Verbose** | 展开工具组，显示每次命令、读文件和思考内容 |
 
 `Output style` 在同一菜单里，和权限模式一样即时生效（直接改 desktop-kit 的会话状态）；它改变的是 Pi Desktop 的回答方式，不是界面，也不是权限。Normal 模式是默认值，选择保存在 localStorage；`Output style` 同时写入当前会话元数据，恢复会话后继续生效。
@@ -297,6 +301,16 @@ Code 会话输入框上方的 PR 条报告当前分支的 PR：状态颜色、`+
 
 项目级条目只对已信任的项目生效。修改技能、提示模板、扩展或 MCP 后，在已有会话输入 `/reload` 即可重新加载，无需新建会话；对话历史、模型和权限模式保持不变，命令菜单与上下文弹窗同步刷新。运行中的任务、后台任务或 shell 命令须先结束；重载失败会保留输入，方便重试。
 
+### DeepSeek 对话导入
+
+侧栏 Chat 标签的「导入对话历史…」读取 DeepSeek 应用 / 网页版导出的 `deepseek_data-<日期>.zip`（`manifest.json` 的 `export_format_version` 为 3）：
+
+- 先扫描整包，弹窗按标题搜索、勾选；已导入过的对话标「已导入」，不会再导一次。
+- 每个对话写成一个普通 pi 会话（`~/.pi-desktop/chats/<id>/`，会话文件与附件都在里面），标题沿用原对话并锁定，导入后可以直接继续聊。
+- 只保留你当时看到的那条分支（从 `current_message_id` 回溯到根）；重新生成的回答是备选，不重复导入。
+- 思考存成 thinking 块（Thinking / Verbose 视图可见）；联网搜索、打开网页、页面内查找、找图写成回答开头的引用行；上传的图片按附件内嵌，其它文件存进会话目录的 `files/`。
+- 转换在 host 里完成，弹窗显示进度；删除会话时连同它的目录一起删除。
+
 ### 模型的 shell
 
 pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就没了。Pi Desktop 用自己的 `bash`（`src/agent/shell-session.ts`）替换了它：
@@ -337,15 +351,17 @@ pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就�
 - **桌宠**：输入框旁的状态宠物，可在设置里关闭或换皮肤；侧边栏的会话状态图标一眼看出谁在跑、谁在等批准。
 - **系统通知**：需要批准或会话完成时发 OS 通知，点击跳回对应会话；toast 只用于出问题的情况。
 
-### Work 与 Code 的区别
+### Chat、Work 与 Code 的区别
 
-| | Code | Work |
+| | Chat | Code | Work |
 |---|---|---|
-| 工作目录 | 项目的独立 worktree（`pi-desktop/<名字>` 分支，默认在 `~/.pi-desktop/.worktree`，可在设置里改根目录） | 选定的文件夹，直接修改；或新建的临时工作区（`~/.pi-desktop/work`） |
-| 会话配置 | desktop-kit profile `code` | desktop-kit profile `work`，追加系统提示 `src/agent/work-prompt.md` |
-| 右侧面板 | Diff、计划、子 agent、终端、预览 | 进度、生成的文件（可预览、打开、在文件夹中显示）、上下文 |
-| 底部 | PR 条 + CI 状态 | — |
-| 额外需要确认的命令 | — | 删除 / 移动文件（`rm` `mv` `del`…）、往外发数据（`scp` `rsync`、带 POST/上传参数的 `curl`/`wget`、`mail`） |
+| 工作目录 | 自己的文件夹 `~/.pi-desktop/chats/<id>`，没有项目 | 项目的独立 worktree（`pi-desktop/<名字>` 分支，默认在 `~/.pi-desktop/.worktree`，可在设置里改根目录） | 选定的文件夹，直接修改；或新建的临时工作区（`~/.pi-desktop/work`） |
+| 会话配置 | desktop-kit profile `chat` | desktop-kit profile `code` | desktop-kit profile `work`，追加系统提示 `src/agent/work-prompt.md` |
+| 右侧面板 | 只有会话概要 | Diff、计划、子 agent、终端、预览 | 进度、生成的文件（可预览、打开、在文件夹中显示）、上下文；默认收起 |
+| 底部 | — | PR 条 + CI 状态 | — |
+| 额外需要确认的命令 | — | — | 删除 / 移动文件（`rm` `mv` `del`…）、往外发数据（`scp` `rsync`、带 POST/上传参数的 `curl`/`wget`、`mail`） |
+
+侧栏 Chat 侧的落地页是新对话：在输入框里发第一句就建一个 Chat 会话。要跑文件夹任务，点「新任务」进 Work 的任务页（选文件夹、看灵感）。三种会话创建时都不打开右侧面板，需要时用标题栏的面板按钮打开；把它关掉的状态也会记住。
 
 ### 权限模式（desktop-kit）
 

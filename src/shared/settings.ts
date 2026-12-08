@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoReviewModel: 'session',
   autoReviewModelId: null,
   autoReviewTimeout: AUTO_REVIEW_DEFAULT_TIMEOUT,
+  hiddenModels: [],
   defaultMode: 'code',
   sidebarCollapsed: false,
   todosExpanded: false,

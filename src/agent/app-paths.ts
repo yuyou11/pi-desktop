@@ -66,6 +66,8 @@ export const appSkillsDir = (dataDir: string) => path.join(dataDir, 'skills');
 export const appPluginDataDir = (dataDir: string) => path.join(dataDir, 'plugin-data');
 /** Scratch workspaces for Work tasks started without a folder. */
 export const appWorkDir = (dataDir: string) => path.join(dataDir, 'work');
+/** Plain Chat conversations: one folder each, holding its session file and any saved uploads. */
+export const appChatsDir = (dataDir: string) => path.join(dataDir, 'chats');
 /** Copies of the bundled demo project and demo Work folder. */
 export const appDemoDir = (dataDir: string) => path.join(dataDir, 'demo');
 export const defaultWorktreeDir = (dataDir: string) => path.join(dataDir, WORKTREE_DIR_NAME);

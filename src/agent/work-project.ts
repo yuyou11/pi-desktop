@@ -29,8 +29,10 @@ export function projectContext(p: WorkProject | undefined, kind: SessionKind): s
         'offer it with `pidesk_suggest_task` and set `code_folder` to the folder it belongs in, so the user can start it as a Code session there.',
     );
   }
+  const memory = kind === 'chat' ? null : PROJECT_MEMORY_FIELD[kind];
+  if (!memory) return `# Project: ${p.name}\n\n${parts.join('\n\n')}`;
   parts.push(
-    `## Project memory\n${p[PROJECT_MEMORY_FIELD[kind]]?.trim() || '(empty)'}\n\n` +
+    `## Project memory\n${p[memory]?.trim() || '(empty)'}\n\n` +
       `${tr('ag.projectMemoryContext')}\n\n${tr('ag.projectMemoryPolicy')}`,
   );
   return `# Project: ${p.name}\n\n${parts.join('\n\n')}`;
@@ -47,7 +49,9 @@ export function remember(
   input: { note?: string; rewrite?: string },
   saved?: () => void,
 ): number {
-  const field = PROJECT_MEMORY_FIELD[kind];
+  const field = kind === 'chat' ? null : PROJECT_MEMORY_FIELD[kind];
+  // A chat has no project folder to remember into; nothing to save.
+  if (!field) return 0;
   const current =
     book
       .workFolders()

@@ -95,7 +95,7 @@ export function PrBar({
   const strategy = useApp((a) => a.prefs.syncStrategy);
   const settings = useApp((a) => a.settings.prBar ?? DEFAULT_PR_BAR);
   const armed = (allowsPrRepair(settings) && s.meta.autoFixCi) || (settings.autoMerge && s.meta.autoMerge);
-  if (!settings.enabled || s.meta.kind === 'work' || !s.meta.branch) return null;
+  if (!settings.enabled || s.meta.kind !== 'code' || !s.meta.branch) return null;
   if (!overview && (settings.placement !== 'composer' || s.prHidden || (!s.changes.length && !armed && !s.pr)))
     return null;
   const id = s.meta.id;

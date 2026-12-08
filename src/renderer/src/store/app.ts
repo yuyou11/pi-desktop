@@ -99,17 +99,26 @@ function loadPrefs(): Prefs {
 
 export type PrImportStage = FromPrStage | 'input' | 'folder' | 'opening';
 
+/** The sidebar's two sides. Plain chats share the Work side, whose tab reads "Chat". */
+export type AppView = 'code' | 'work';
+/** Which side a session belongs to, whatever its kind. */
+export const viewOf = (kind: SessionKind): AppView => (kind === 'code' ? 'code' : 'work');
+
 export interface AppState {
   info: AppInfo | null;
   settings: Partial<SettingsPayload>;
   /** Which side of the app is showing. */
-  view: SessionKind;
+  view: AppView;
   current: string | null;
+  /** Which welcome the Chat side shows: a plain chat, or a Work task in a folder. */
+  welcomeKind: 'chat' | 'work';
   /** The first message, shown as a conversation before the host assigns a session id. */
   creating: { kind: 'draft'; key: string } | { kind: 'task'; key: string; parentId: string; prompt: string } | null;
   /** Request-scoped progress for Start from PR, before normal session setup takes over. */
   prImport: { id: string; stage: PrImportStage } | { error: string; url: string } | null;
-  lastByView: Record<SessionKind, string | null>;
+  /** How far the DeepSeek chat import has got, for the picker's progress line. */
+  chatImport: { done: number; total: number } | null;
+  lastByView: Record<AppView, string | null>;
   projects: Project[];
   workFolders: WorkProject[];
   prefs: Prefs;
@@ -152,7 +161,7 @@ export interface AppState {
 }
 
 const boot = bridge?.boot ?? {};
-const initialView = (): SessionKind => {
+const initialView = (): AppView => {
   const stored = read<string | null>('cc_mode', null);
   if (stored === 'work' || stored === 'chat') return 'work';
   if (stored === 'code') return 'code';
@@ -164,9 +173,11 @@ export const useApp = create<AppState>()(
     info: null,
     settings: boot.settings ?? {},
     view: initialView(),
+    welcomeKind: 'chat',
     current: null,
     creating: null,
     prImport: null,
+    chatImport: null,
     lastByView: { code: null, work: null },
     projects: [],
     workFolders: [],

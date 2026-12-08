@@ -129,11 +129,32 @@ it('appends streamed thoughts to one disclosure and keeps its manual fold state'
   thought('thinking_end', 'Review the result');
 
   expect(screen.getAllByRole('button', { name: /^Thought/ })).toEqual([trigger]);
-  expect(screen.getByRole('button', { name: 'Thought for 5s', expanded: true })).toBe(trigger);
+  expect(screen.getByRole('button', { name: 'Thought · Review the result', expanded: true })).toBe(trigger);
   expect(thoughtParagraphs(trigger)).toEqual(['Find the file', 'Review the result']);
   const scope = disclosureContent(trigger);
   expect(scope.getByText('2s').nextElementSibling?.textContent).toBe('Find the file');
   expect(scope.getByText('3s').nextElementSibling?.textContent).toBe('Review the result');
+});
+
+it('keeps the thinking row in the normal view, collapsed until clicked, and streams its text', () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+  const thought = (type: Parameters<typeof applyThoughtEvent>[1], content?: string) =>
+    act(() => updateSession(meta.id, (session) => applyThoughtEvent(session, type, content)));
+  renderGroups(emptySession(meta), 'normal');
+
+  thought('thinking_start');
+  thought('thinking_delta', 'Check the parser');
+  const trigger = screen.getByRole('button', { name: 'Thinking…', expanded: false });
+  expect(screen.queryByText('Check the parser')).toBeNull();
+
+  fireEvent.click(trigger);
+  expect(screen.getByText('Check the parser')).toBeTruthy();
+  thought('thinking_delta', ' first');
+  expect(screen.getByText('Check the parser first')).toBeTruthy();
+
+  clock.mockReturnValue(4_000);
+  thought('thinking_end', 'Check the parser first');
+  expect(screen.getByRole('button', { name: 'Thought · the parser first', expanded: true })).toBe(trigger);
 });
 
 it.each([
@@ -149,7 +170,7 @@ it.each([
   applyPiEvent(session, event, 'verbose');
   renderGroups(session, 'verbose');
 
-  const trigger = screen.getByRole('button', { name: 'Thought for 3s', expanded: true });
+  const trigger = screen.getByRole('button', { name: 'Thought · Partial thought', expanded: true });
   expect(thoughtParagraphs(trigger)).toEqual(['Partial thought']);
   expect(disclosureContent(trigger).getByText('3s')).toBeTruthy();
 });
@@ -193,7 +214,7 @@ it('uses rendered height, not segment count, to preview a single long thought', 
   const session = emptySession(meta);
   replay(session, [{ role: 'assistant', content: [{ type: 'thinking', thinking: thought }] }], 'verbose');
   renderGroups(session, 'verbose');
-  const trigger = screen.getByRole('button', { name: 'Thought' });
+  const trigger = screen.getByRole('button', { name: 'Thought · on narrow screens' });
   const scope = disclosureContent(trigger);
   expect(scope.queryByRole('button', { name: 'Show more' })).toBeNull();
 
@@ -240,7 +261,7 @@ it('replays one disclosure per tool group without combining thoughts across repl
     'verbose',
   );
   renderGroups(session, 'verbose');
-  const triggers = screen.getAllByRole('button', { name: 'Thought', expanded: true });
+  const triggers = screen.getAllByRole('button', { name: /^Thought/, expanded: true });
   expect(triggers.map(thoughtParagraphs)).toEqual([
     ['Find the file', 'Review the result'],
     ['Double-check the result'],

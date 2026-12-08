@@ -30,6 +30,7 @@ import * as git from '../src/agent/git';
 import { sessionHandlers } from '../src/agent/handlers';
 import { SessionHub } from '../src/agent/hub';
 import { Store } from '../src/agent/store';
+import { makeZip } from './zip-builder';
 import { setActiveLocale } from '../src/shared/i18n/runtime';
 
 // These assertions read the host's Chinese messages.
@@ -1751,6 +1752,114 @@ describe('work sessions', { timeout: 120_000 }, () => {
     expect(meta.scratch).toBe(true);
     expect(meta.cwd.startsWith(path.join(tmp, 'data', 'work'))).toBe(true);
     expect(fs.existsSync(meta.cwd)).toBe(true);
+  });
+});
+
+describe('chat sessions', { timeout: 120_000 }, () => {
+  it('creates a plain chat outside any project, in its own folder', async () => {
+    const meta = await driver.hub.create({ kind: 'chat', projectPath: null, model: 'demo/demo-coder' });
+    expect(meta.kind).toBe('chat');
+    expect(meta.branch).toBeNull();
+    expect(meta.worktree).toBe(false);
+    expect(meta.projectPath).toBe(meta.cwd);
+    expect(meta.cwd.startsWith(path.join(tmp, 'data', 'chats'))).toBe(true);
+    expect(fs.existsSync(meta.cwd)).toBe(true);
+    const opened = await driver.hub.open(meta.id);
+    expect(opened.messages).toEqual([]);
+    // The session really runs: the demo model answers in the chat's own folder.
+    const { finalText } = await driver.run(meta.id, 'Hello there');
+    expect(finalText).toBeTruthy();
+  });
+
+  it('is read-only: the write tool is not offered and a write attempt never lands', async () => {
+    const faux = fauxProvider({ provider: 'chat-read-only', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(faux.provider);
+    faux.setResponses([
+      ({ messages }) => {
+        const names = getCurrentTools(messages).map(({ name }) => name);
+        expect(names).toContain('read');
+        expect(names).toContain('pidesk_web_search');
+        expect(names).not.toContain('write');
+        expect(names).not.toContain('bash');
+        return fauxAssistantMessage(fauxToolCall('write', { path: 'chat-write.txt', content: 'nope' }), {
+          stopReason: 'toolUse',
+        });
+      },
+      fauxAssistantMessage('Blocked'),
+    ]);
+    const meta = await driver.hub.create({
+      kind: 'chat',
+      projectPath: null,
+      model: 'chat-read-only/m',
+      mode: 'bypass',
+    });
+    driver.hub.update(meta.id, { autoUpdateMetadata: false });
+    const turn = await driver.run(meta.id, 'Write a file');
+    expect(fs.existsSync(path.join(meta.cwd, 'chat-write.txt'))).toBe(false);
+    expect(turn.tools.filter((tool) => tool.toolName === 'write' && !tool.isError)).toEqual([]);
+    expect(turn.finalText).toBe('Blocked');
+  });
+
+  it('imports a DeepSeek export once, and deleting the session takes its folder', async () => {
+    const zipPath = path.join(tmp, 'export.zip');
+    fs.writeFileSync(
+      zipPath,
+      makeZip([
+        { name: 'manifest.json', data: JSON.stringify({ export_format_version: 3 }) },
+        { name: 'user.json', data: JSON.stringify({ email: 'me@example.com' }) },
+        {
+          name: 'chat_sessions/flow-1.json',
+          deflate: true,
+          data: JSON.stringify({
+            id: 'flow-1',
+            title: '导入的对话',
+            pinned: true,
+            current_message_id: 2,
+            inserted_at: '2026-12-07T02:30:31.391Z',
+            updated_at: '2026-12-07T02:31:52.378Z',
+            messages: [
+              {
+                id: 1,
+                parent_id: null,
+                role: 'USER',
+                inserted_at: '2026-12-07T02:30:39.648Z',
+                fragments: [{ type: 'REQUEST', content: '定积分怎么换元' }],
+              },
+              {
+                id: 2,
+                parent_id: 1,
+                role: 'ASSISTANT',
+                inserted_at: '2026-12-07T02:30:40.000Z',
+                fragments: [
+                  { type: 'THINK', content: '先讲步骤' },
+                  { type: 'RESPONSE', content: '令 x = π − t。' },
+                ],
+              },
+            ],
+          }),
+        },
+      ]),
+    );
+    const summary = driver.hub.scanChatExport(zipPath);
+    expect(summary.account).toBe('me@example.com');
+    expect(summary.chats).toMatchObject([{ id: 'flow-1', title: '导入的对话', messages: 2, pinned: true }]);
+
+    const [meta] = await driver.hub.importChats({ zip: zipPath, ids: [] });
+    expect(meta.kind).toBe('chat');
+    expect(meta.deepSeekId).toBe('flow-1');
+    expect(meta.title).toBe('导入的对话');
+    expect(meta.pinned).toBe(true);
+    expect(meta.cwd.startsWith(path.join(tmp, 'data', 'chats'))).toBe(true);
+    const opened = await driver.hub.open(meta.id);
+    expect(opened.messages).toHaveLength(2);
+    expect(JSON.stringify(opened.messages[1].content)).toContain('令 x = π − t。');
+
+    // A second import of the same archive finds nothing new, and the picker says so.
+    expect(driver.hub.scanChatExport(zipPath).chats[0].imported).toBe(true);
+    expect(await driver.hub.importChats({ zip: zipPath, ids: ['flow-1'] })).toEqual([]);
+
+    await driver.hub.remove(meta.id);
+    expect(fs.existsSync(meta.cwd)).toBe(false);
   });
 });
 

@@ -88,7 +88,16 @@ vi.mock('electron', () => {
     protocol: { registerSchemesAsPrivileged: vi.fn<() => void>(), handle: vi.fn<() => void>() },
     clipboard: {},
     dialog: {},
-    Menu: {},
+    // The tray is made at startup; an empty image is enough here.
+    nativeImage: { createEmpty: () => ({ isEmpty: () => true }), createFromPath: () => ({ isEmpty: () => true }) },
+    Tray: class {
+      isDestroyed = () => false;
+      setToolTip = vi.fn<() => void>();
+      setContextMenu = vi.fn<() => void>();
+      on = vi.fn<() => void>();
+      destroy = vi.fn<() => void>();
+    },
+    Menu: { buildFromTemplate: () => ({}) },
     net: {},
     Notification: class {},
     screen: {},

@@ -42,7 +42,9 @@ import {
   setApp,
   setPref,
   updateSession,
+  viewOf,
   type AppState,
+  type AppView,
   type PrImportStage,
 } from './app';
 import { dialogs } from './dialogs';
@@ -106,9 +108,9 @@ export const fail = (err: unknown) => toast.error(errText(err));
 
 export { sessionDraftKey };
 export function welcomeDraftKey(st: AppState = getApp()) {
-  return st.view === 'work'
-    ? `welcome:work:${st.prefs.workFolder || 'scratch'}`
-    : `welcome:code:${st.prefs.project || 'none'}`;
+  if (st.view === 'work')
+    return st.welcomeKind === 'work' ? `welcome:work:${st.prefs.workFolder || 'scratch'}` : 'welcome:chat';
+  return `welcome:code:${st.prefs.project || 'none'}`;
 }
 const activateDraftFor = () => {
   const st = getApp();
@@ -120,7 +122,7 @@ const activateDraftFor = () => {
 // ------------------------------------------------------------ host events
 
 /** What the transcript folds in: everything but the events answered as they arrive. */
-type QueuedEvent = Exclude<HostEvent, { type: 'plugin' | 'session_launch' | 'pr_import' }>;
+type QueuedEvent = Exclude<HostEvent, { type: 'plugin' | 'session_launch' | 'pr_import' | 'chat_import' }>;
 let queue: QueuedEvent[] = [];
 let scheduled = false;
 
@@ -159,6 +161,10 @@ export function handleHostEvent(ev: HostEvent) {
       const pending = st.prImport;
       if (pending && 'id' in pending && pending.id === ev.requestId) pending.stage = ev.stage;
     });
+    return;
+  }
+  if (ev.type === 'chat_import') {
+    setApp((st) => void (st.chatImport = { done: ev.done, total: ev.total }));
     return;
   }
   // An interrupted remote/host request will not necessarily get its completion event.
@@ -630,7 +636,7 @@ export function showPluginPage(key: string) {
   });
 }
 
-export function setView(view: SessionKind) {
+export function setView(view: AppView) {
   setApp((st) => {
     st.view = view;
     st.menu = null;
@@ -647,20 +653,25 @@ export function setView(view: SessionKind) {
   else showWelcome();
 }
 
-export function showWelcome() {
+/** The Chat side lands on a chat; `kind: 'work'` is the Work task page behind 新任务. */
+export function showWelcome(welcomeKind: 'chat' | 'work' = 'chat') {
   setApp((st) => {
     noPage(st);
     st.current = null;
+    st.welcomeKind = welcomeKind;
     st.lastByView[st.view] = null;
   });
   savePref('pd_last_session', null);
   activateDraftFor();
 }
 
+/** The Work task page: a folder and the ideas for it; the first message starts a Work session. */
+export const showTaskWelcome = () => showWelcome('work');
+
 export async function openSession(id: string, fresh = false) {
   const s = getApp().sessions[id];
   if (!s) return;
-  const view: SessionKind = s.meta.kind;
+  const view = viewOf(s.meta.kind);
   // A session that moved on while it was closed opens at its newest message instead of
   // the place the user left it at; everything else returns to where they were.
   if (s.unread) forgetScroll(id);
@@ -1067,13 +1078,16 @@ function newSessionModelOptions({ prefs, models }: AppState) {
 async function createSession(firstPrompt: string, draftKey: string) {
   const st = getApp();
   const work = st.view === 'work';
+  // The Chat side's landing page starts a chat; the Work task page starts a task in its folder.
+  const chat = work && st.welcomeKind !== 'work';
+  const code = st.view === 'code';
   const project = st.prefs.project;
   setApp((x) => void (x.creating = { kind: 'draft', key: draftKey }));
-  if (!work && project) await ensureInteractiveProject(project);
+  if (code && project) await ensureInteractiveProject(project);
   const meta = await call('sessions:create', {
-    kind: work ? 'work' : 'code',
-    projectPath: work ? st.prefs.workFolder || null : st.prefs.project,
-    ...(!work && project && sessionWorkspace(project, workspaceDefaults([project]))),
+    kind: chat ? 'chat' : work ? 'work' : 'code',
+    projectPath: chat ? null : work ? st.prefs.workFolder || null : st.prefs.project,
+    ...(code && project && sessionWorkspace(project, workspaceDefaults([project]))),
     title: firstPrompt.replace(/@\S+/g, '').trim().slice(0, 60) || 'New session',
     autoName: true,
     ...newSessionModelOptions(st),
@@ -1105,7 +1119,7 @@ async function createSession(firstPrompt: string, draftKey: string) {
   const show = active && getApp().creating?.key === draftKey;
   drafts.rekey(draftKey, sessionDraftKey(meta.id));
   if (show) {
-    if (!work) {
+    if (code) {
       setApp((x) => void (x.adopt = null));
       if (project) chooseBase(project, null);
     }
@@ -1603,7 +1617,11 @@ export function reorderWorkspaceTab(id: string, tab: WorkspaceTab, target: Works
   if (moved) writeWorkspaceTabOrder(id, getApp().sessions[id].workspaceTabOrder);
 }
 
+/** Chat has no workspace, so the panels and session info have nowhere to go. */
+const isChat = (id: string) => getApp().sessions[id]?.meta.kind === 'chat';
+
 export function toggleSessionInfo(id: string, open: boolean) {
+  if (isChat(id)) return;
   updateSession(id, (s) => {
     if (open) {
       s.sessionInfoOpen = true;
@@ -1614,7 +1632,7 @@ export function toggleSessionInfo(id: string, open: boolean) {
 
 export function togglePanel(id: string, panel: keyof Panels, open?: boolean) {
   const previous = getApp().sessions[id];
-  if (!previous) return;
+  if (!previous || previous.meta.kind === 'chat') return;
   const active = selectedWorkspaceTab(previous, openWorkspaceTabs(previous, canTerminal));
   const show = open ?? (previous.workspaceHidden || active !== panel);
   updateSession(id, (v) => {
@@ -1641,6 +1659,7 @@ export function togglePanel(id: string, panel: keyof Panels, open?: boolean) {
 }
 
 export function openNewWorkspaceTab(id: string) {
+  if (isChat(id)) return;
   updateSession(id, (s) => {
     s.workspaceNewOpen = true;
     activateWorkspaceTab(s, 'new');
@@ -2317,7 +2336,7 @@ function previewTask(parentId: string, key: string, kind: SessionKind, prompt: s
     return;
   setApp((st) => {
     st.current = null;
-    st.view = kind;
+    st.view = viewOf(kind);
     st.creating = { kind: 'task', key, parentId, prompt };
     st.menu = null;
   });
@@ -2407,6 +2426,34 @@ export async function importCliSession() {
   }
 }
 
+/** Import conversations from a DeepSeek chat-history export as Chat sessions. */
+export async function importDeepSeekHistory() {
+  // The archive is read by the host that runs the conversations; a remote one cannot see this disk.
+  if (getApp().remote) return void toast.warning(t('ds.remote'));
+  try {
+    const zip = await call('deepseek:pick');
+    if (!zip) return;
+    const summary = await call('deepseek:scan', zip);
+    if (!summary.chats.some((chat) => !chat.imported)) {
+      toast.info(t('ds.importedNone'));
+      return;
+    }
+    const metas = await dialogs.chatImport(zip, summary);
+    setApp((st) => void (st.chatImport = null));
+    if (!metas?.length) return;
+    setApp((st) => {
+      for (const meta of metas) {
+        st.sessions[meta.id] ??= emptySession(meta);
+        if (st.sessions[meta.id]) st.sessions[meta.id].meta = meta;
+      }
+    });
+    toast.success(t('ds.imported', { count: metas.length }));
+    await openSession(metas[0].id);
+  } catch (err) {
+    fail(err);
+  }
+}
+
 /** Save what the Projects page edits; the list the host answers with replaces the one in the store. */
 export async function updateWorkProject(path: string, patch: WorkProjectPatch) {
   try {
@@ -2423,7 +2470,7 @@ export async function updateWorkProject(path: string, patch: WorkProjectPatch) {
 export function newProjectTask(path: string) {
   setView('work');
   setWorkFolder(path);
-  showWelcome();
+  showTaskWelcome();
 }
 
 export function setWorkFolder(folder: string | null) {

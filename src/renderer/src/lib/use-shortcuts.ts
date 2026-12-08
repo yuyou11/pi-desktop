@@ -79,7 +79,7 @@ export function handleShortcut(e: KeyboardEvent) {
       } else if (action === 'view' && session) perform = cycleViewMode;
       else if ((action === 'findAll' || action === 'findFile') && session?.meta.kind === 'code') {
         if (!target?.closest('[data-panel-find]')) perform = () => requestFind(action === 'findAll' ? 'all' : 'file');
-      } else if (action === 'panel' && session) {
+      } else if (action === 'panel' && session && session.meta.kind !== 'chat') {
         perform = () => togglePanel(session.meta.id, session.meta.kind === 'work' ? 'progress' : 'diff');
       } else if (choice >= 0 || action === 'questionNext') {
         if (canChoose && waiting && session) {

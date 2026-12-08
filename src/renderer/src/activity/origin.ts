@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n';
 const ORIGIN_LABEL: Record<string, MessageKey> = {
   [REQUEST_ORIGIN.code]: 'privacy.origin.code',
   [REQUEST_ORIGIN.work]: 'privacy.origin.work',
+  [REQUEST_ORIGIN.chat]: 'privacy.origin.chat',
   [REQUEST_ORIGIN.naming]: 'privacy.origin.naming',
   [REQUEST_ORIGIN.suggest]: 'privacy.origin.suggest',
   [REQUEST_ORIGIN.sideChat]: 'privacy.origin.sideChat',

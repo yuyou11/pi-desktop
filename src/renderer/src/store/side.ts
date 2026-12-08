@@ -39,8 +39,11 @@ export function watchSideWindows() {
       else windows[key] = { pinned };
       return { windows };
     });
-    if (docked) openSideTab(sessionId, chatId);
-    else if (open) hideSide(sessionId, chatId);
+    if (docked) {
+      // A chat has no dock: keep the side chat in its own window rather than a tab that cannot render.
+      if (getApp().sessions[sessionId]?.meta.kind === 'chat') void call('side:pop', sessionId, chatId);
+      else openSideTab(sessionId, chatId);
+    } else if (open) hideSide(sessionId, chatId);
   };
   const off = bridge.on('side:window', (event) => {
     changed.add(sideWindowKey(event.sessionId, event.chatId));
@@ -58,7 +61,9 @@ export function watchSideWindows() {
 }
 
 export async function openSide(sid: string, chatId: string) {
-  if (useSide.getState().windows[sideWindowKey(sid, chatId)]) await call('side:pop', sid, chatId);
+  // A chat has no dock to embed into, so its side chats always open as their own window.
+  const isChat = getApp().sessions[sid]?.meta.kind === 'chat';
+  if (isChat || useSide.getState().windows[sideWindowKey(sid, chatId)]) await call('side:pop', sid, chatId);
   else openSideTab(sid, chatId);
 }
 

@@ -309,9 +309,9 @@ describe('ChannelService', () => {
       replies.push(text);
     };
     svc['config'] = {
-      telegram: { enabled: false, token: '', allow },
-      qq: { enabled: false, token: '', allow },
-      weixin: { enabled: false, token: '', allow },
+      weixin: { enabled: false, token: '', allow, workplace: null },
+      qq: { enabled: false, token: '', allow, workplace: null },
+      telegram: { enabled: false, token: '', allow, workplace: null },
     };
     return svc;
   };
@@ -421,13 +421,46 @@ describe('ChannelService', () => {
     });
   });
 
+  it("starts new sessions in the channel's default workplace", async () => {
+    const svc = service(['42']);
+    svc['config'].qq = { ...svc['config'].qq, workplace: '/code/b' };
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/new 干活' });
+    expect(created.at(-1)).toMatchObject({ kind: 'code', projectPath: '/code/b', worktree: true });
+    // The session list follows the same default without a `/workplace` in this chat.
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/sessionlist' });
+    expect(replies.at(-1)).toContain('/code/b');
+  });
+
+  it('lets a chat /workplace override the channel default', async () => {
+    const svc = service(['42']);
+    svc['config'].qq = { ...svc['config'].qq, workplace: '/code/b' };
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/workplace /work/a' });
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/new' });
+    expect(created.at(-1)).toMatchObject({ kind: 'work', projectPath: '/work/a' });
+  });
+
+  it('saving a channel default replaces the choices its chats made with /workplace', async () => {
+    const svc = service(['42', 'wx1']);
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/workplace /work/a' });
+    // A chat on another channel keeps its own choice.
+    await svc.deliver({ channel: 'weixin', chatId: 'wx1', text: '/workplace /work/a' });
+    await svc.save({
+      ...svc['config'],
+      qq: { ...svc['config'].qq, workplace: '/code/b' },
+    });
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/new' });
+    expect(created.at(-1)).toMatchObject({ kind: 'code', projectPath: '/code/b' });
+    await svc.deliver({ channel: 'weixin', chatId: 'wx1', text: '/new' });
+    expect(created.at(-1)).toMatchObject({ kind: 'work', projectPath: '/work/a' });
+  });
+
   it('routes a QQ reply back through QQ, quoting the message that asked', async () => {
     // No reply override here: the point is that the message leaves through the channel adapter.
     const svc = new ChannelService(hub(), new Store(dir));
     svc['config'] = {
-      telegram: { enabled: false, token: '', allow: [] },
-      qq: { enabled: true, token: '', allow: ['group:g1'] },
-      weixin: { enabled: false, token: '', allow: [] },
+      telegram: { enabled: false, token: '', allow: [], workplace: null },
+      qq: { enabled: true, token: '', allow: ['group:g1'], workplace: null },
+      weixin: { enabled: false, token: '', allow: [], workplace: null },
     };
     const sent: { chat: string; text: string; replyTo?: string }[] = [];
     (svc as unknown as { adapters: Map<string, unknown> }).adapters.set('qq', {
@@ -444,9 +477,9 @@ describe('ChannelService', () => {
     const svc = service(['42']);
     await expect(
       svc.save({
-        telegram: { enabled: true, token: '   ', allow: [] },
-        qq: { enabled: false, token: '', allow: [] },
-        weixin: { enabled: false, token: '', allow: [] },
+        telegram: { enabled: true, token: '   ', allow: [], workplace: null },
+        qq: { enabled: false, token: '', allow: [], workplace: null },
+        weixin: { enabled: false, token: '', allow: [], workplace: null },
       }),
     ).rejects.toThrow(/token/i);
   });
@@ -559,9 +592,9 @@ describe('WeChat reply window', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-window-'));
     const svc = stub(dir);
     svc['config'] = {
-      telegram: { enabled: false, token: '', allow: [] },
-      qq: { enabled: false, token: '', allow: [] },
-      weixin: { enabled: true, token: 'tok', allow: ['wx1'] },
+      telegram: { enabled: false, token: '', allow: [], workplace: null },
+      qq: { enabled: false, token: '', allow: [], workplace: null },
+      weixin: { enabled: true, token: 'tok', allow: ['wx1'], workplace: null },
     };
     const sent: string[] = [];
     (svc as unknown as { adapters: Map<string, unknown> }).adapters.set('weixin', {

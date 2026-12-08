@@ -105,6 +105,7 @@ export const privacy = defineMessages({
   'privacy.session.none': { en: 'No session', zh: '无会话' },
   'privacy.origin.code': { en: 'Code', zh: 'Code' },
   'privacy.origin.work': { en: 'Work', zh: 'Work' },
+  'privacy.origin.chat': { en: 'Chat', zh: 'Chat' },
   'privacy.origin.subagent': { en: 'Subagent: {name}', zh: '子代理：{name}' },
   'privacy.origin.naming': { en: 'Session naming', zh: '会话命名' },
   'privacy.origin.suggest': { en: 'Input prediction', zh: '输入预测' },

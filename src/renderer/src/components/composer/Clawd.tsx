@@ -5,8 +5,11 @@ import { BUILTIN_PETS, DEFAULT_PET_ID, allPets, isSheetPet, type PetDef, type Pe
 import type { MessageKey } from '@shared/i18n';
 import { t as tr } from '@/lib/i18n';
 import { onPetCue, type PetCue } from '@/lib/pet-cue';
+import { dragTarget, heldBottom } from '@/pets/drag';
 import { playSound } from '@/lib/sounds';
 import { SheetPetSprite } from '@/pets/SheetPetSprite';
+import { animDuration, type PetTap, type TapSide } from '@/pets/anim';
+import { petDisplayScale, sheetPack } from '@/pets/packs';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/store/app';
 import type { SessionView } from '@/store/types';
@@ -49,15 +52,18 @@ const NEAR = 4; // px: closer than this to its goal counts as already there
 const BLOCK_POLL_MS = 250;
 const DRAG_THRESHOLD = 3; // px of pointer travel before a press becomes a drag
 const JOY_MS = 1400; // how long a double-click reaction lasts
+/** After a poke strip ends, how long the pet stays put before it may wander off again. */
+const POKE_REST_MS = 1000;
 const CUE_MS = 1800; // how long the pet reacts to a finished turn or an error
 const SLEEP_AFTER_MS = 60_000; // quiet time before a sprite-sheet skin falls asleep
 const WAKE_MS = 1600; // how long the waking strip plays before the mood takes over
-const HELD_LIFT = 8; // px the pet is lifted while the user holds it
 const GRAVITY = 1400; // px per second squared
 const JUMP_ARC = 12; // px it clears a ledge by at the top of a hop
 const MAX_JUMP = 140; // px: a ledge taller than this is a wall
 const FOOT = 10; // px either side of its middle that count as standing on a ledge
 const LEDGE_GAP = 8; // buttons closer than this form one ledge
+/** How far above its floor a held pet has to be before it counts as floating. */
+const FLOAT_EPSILON = 1;
 const MIN_LEDGE = 2; // px: lower than this is no ledge at all
 /** Mark an element that floats over the composer so the pet keeps clear of it. */
 export const PET_BLOCK_ATTR = 'data-pet-block';
@@ -72,15 +78,15 @@ const PERCH_POLL_MS = 250;
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The rightmost spot (left offset) the pet may stand on: the composer's width minus whatever floats over it. */
-function walkMax(track: HTMLElement) {
+function walkMax(track: HTMLElement, edge: number) {
   const t = track.getBoundingClientRect();
-  let max = Math.max(EDGE, track.offsetWidth - PET_W - EDGE);
+  let max = Math.max(edge, track.offsetWidth - PET_W - edge);
   for (const el of document.querySelectorAll<HTMLElement>(`[${PET_BLOCK_ATTR}]`)) {
     const r = el.getBoundingClientRect();
     if (r.bottom > t.top && r.top < t.bottom && r.right > t.left && r.left < t.right)
-      max = Math.min(max, r.left - t.left - PET_W - EDGE / 2);
+      max = Math.min(max, r.left - t.left - PET_W - edge / 2);
   }
-  return Math.max(EDGE, max);
+  return Math.max(edge, max);
 }
 
 interface Ledge {
@@ -125,8 +131,10 @@ interface Gait {
  * (the new-session chips, the PR bar) and drops off their far side. Idle it wanders to random spots along
  * the track; while `working` it goes to the far right end and stays there. Either way it stays inside what is
  * visible of the composer, even when panels open beside it or float over it. The user can pick it up
- * (`grab` / `dragTo` / `drop`): where it is put down it stays until its job changes (working) or it wanders
- * off again (idle). Position is written straight to `pos`; React only hears about the gait.
+ * (`grab` / `dragTo` / `drop`): while held it follows the pointer on both axes, and where it is put down
+ * it stays until its job changes (working) or it wanders off again (idle). Only a pet that is off its
+ * floor counts as floating (`floating`), so dragging it along the composer keeps the grounded pose.
+ * Position is written straight to `pos`; React only hears about the gait.
  */
 function usePatrol(
   enabled: boolean,
@@ -134,10 +142,15 @@ function usePatrol(
   paused: boolean,
   track: React.RefObject<HTMLDivElement | null>,
   pos: React.RefObject<HTMLDivElement | null>,
+  /** How much taller than the standard pet this skin is drawn; the edge margin grows with it. */
+  scale: number,
 ) {
+  const edge = EDGE * scale;
   const body = useRef<Body>({ x: null, y: 0, vy: 0, air: false, facing: -1 });
   const [gait, setGait] = useState<Gait>({ facing: -1, walking: false, arrived: false });
   const [held, setHeld] = useState(false);
+  /** Off the floor while held: the pet is floating, whatever its pose was. */
+  const [floating, setFloating] = useState(false);
   /** The `working` value the user dropped it under; while that holds, the pet is not sent back to the right end. */
   const pinnedFor = useRef<boolean | null>(null);
   useEffect(() => {
@@ -168,10 +181,10 @@ function usePatrol(
 
     /** Advance the simulation; true while something is still moving. */
     const step = (dt: number) => {
-      const max = walkMax(el);
+      const max = walkMax(el, edge);
       const ledges = ledgesOf(el);
       const ground = (x: number) => groundAt(ledges, x);
-      b.x = Math.min(max, b.x ?? Math.max(EDGE, el.offsetWidth - PET_W - 24));
+      b.x = Math.min(max, b.x ?? Math.max(edge, el.offsetWidth - PET_W - 24));
       let walking = false;
       let arrivedNow = false;
       if (still) {
@@ -252,20 +265,20 @@ function usePatrol(
       wake();
     };
     const wander = () => {
-      setGoal(EDGE + Math.random() * (walkMax(el) - EDGE), () => {
+      setGoal(edge + Math.random() * (walkMax(el, edge) - edge), () => {
         timer = setTimeout(wander, 2500 + Math.random() * 5000);
       });
     };
     // Follow the composer as panels open, close or resize beside it, float over it, or ledges come and go.
     const check = () => {
       if (working && !pinned && b.x != null) {
-        const max = walkMax(el);
+        const max = walkMax(el, edge);
         if (Math.abs(max - b.x) > NEAR || goal != null) goal = max;
       }
       wake();
     };
 
-    if (working && !pinned) setGoal(walkMax(el));
+    if (working && !pinned) setGoal(walkMax(el, edge));
     else {
       if (!working && !still) timer = setTimeout(wander, 1500 + Math.random() * 2000);
       wake();
@@ -280,19 +293,22 @@ function usePatrol(
       observer.disconnect();
       setGait((p) => ({ ...p, walking: false, arrived: false }));
     };
-  }, [enabled, working, paused, held, track, pos]);
+  }, [enabled, working, paused, held, track, pos, edge]);
 
   const grab = () => setHeld(true);
-  const dragTo = (left: number) => {
+  /** Follow the pointer: `toLeft` and `wantedBottom` are the pet's own coordinates (px, bottom above the composer). */
+  const dragTo = (toLeft: number, wantedBottom: number) => {
     const el = track.current;
     const node = pos.current;
     if (!el || !node) return;
     const b = body.current;
-    const to = Math.min(walkMax(el), Math.max(EDGE, left));
+    const to = Math.min(walkMax(el, edge), Math.max(edge, toLeft));
     if (b.x != null && Math.abs(to - b.x) >= 1) b.facing = to > b.x ? 1 : -1;
     b.x = to;
-    b.y = groundAt(ledgesOf(el), to) + HELD_LIFT;
+    const ground = groundAt(ledgesOf(el), to);
+    b.y = heldBottom(ground, wantedBottom);
     b.vy = 0;
+    setFloating(b.y > ground + FLOAT_EPSILON);
     node.style.left = `${to}px`;
     node.style.bottom = `${b.y}px`;
     setGait((p) => (p.facing === b.facing ? p : { ...p, facing: b.facing }));
@@ -300,9 +316,10 @@ function usePatrol(
   const drop = () => {
     pinnedFor.current = working;
     body.current.air = true; // falls to whatever is underneath
+    setFloating(false);
     setHeld(false);
   };
-  return { ...gait, held, grab, dragTo, drop };
+  return { ...gait, held, floating, grab, dragTo, drop };
 }
 
 /** One pet drawn from its definition; limbs, eyes and mouth keep their part names so one set of CSS animates every skin. */
@@ -349,8 +366,9 @@ export function PetSprite({
   pet,
   mood = 'idle',
   walking = false,
-  held = false,
+  floating = false,
   joy = false,
+  tap,
   sleeping = false,
   waking = false,
   facing = 1,
@@ -359,8 +377,11 @@ export function PetSprite({
   pet: PetSkin;
   mood?: Mood;
   walking?: boolean;
-  held?: boolean;
+  /** Off the floor: dangles the legs (vector skin) or floats it (sheet skin). */
+  floating?: boolean;
   joy?: boolean;
+  /** A one-shot poke reaction; `n` changes on every click so the same side replays. */
+  tap?: PetTap;
   /** Sheet skins nod off after a long quiet spell; the vector ones have no sleeping pose. */
   sleeping?: boolean;
   waking?: boolean;
@@ -373,8 +394,9 @@ export function PetSprite({
         pet={pet}
         activity={mood}
         walking={walking}
-        held={held}
+        floating={floating}
         joy={joy}
+        tap={tap}
         sleeping={sleeping}
         waking={waking}
         facing={facing}
@@ -384,7 +406,7 @@ export function PetSprite({
     );
   return (
     <svg
-      className={cn('clawd', `mood-${mood}`, walking && 'walking', held && 'held', joy && 'joy')}
+      className={cn('clawd', `mood-${mood}`, walking && 'walking', floating && 'held', joy && 'joy')}
       // Inline size: the settings tiles' toggle buttons force `svg` to 1rem unless the size is set on the element itself.
       style={{ transform: `scaleX(${facing})`, width: PET_W * size, height: 34 * size }}
       viewBox={`-8 -6 ${SPRITE_UNITS} 20`}
@@ -474,12 +496,15 @@ export function Clawd({ mood }: { mood: Mood }) {
   const pet = allPets(custom).find((p) => p.id === skin) ?? BUILTIN_PETS.find((p) => p.id === DEFAULT_PET_ID)!;
   const pos = useRef<HTMLDivElement>(null);
   // Sheet skins doze off when the session has been quiet, like the packs do on a phone; a vector skin
-  // has no sleeping pose, so it stays awake. Sleeping pauses the patrol instead of letting the pet
-  // sleepwalk around the composer.
+  // has no sleeping pose, so it stays awake. Both sleeping and being petted pause the patrol instead of
+  // letting the pet walk (or sleepwalk) around the composer.
   const dozes = isSheetPet(pet);
   const [asleep, setAsleep] = useState(false);
   const [waking, setWaking] = useState(false);
-  const patrol = usePatrol(enabled, mood !== 'idle', asleep, track, pos);
+  /** A poke stops the walk it interrupted, and the pet stays put until one second after the strip ends. */
+  const [resting, setResting] = useState(false);
+  const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const patrol = usePatrol(enabled, mood !== 'idle', asleep || resting, track, pos, petDisplayScale(pet));
   useEffect(() => {
     if (!dozes || mood !== 'idle' || patrol.held) {
       setAsleep(false);
@@ -499,10 +524,27 @@ export function Clawd({ mood }: { mood: Mood }) {
     }
     wasAsleep.current = asleep;
   }, [asleep]);
-  const press = useRef<{ startX: number; startLeft: number; moved: boolean } | null>(null);
+  const press = useRef<{
+    startX: number;
+    startY: number;
+    startLeft: number;
+    startBottom: number;
+    moved: boolean;
+  } | null>(null);
   const [joy, setJoy] = useState(false);
   const joyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(joyTimer.current), []);
+  const [tap, setTap] = useState<PetTap | null>(null);
+  const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Set when a press turned into a drag, so the click that follows it is not a poke. */
+  const dragged = useRef(false);
+  useEffect(
+    () => () => {
+      clearTimeout(joyTimer.current);
+      clearTimeout(tapTimer.current);
+      clearTimeout(restTimer.current);
+    },
+    [],
+  );
   const [cue, setCue] = useState<PetCue | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -546,8 +588,10 @@ export function Clawd({ mood }: { mood: Mood }) {
     };
   }, []);
   if (!enabled) return null;
-  const { facing, walking, arrived, held } = patrol;
+  const { facing, walking, arrived, held, floating } = patrol;
   const left = (el: HTMLElement) => el.getBoundingClientRect().left - track.current!.getBoundingClientRect().left;
+  // The pet's current height above the composer, read back from the element `usePatrol` positioned.
+  const bottom = (el: HTMLElement) => track.current!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
   return (
     <div ref={track} className="pointer-events-none absolute inset-x-0 bottom-full h-[34px]" aria-hidden>
       {/* A decorative drag handle: pointer-only by design. */}
@@ -560,23 +604,62 @@ export function Clawd({ mood }: { mood: Mood }) {
         )}
         // Hidden until the first step has put it somewhere; position is written by `usePatrol`.
         style={{ left: 0, bottom: 0, visibility: 'hidden' }}
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
+          // The second click of a double-click belongs to the tickle reaction.
+          if (e.detail > 1 || waking || !isSheetPet(pet)) return;
+          const pack = sheetPack(pet);
+          if (!pack) return;
+          const box = e.currentTarget.getBoundingClientRect();
+          const clicked: TapSide = e.clientX < box.left + box.width / 2 ? 'left' : 'right';
+          // The strip is mirrored while the pet faces left: pick the reaction that faces the click.
+          const side: TapSide = facing === 1 ? clicked : clicked === 'left' ? 'right' : 'left';
+          const anim = pack.animations[side === 'left' ? pack.reactions.tapLeft : pack.reactions.tapRight];
+          if (!anim) return;
+          clearTimeout(tapTimer.current);
+          setTap((p) => ({ side, n: (p?.n ?? 0) + 1 }));
+          tapTimer.current = setTimeout(() => setTap(null), animDuration(anim));
+          // Stop where it is, and stay there until a second after the poke ends: the pet must not keep
+          // walking away with the reaction playing on its back.
+          clearTimeout(restTimer.current);
+          setResting(true);
+          restTimer.current = setTimeout(() => setResting(false), animDuration(anim) + POKE_REST_MS);
+        }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
+          dragged.current = false;
           setAsleep(false); // a poke wakes a dozing pet
           e.currentTarget.setPointerCapture(e.pointerId);
-          press.current = { startX: e.clientX, startLeft: left(e.currentTarget), moved: false };
+          press.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            startLeft: left(e.currentTarget),
+            startBottom: bottom(e.currentTarget),
+            moved: false,
+          };
         }}
         onPointerMove={(e) => {
           const p = press.current;
           if (!p) return;
           const dx = e.clientX - p.startX;
+          const dy = e.clientY - p.startY;
           if (!p.moved) {
-            if (Math.abs(dx) < DRAG_THRESHOLD) return;
+            if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
             p.moved = true;
+            dragged.current = true;
+            clearTimeout(tapTimer.current);
+            setTap(null);
+            // Picking the pet up ends the poke and its resting spell: the user is moving it on purpose.
+            clearTimeout(restTimer.current);
+            setResting(false);
             patrol.grab();
           }
-          patrol.dragTo(p.startLeft + dx);
+          const target = dragTarget(p.startLeft, p.startBottom, dx, dy);
+          patrol.dragTo(target.left, target.bottom);
         }}
         onPointerUp={() => {
           if (press.current?.moved) patrol.drop();
@@ -588,6 +671,8 @@ export function Clawd({ mood }: { mood: Mood }) {
         }}
         onDoubleClick={() => {
           clearTimeout(joyTimer.current);
+          clearTimeout(tapTimer.current);
+          setTap(null);
           playSound('pet');
           setJoy(true);
           joyTimer.current = setTimeout(() => setJoy(false), JOY_MS);
@@ -602,8 +687,9 @@ export function Clawd({ mood }: { mood: Mood }) {
           pet={pet}
           mood={walking || !arrived ? 'idle' : (cue ?? mood)}
           walking={walking}
-          held={held}
+          floating={floating}
           joy={joy}
+          tap={tap ?? undefined}
           sleeping={asleep}
           waking={waking}
           facing={facing}

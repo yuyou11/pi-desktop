@@ -6,7 +6,7 @@ import { ActivityRecorder } from '../src/agent/activity';
 import { Store } from '../src/agent/store';
 import { activityLevels, dayKey, emptyDay, rangeStats, summarize, type ActivityLog } from '../src/shared/activity';
 
-const day = (code: number, work = 0) => ({ ...emptyDay(), prompts: { code, work } });
+const day = (code: number, work = 0) => ({ ...emptyDay(), prompts: { code, work, chat: 0 } });
 
 describe('activity recorder', () => {
   it('counts prompts per local day and kind, remembers sessions once, and survives a restart', () => {
@@ -17,7 +17,7 @@ describe('activity recorder', () => {
     rec.recordPrompt('code', 'a', '/p/app', at);
     rec.recordPrompt('work', 'b', '', at);
     const today = rec.get()['2026-10-27'];
-    expect(today.prompts).toEqual({ code: 2, work: 1 });
+    expect(today.prompts).toEqual({ code: 2, work: 1, chat: 0 });
     expect(today.sessions).toEqual(['a', 'b']);
     expect(today.projects).toEqual({ '/p/app': 2, '': 1 });
     expect(today.hours[23]).toBe(3);

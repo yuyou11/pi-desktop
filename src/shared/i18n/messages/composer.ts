@@ -74,6 +74,12 @@ export const composer = defineMessages({
     zh: '回复 Pi Desktop，或输入 / 查看命令',
   },
   'composer.placeholderCode': { en: 'Type / for commands', zh: '输入 / 查看命令' },
+  'composer.placeholderChat': { en: 'Ask anything', zh: '问点什么' },
+  'composer.readOnly': { en: 'Read-only', zh: '只读' },
+  'composer.readOnlyHint': {
+    en: 'Chat can read and search, but never change this computer. Start a Code or Work session to make changes.',
+    zh: 'Chat 可以读取和搜索，但不会改动这台电脑。需要改动时请新建 Code 或 Work 会话。',
+  },
   'composer.placeholderNew': { en: 'Describe a task or ask a question', zh: '描述一个任务或提个问题' },
   'composer.stop': { en: 'Stop (Esc)', zh: '停止（Esc）' },
   'composer.sendEnter': { en: 'Send (↵)', zh: '发送（↵）' },

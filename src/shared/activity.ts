@@ -17,7 +17,7 @@ export const HOURS_PER_DAY = 24;
 export const TEMPORARY_WORKSPACE = '';
 
 export const emptyDay = (): ActivityDay => ({
-  prompts: { code: 0, work: 0 },
+  prompts: { code: 0, work: 0, chat: 0 },
   sessions: [],
   hours: Array(HOURS_PER_DAY).fill(0),
   projects: {},

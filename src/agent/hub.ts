@@ -110,11 +110,13 @@ import { decodePrEvent, encodePrEvent, isPrEvent } from '@shared/pr-event';
 import { diffStats } from '@shared/tool-previews';
 import { decodeTaskMessage, encodeTaskMessage, isTaskMessage } from '@shared/task-message';
 import { BUILTIN_PET_IDS } from '@shared/pets';
+import type { DeepSeekExportSummary, DeepSeekImportRequest } from '@shared/deepseek';
 import { DEFAULT_SETTINGS } from '@shared/settings';
 import { HANDOFF_CUSTOM_TYPE, MINUTE_MS, IDLE_RESET_MIN_TOKENS, idleResetMinutes, modelKey } from '@shared/idle-reset';
 import { buildHandoff, declaredCacheMinutes } from './handoff';
 import {
   appAgentsDir,
+  appChatsDir,
   appPetsDir,
   appPluginDataDir,
   appPluginsFile,
@@ -126,8 +128,10 @@ import {
 import { writeBuiltinSkills } from './builtin-skills';
 import { scaffoldPlugin } from './plugin-scaffold';
 import { validatePromptPayload } from './attachments';
+import { importDeepSeekChats, scanDeepSeekExport } from './deepseek';
 import toolsPrompt from './tools-prompt.md?raw';
 import workPrompt from './work-prompt.md?raw';
+import chatPrompt from './chat-prompt.md?raw';
 import { registerDemoModel } from './demo-model';
 import { applyChildPath } from './env';
 import * as customize from './customize';
@@ -145,6 +149,7 @@ import { recordRequests } from './request-hook/hook';
 import { RequestLog } from './request-hook/log';
 import { withOrigin } from './request-hook/origin';
 import {
+  CHAT_TOOL_NAMES,
   createDesktopKit,
   isRiskyCommand,
   type KitHost,
@@ -752,7 +757,22 @@ export class SessionHub {
       ...(opts.parentId ? { parentId: opts.parentId } : {}),
     } satisfies Partial<SessionMeta>;
     let meta: SessionMeta;
-    if (opts.kind === 'work') {
+    if (opts.kind === 'chat') {
+      // Plain conversations have no project and no worktree: one folder of their own, under the app data.
+      const cwd = path.join(appChatsDir(this.opts.dataDir), slug);
+      fs.mkdirSync(cwd, { recursive: true });
+      meta = {
+        ...base,
+        kind: 'chat',
+        ...this.titleState(opts.title, opts.autoName, tr('chat.new')),
+        projectPath: cwd,
+        cwd,
+        branch: null,
+        baseBranch: null,
+        baseCommit: null,
+        worktree: false,
+      };
+    } else if (opts.kind === 'work') {
       // Work tasks run directly in the chosen folder (or a fresh scratch workspace); no worktree, no diff base.
       let cwd = opts.projectPath;
       if (!cwd) {
@@ -1047,19 +1067,21 @@ export class SessionHub {
           appendSystemPrompt:
             m.kind === 'work'
               ? [toolsPrompt, workPrompt]
-              : [
-                  toolsPrompt,
-                  ...(m.prBinding
-                    ? [
-                        tr('prstart.context', {
-                          url: m.prBinding.url,
-                          repo: m.prBinding.headRepo,
-                          branch: m.prBinding.headBranch,
-                          remote: m.prBinding.headRemote,
-                        }),
-                      ]
-                    : []),
-                ],
+              : m.kind === 'chat'
+                ? [chatPrompt]
+                : [
+                    toolsPrompt,
+                    ...(m.prBinding
+                      ? [
+                          tr('prstart.context', {
+                            url: m.prBinding.url,
+                            repo: m.prBinding.headRepo,
+                            branch: m.prBinding.headBranch,
+                            remote: m.prBinding.headRemote,
+                          }),
+                        ]
+                      : []),
+                  ],
         },
       });
       const created = await createAgentSessionFromServices({
@@ -1068,7 +1090,7 @@ export class SessionHub {
         sessionStartEvent,
         model: this.findModel(m.model),
         thinkingLevel: m.thinking ?? undefined,
-        tools: EXTRA_TOOLS,
+        tools: m.kind === 'chat' ? [...CHAT_TOOL_NAMES] : EXTRA_TOOLS,
       });
       return { ...created, services, diagnostics: services.diagnostics };
     };
@@ -2592,6 +2614,10 @@ export class SessionHub {
     }
     // A session imported from the pi CLI points at the user's own file.
     if (m.sessionFile && !m.imported) fs.rmSync(m.sessionFile, { force: true });
+    // A chat's folder holds its session file and saved uploads; nothing else lives there.
+    const chatsRoot = path.resolve(appChatsDir(this.opts.dataDir)) + path.sep;
+    if (m.kind === 'chat' && path.resolve(m.cwd).startsWith(chatsRoot))
+      fs.rmSync(m.cwd, { recursive: true, force: true });
     const sideChats = this.sideChats.get(id);
     for (const chat of sideChats?.values() ?? []) this.sideRuns.get(chat)?.abort();
     this.sideChats.delete(id);
@@ -3480,6 +3506,66 @@ export class SessionHub {
     this.metas.unshift(meta);
     this.save();
     return meta;
+  }
+
+  // ------------------------------------------------------------ DeepSeek chat import
+
+  /** What a DeepSeek export holds, with the conversations already in the sidebar marked. */
+  scanChatExport(zip: string): DeepSeekExportSummary {
+    const known = new Set(this.metas.map((m) => m.deepSeekId).filter(Boolean) as string[]);
+    return scanDeepSeekExport(zip, known);
+  }
+
+  /** Import the chosen DeepSeek conversations as Chat sessions. */
+  async importChats(request: DeepSeekImportRequest): Promise<SessionMeta[]> {
+    const rootDir = appChatsDir(this.opts.dataDir);
+    fs.mkdirSync(rootDir, { recursive: true });
+    const known = new Set(this.metas.map((m) => m.deepSeekId).filter(Boolean) as string[]);
+    const chats = await importDeepSeekChats({
+      zip: request.zip,
+      ids: request.ids,
+      rootDir,
+      onProgress: (done, total) => this.emit({ type: 'chat_import', done, total }),
+    });
+    const added: SessionMeta[] = [];
+    for (const chat of chats) {
+      // The converter writes before the host can skip: take back the folder a duplicate left behind.
+      if (known.has(chat.sourceId)) {
+        fs.rmSync(chat.cwd, { recursive: true, force: true });
+        continue;
+      }
+      const meta: SessionMeta = {
+        id: crypto.randomUUID(),
+        kind: 'chat',
+        // The conversation's own title belongs to the user's history: never rename it automatically.
+        title: chat.title,
+        autoName: false,
+        titleLocked: true,
+        autoNamed: false,
+        nameAttempted: true,
+        projectPath: chat.cwd,
+        cwd: chat.cwd,
+        branch: null,
+        baseBranch: null,
+        baseCommit: null,
+        worktree: false,
+        mode: 'auto',
+        outputStyle: 'default',
+        sessionFile: chat.sessionFile,
+        createdAt: chat.createdAt,
+        updatedAt: chat.updatedAt,
+        pr: null,
+        deepSeekId: chat.sourceId,
+        ...(chat.pinned ? { pinned: true } : {}),
+      };
+      added.push(meta);
+    }
+    if (!added.length) return [];
+    this.metas.push(...added);
+    this.metas.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    this.save();
+    for (const meta of added) this.emitMeta(meta);
+    return added;
   }
 
   async shutdown() {

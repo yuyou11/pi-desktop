@@ -46,11 +46,13 @@ export const models = defineMessages({
   'models.endpointRemoved': { en: 'Removed endpoint {name}', zh: '已删除端点 {name}' },
   'models.relogin': { en: 'Sign in again', zh: '重新登录' },
   'models.chooseModels': { en: 'Choose models', zh: '选择模型' },
-  'models.chooseModelsTitle': { en: 'Models to keep from {name}', zh: '保留 {name} 的哪些模型' },
-  'models.chooseModelsNoUrl': {
-    en: '{name} has no single base URL, so its model list cannot be restricted here',
-    zh: '{name} 没有统一的接口地址，无法在这里限定模型',
+  'models.chooseModelsTitle': { en: 'Models to show from {name}', zh: '显示 {name} 的哪些模型' },
+  'models.visibilityHint': {
+    en: 'Only changes which models the switcher lists. Provider settings, keys and requests stay as they are.',
+    zh: '只改变切换模型列表里显示哪些模型，服务商配置、密钥和请求都不变。',
   },
+  'models.visibilityCount': { en: '{n} of {total} shown', zh: '显示 {n} / {total}' },
+  'models.visibilitySaved': { en: 'Model list updated', zh: '已更新模型列表' },
   'models.changeKey': { en: 'Change key', zh: '更换密钥' },
   'models.signOut': { en: 'Sign out', zh: '退出' },
   'models.signIn': { en: 'Sign in', zh: '登录' },

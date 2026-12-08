@@ -54,6 +54,7 @@ import * as previews from '@shared/tool-previews';
 import { CodeBlock, Markdown } from '@/components/common/Markdown';
 import { ToolOutput } from '@/components/common/ToolOutput';
 import { splitScriptHeader } from '@/lib/tool-output';
+import { thoughtTail } from '@/lib/thought';
 import { CopyGlyph, useCopy } from '@/components/common/Copy';
 import { Tip } from '@/components/common/Tip';
 import { AttachmentTiles } from '@/components/common/Attachments';
@@ -1500,14 +1501,13 @@ export const GroupItem = memo(function GroupItem({
 }) {
   const t = useT();
   const [showAllTools, setShowAllTools] = useState(false);
-  const thoughts = view === 'normal' ? [] : item.thoughts.filter((step) => step.text || !step.done);
+  // Thinking is always its own row: collapsed while it streams (the label says so) and after it ends
+  // (the label is the last words it reached), opened by a click to watch the text arrive.
+  const thoughts = item.thoughts.filter((step) => step.text || !step.done);
   if (!item.tools.length && !thoughts.length) return null;
   const thinking = thoughts.some((step) => !step.done);
-  const thoughtsOpen = item.thoughtsOpen ?? (thinking || view === 'verbose');
-  const elapsedMs = thoughts.reduce<number | undefined>(
-    (sum, step) => (step.elapsedMs === undefined ? sum : (sum ?? 0) + step.elapsedMs),
-    undefined,
-  );
+  const thoughtsOpen = item.thoughtsOpen ?? view !== 'normal';
+  const tail = thoughtTail(thoughts.at(-1)?.text ?? '');
   const running =
     item.tools.find((tool) => tool.status === 'running' && tool.parentToolCallId) ??
     item.tools.find((tool) => tool.status === 'running');
@@ -1531,11 +1531,7 @@ export const GroupItem = memo(function GroupItem({
                 <BrainIcon />
               </TraceIcon>
               <TraceTitle>
-                {thinking
-                  ? t('tool.thinking')
-                  : elapsedMs === undefined
-                    ? t('tool.thought')
-                    : t('tool.thoughtFor', { secs: thoughtSeconds(elapsedMs) })}
+                {thinking ? t('tool.thinking') : tail ? t('tool.thoughtSummary', { words: tail }) : t('tool.thought')}
               </TraceTitle>
             </TraceLine>
           </TraceCollapsibleTrigger>

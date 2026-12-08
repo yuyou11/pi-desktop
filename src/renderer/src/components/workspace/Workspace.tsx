@@ -63,6 +63,8 @@ const TABS = {
 
 const CODE_TABS = ['tasks', 'terminal', 'diff', 'preview', 'files'] as const;
 const WORK_TABS = ['progress', 'tasks'] as const;
+/** A chat has no repository and no folder to browse: only its own summary opens on the right. */
+const CHAT_TABS = [] as const;
 const WORKSPACE_TAB_DRAG_TYPE = 'application/x-pi-workspace-tab';
 
 export function NewWorkspaceTabButton({ sid }: { sid: string }) {
@@ -80,7 +82,10 @@ const CHOICE_CLASS =
 function WorkspaceChoices({ s, tabs }: { s: SessionView; tabs: WorkspaceTab[] }) {
   const t = useT();
   const sid = s.meta.id;
-  const choices = [...(s.meta.kind === 'work' ? WORK_TABS : CODE_TABS), 'sessionInfo'] as const;
+  const choices = [
+    ...(s.meta.kind === 'work' ? WORK_TABS : s.meta.kind === 'chat' ? CHAT_TABS : CODE_TABS),
+    'sessionInfo',
+  ] as const;
   const openingSide = useRef(false);
   async function addSide() {
     if (openingSide.current) return;

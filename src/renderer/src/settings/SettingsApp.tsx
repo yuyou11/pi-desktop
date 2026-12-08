@@ -71,6 +71,7 @@ import { resolveCodeProject } from '@/lib/code-project';
 import { applyTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { PetSprite } from '@/components/composer/Clawd';
+import { petDisplayScale } from '@/pets/packs';
 import { ContextSection } from './ContextSection';
 import {
   normalizePrBar,
@@ -509,7 +510,22 @@ export function SettingsApp() {
   }, [section]);
 
   useEffect(() => {
-    if (jump) document.getElementById(groupDomId(jump.group))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (!jump) return;
+    const main = mainRef.current;
+    const content = main?.firstElementChild;
+    const anchor = document.getElementById(groupDomId(jump.group));
+    if (!main || !content || !anchor) return;
+    const go = () => anchor.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    go();
+    // Sections below load after the first paint (web search keys, cached lists): while the page keeps
+    // growing, follow the anchor — otherwise the viewport stays where the shorter page could scroll to.
+    const follow = new ResizeObserver(go);
+    follow.observe(content);
+    const stop = setTimeout(() => follow.disconnect(), 1200);
+    return () => {
+      follow.disconnect();
+      clearTimeout(stop);
+    };
   }, [jump]);
   const syncActiveGroup = () => {
     const main = mainRef.current;
@@ -689,7 +705,9 @@ export function SettingsApp() {
                   id: p.id,
                   label: PET_LABEL_KEY[p.id] ? t(PET_LABEL_KEY[p.id]) : p.label,
                   tile: 'bg-muted/50',
-                  preview: <PetSprite pet={p} size={1.1} />,
+                  // The swatch compares skins, not sizes: a pack drawn taller in the composer
+                  // is scaled back down so every tile keeps the same preview height.
+                  preview: <PetSprite pet={p} size={1.1 / petDisplayScale(p)} />,
                 }))}
               />
               <div className="mt-3 flex flex-wrap items-start gap-2">
@@ -960,12 +978,8 @@ export function SettingsApp() {
             </Panel>
           </Group>
 
-          <div id={groupDomId('idleContext')} className="scroll-mt-2">
-            <ContextSection settings={settings} patch={(v) => void patch(v)} />
-          </div>
-          <div id={groupDomId('webSearch')} className="scroll-mt-2">
-            <WebSearchSection />
-          </div>
+          <ContextSection settings={settings} patch={(v) => void patch(v)} />
+          <WebSearchSection />
         </div>
       </>
     );
@@ -1286,7 +1300,7 @@ export function SettingsApp() {
   return (
     <TooltipProvider delayDuration={TOOLTIP_DEFAULT_DELAY}>
       <div className="flex h-screen flex-col bg-background" data-platform={bridge.platform}>
-        <header className="app-drag titlebar-inset relative flex h-11 shrink-0 items-center justify-center border-b text-sm font-medium">
+        <header className="app-drag relative flex h-11 shrink-0 items-center justify-center border-b text-sm font-medium">
           {t('settings.title')}
           <div className="absolute top-0 right-0 h-full">
             <WindowControls target="settings" />

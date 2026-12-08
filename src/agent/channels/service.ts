@@ -42,6 +42,8 @@ const BINDINGS_KEY = 'channelSessions';
 /** Per-chat preferences: the folder `/new` runs in, and the card `/new` adopts. */
 const WORKPLACES_KEY = 'channelWorkplaces';
 const PERSONAS_KEY = 'channelPersonas';
+/** Which channel each chat writes from, so a new channel default can replace that chat's `/workplace` choice. */
+const CHAT_CHANNELS_KEY = 'channelChats';
 /**
  * WeChat ClawBot only accepts a reply within 24 hours of the user's message ("当你发消息后，微信 ClawBot
  * 仅接收 OpenClaw 在 24 小时内的回复"). A later send is dropped rather than bounced at the gateway.
@@ -55,6 +57,16 @@ const TURN_START_MS = 8000;
 const MAX_REPLY = 3500;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One stored channel entry with everything a hand-edited or older file may lack filled in. */
+function normalizeChannel(channel: Partial<ChannelConfig> | undefined): ChannelConfig {
+  return {
+    enabled: channel?.enabled === true,
+    token: String(channel?.token ?? '').trim(),
+    allow: [...new Set((channel?.allow ?? []).map((entry) => String(entry).trim()).filter(Boolean))],
+    workplace: channel?.workplace ? String(channel.workplace).trim() || null : null,
+  };
+}
 
 /** One inbound message, whichever channel produced it. */
 export interface Inbound {
@@ -102,6 +114,7 @@ export class ChannelService {
   private bindings: Record<string, string> = {};
   private chatWorkplaces: Record<string, string> = {};
   private chatPersonas: Record<string, string> = {};
+  private chatChannels: Record<string, ChannelId> = {};
   /** The ids behind the last numbered `/sessionlist` and `/personalist` per chat, so a number selects what was shown. */
   private readonly lastSessionLists = new Map<string, string[]>();
   private readonly lastPersonaLists = new Map<string, string[]>();
@@ -112,8 +125,7 @@ export class ChannelService {
   /** Turns currently running, and what they are waiting on, both fed by `observe`. */
   private readonly active = new Set<string>();
   private readonly waiting = new Map<string, UiRequest[]>();
-  /** Which channel a chat belongs to, and the platform message id to answer (QQ passive replies). */
-  private readonly chatChannel = new Map<string, ChannelId>();
+  /** The platform message id to answer with (QQ passive replies). */
   private readonly chatMessage = new Map<string, string>();
   /** When each chat last spoke: the 24-hour reply window is measured from there. */
   private readonly lastInboundAt = new Map<string, number>();
@@ -124,13 +136,14 @@ export class ChannelService {
   ) {
     const saved = this.store.get<Partial<ChannelsConfig>>(CONFIG_KEY, {});
     this.config = {
-      telegram: { ...EMPTY_CHANNELS_CONFIG.telegram, ...saved.telegram },
-      qq: { ...EMPTY_CHANNELS_CONFIG.qq, ...saved.qq },
-      weixin: { ...EMPTY_CHANNELS_CONFIG.weixin, ...saved.weixin },
+      weixin: normalizeChannel(saved.weixin),
+      qq: normalizeChannel(saved.qq),
+      telegram: normalizeChannel(saved.telegram),
     };
     this.bindings = this.store.get<Record<string, string>>(BINDINGS_KEY, {});
     this.chatWorkplaces = this.store.get<Record<string, string>>(WORKPLACES_KEY, {});
     this.chatPersonas = this.store.get<Record<string, string>>(PERSONAS_KEY, {});
+    this.chatChannels = this.store.get<Record<string, ChannelId>>(CHAT_CHANNELS_KEY, {});
   }
 
   /** The host's event stream, so a turn's answer is read the same way the window reads it. */
@@ -179,23 +192,23 @@ export class ChannelService {
 
   /** Store a new configuration and make the connections match it. */
   async save(config: ChannelsConfig): Promise<ChannelsState> {
-    const clean = (channel: ChannelConfig | undefined): ChannelConfig => ({
-      enabled: channel?.enabled === true,
-      token: String(channel?.token ?? '').trim(),
-      allow: [...new Set((channel?.allow ?? []).map((entry) => String(entry).trim()).filter(Boolean))],
-    });
     const next: ChannelsConfig = {
-      telegram: clean(config.telegram),
-      qq: clean(config.qq),
-      weixin: clean(config.weixin),
+      weixin: normalizeChannel(config.weixin),
+      qq: normalizeChannel(config.qq),
+      telegram: normalizeChannel(config.telegram),
     };
     for (const id of CHANNEL_IDS) {
       if (!next[id].enabled) continue;
       if (!next[id].token) throw new Error(tr('im.error.noToken'));
       if (id === 'qq' && !parseQQCredentials(next[id].token)) throw new Error(tr('im.error.qqToken'));
     }
+    const previous = this.config;
     this.config = next;
     this.store.set(CONFIG_KEY, this.config);
+    // A new channel default replaces the `/workplace` choices its own chats made.
+    for (const id of CHANNEL_IDS) {
+      if (previous[id].workplace !== next[id].workplace) this.forgetChatWorkplaces(id);
+    }
     await this.apply();
     return this.state();
   }
@@ -236,10 +249,27 @@ export class ChannelService {
     return items;
   }
 
+  /** The chat's own `/workplace` choice first, then the channel's default; both must still name a known folder. */
   private currentWorkplace(chatId: string): WorkplaceListing | undefined {
-    const path = this.chatWorkplaces[chatId];
+    const channel = this.chatChannels[chatId];
+    return (
+      this.knownWorkplace(this.chatWorkplaces[chatId]) ??
+      (channel ? this.knownWorkplace(this.config[channel].workplace) : undefined)
+    );
+  }
+
+  private knownWorkplace(path: string | null | undefined): WorkplaceListing | undefined {
     if (!path) return undefined;
-    return this.workplaces().find((item) => projectPathKey(item.path) === projectPathKey(path));
+    const key = projectPathKey(path);
+    return this.workplaces().find((item) => projectPathKey(item.path) === key);
+  }
+
+  /** Drop the chat-level choices of one channel, so its configured default takes effect. */
+  private forgetChatWorkplaces(channel: ChannelId) {
+    const chats = Object.keys(this.chatWorkplaces).filter((chatId) => this.chatChannels[chatId] === channel);
+    if (!chats.length) return;
+    for (const chatId of chats) delete this.chatWorkplaces[chatId];
+    this.store.set(WORKPLACES_KEY, this.chatWorkplaces);
   }
 
   /** Remember the binding's own project, so `/sessionlist` keeps showing the sessions it belongs with. */
@@ -454,7 +484,10 @@ export class ChannelService {
    * the first turn to be answered. */
   deliver(message: Inbound) {
     const channel = message.channel ?? 'telegram';
-    this.chatChannel.set(message.chatId, channel);
+    if (this.chatChannels[message.chatId] !== channel) {
+      this.chatChannels[message.chatId] = channel;
+      this.store.set(CHAT_CHANNELS_KEY, this.chatChannels);
+    }
     this.lastInboundAt.set(message.chatId, Date.now());
     if (message.msgId) this.chatMessage.set(message.chatId, message.msgId);
     const previous = this.queues.get(message.chatId) ?? Promise.resolve();
@@ -471,7 +504,7 @@ export class ChannelService {
   }
 
   private async reply(chatId: string, text: string) {
-    const channel = this.chatChannel.get(chatId) ?? CHANNEL_IDS.find((id) => this.adapters.has(id));
+    const channel = this.chatChannels[chatId] ?? CHANNEL_IDS.find((id) => this.adapters.has(id));
     if (!channel) return;
     // Outside the window the gateway would refuse it anyway; dropping it keeps the log quiet.
     if (channel === 'weixin' && Date.now() - (this.lastInboundAt.get(chatId) ?? 0) > WEIXIN_REPLY_WINDOW_MS) return;

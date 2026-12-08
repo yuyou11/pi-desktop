@@ -7,6 +7,7 @@
   "source": "https://dshtui.com/pets/whale-girl-emoji/",
   "pixelArt": true,
   "scale": 1,
+  "displayScale": 1.5,
   "canvas": {"w": 69, "h": 66},
   "anchor": {"x": 35.5, "baseline": 60},
   "contentBox": {"x": 12, "y": 12, "w": 52, "h": 49},

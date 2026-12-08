@@ -205,6 +205,26 @@ While working, explain implementation choices and relevant codebase patterns in 
 Work collaboratively and teach as you go. Explain key concepts in plain language, and when a small piece of the work is a good learning exercise, leave a clearly scoped \`TODO(human)\` marker with instructions instead of completing that piece. Keep making progress on everything else; ask before handing over larger chunks.`,
 };
 
+/**
+ * The tools a chat session may use. Chat is the read-only side: it can read and search this computer,
+ * the web and the app's own sessions, and ask the user a question, but it never changes anything.
+ * Both the session's tool allowlist (`hub.ts`) and the `tool_call` gate below use this list.
+ */
+export const CHAT_TOOL_NAMES: readonly string[] = [
+  'read',
+  'grep',
+  'find',
+  'ls',
+  TODO_TOOL,
+  'pidesk_goal_result',
+  'pidesk_ask_question',
+  'pidesk_list_sessions',
+  READ_SESSION_TOOL,
+  'pidesk_search_session',
+  'pidesk_web_search',
+  'pidesk_web_fetch',
+];
+
 const READ_ONLY_TOOLS = new Set([
   'read',
   'grep',
@@ -505,9 +525,12 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
     };
 
     pi.on('tool_call', async (event, ctx) => {
+      const name = event.toolName;
+      // A chat never changes this computer, whatever its permission mode says.
+      if (state.profile === 'chat' && !CHAT_TOOL_NAMES.includes(name))
+        return { block: true, reason: tr('ag.chatReadOnly') };
       const mode = parentPermissions?.mode ?? state.mode;
       if (mode === 'bypass' && !parentPermissions) return undefined;
-      const name = event.toolName;
       const input = event.input as Record<string, unknown>;
 
       const readOnlyTool = READ_ONLY_TOOLS.has(name);

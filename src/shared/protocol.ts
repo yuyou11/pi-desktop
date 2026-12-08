@@ -10,6 +10,7 @@ import type { BrowserTaskCommand, BrowserTaskDecision, BrowserTaskView } from '.
 import type { ShortcutOverrides } from './shortcuts';
 import type { PrBarSettings } from './pr-bar-settings';
 import type { Attachment, DecodedUserContent, PromptSubmission } from './attachments';
+import type { DeepSeekExportSummary, DeepSeekImportRequest } from './deepseek';
 import type { Forge } from './forge';
 import type { PeerMessage } from './peer-message';
 import type { PetDef } from './pets';
@@ -46,7 +47,7 @@ import type { SearchResult } from './text-search';
 import type { PromptTokens } from './usage';
 import type { UpdateCheck, UpdateProgress } from './update';
 
-export type SessionKind = 'code' | 'work';
+export type SessionKind = 'code' | 'work' | 'chat';
 export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypass';
 export type OutputStyle = 'default' | 'proactive' | 'concise' | 'explanatory' | 'learning';
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -181,6 +182,8 @@ export interface SessionMeta {
   /** Pinned by the user: listed above the others in the sidebar. */
   pinned?: boolean;
   imported?: boolean;
+  /** The DeepSeek export conversation this session was imported from (see `@shared/deepseek`). */
+  deepSeekId?: string;
   /** The session this one was spun off from (a suggested task), for the sidebar. */
   parentId?: string;
   /** Runs in a worktree the user made themselves: Pi Desktop never deletes it. */
@@ -812,8 +815,10 @@ export interface WorkProject extends Project {
   codeMemory?: string;
 }
 
+/** Kinds that work inside a project folder. A chat has no project, so it has no memory field. */
+export type ProjectKind = 'work' | 'code';
 export const PROJECT_MEMORY_FIELD = { work: 'chatMemory', code: 'codeMemory' } as const satisfies Record<
-  SessionKind,
+  ProjectKind,
   keyof WorkProject
 >;
 
@@ -821,7 +826,7 @@ export const PROJECT_MEMORY_FIELD = { work: 'chatMemory', code: 'codeMemory' } a
 export type WorkProjectPatch = Partial<
   Pick<
     WorkProject,
-    'name' | 'description' | 'instructions' | 'links' | 'codeFolders' | (typeof PROJECT_MEMORY_FIELD)[SessionKind]
+    'name' | 'description' | 'instructions' | 'links' | 'codeFolders' | (typeof PROJECT_MEMORY_FIELD)[ProjectKind]
   >
 >;
 
@@ -943,6 +948,8 @@ export type HostEvent =
     ))
   /** Progress of an in-flight import before there is a session id. */
   | { type: 'pr_import'; requestId: string; stage: FromPrStage }
+  /** How far the DeepSeek chat import has got; the picker shows it while it waits. */
+  | { type: 'chat_import'; done: number; total: number }
   /** Start-up progress of a session; null once it is ready. */
   | { type: 'setup'; sessionId: string; steps: SetupStep[] | null }
   | { type: 'notify'; sessionId: string; message: string; level: 'info' | 'warning' | 'error' }
@@ -1219,6 +1226,11 @@ export interface Settings {
   autoReviewModelId: string | null;
   /** Seconds the review may take before the user is asked instead. */
   autoReviewTimeout: number;
+  /**
+   * `provider/model` keys the model switchers leave out. A display preference only: the models stay
+   * configured and keep working for sessions that already use them.
+   */
+  hiddenModels: string[];
   defaultMode: SessionKind;
   sidebarCollapsed: boolean;
   /** Whether task checklists are expanded across sessions and windows. */
@@ -1543,6 +1555,12 @@ export interface Api {
   'git:defaultBranch'(dir: string): string | null;
   'git:refresh'(dir: string): boolean;
   'sessions:import'(file: string): SessionMeta;
+  /** Let the user pick a DeepSeek chat-history export (`deepseek_data-*.zip`); null when cancelled. */
+  'deepseek:pick'(): string | null;
+  /** What that archive holds, for the import picker. */
+  'deepseek:scan'(zip: string): DeepSeekExportSummary;
+  /** Import the chosen conversations as Chat sessions. */
+  'deepseek:import'(request: DeepSeekImportRequest): SessionMeta[];
   'agents:list'(): AgentCatalog;
   /** Tools worth suggesting in an allowlist: the built-ins plus whatever open sessions have loaded (MCP included). */
   'agents:tools'(): ToolOption[];
@@ -1740,6 +1758,8 @@ export const HOST_CHANNELS = [
   'sessions:stopTask',
   'sessions:importable',
   'sessions:import',
+  'deepseek:scan',
+  'deepseek:import',
   'git:branch',
   'git:branches',
   'git:branchBases',
@@ -1865,6 +1885,7 @@ export const MAIN_CHANNELS = [
   'attachments:import',
   'attachments:pick',
   'attachments:clipboard',
+  'deepseek:pick',
   'app:openTargets',
   'terminal:shells',
   'terminal:list',

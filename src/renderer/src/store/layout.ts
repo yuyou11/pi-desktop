@@ -12,13 +12,13 @@ export function isSideChatTab(tab: WorkspaceTab | null): tab is SideChatTab {
 export const sideChatTab = (id: string): SideChatTab => `side:${id}`;
 export const sideChatId = (tab: SideChatTab) => tab.slice('side:'.length);
 
-/** A brand new session opens with nothing but Work's progress card. */
+/** A brand new session opens with the conversation alone; every panel is something the user asks for. */
 export const DEFAULT_PANELS: Panels = {
   diff: false,
   preview: false,
   files: false,
   terminal: false,
-  progress: true,
+  progress: false,
   tasks: false,
 };
 
@@ -73,7 +73,10 @@ const isRegularTab = (tab: unknown): tab is keyof Panels => PANEL_ORDER.some((pa
 
 /** Stable rendering order for panel contents, independent of the order of their buttons. */
 export function workspacePanelTabs(s: SessionView, canTerminal: boolean): WorkspaceTab[] {
-  const work = s.meta.kind === 'work';
+  const kind = s.meta.kind;
+  // Chat has no workspace at all: it is a conversation, not a place to inspect files, diffs or tasks.
+  if (kind === 'chat') return [];
+  const work = kind === 'work';
   const tabs: WorkspaceTab[] = PANEL_ORDER.filter((tab) => {
     if (!s.panels[tab]) return false;
     if (tab === 'progress') return work;

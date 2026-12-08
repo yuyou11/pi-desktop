@@ -68,6 +68,17 @@ export const channels = defineMessages({
   'im.state.error': { en: 'Failed: {error}', zh: '失败：{error}' },
   'im.chats': { en: '{n} chats since start', zh: '启动以来 {n} 个会话' },
   'im.commands': { en: 'Commands in the chat', zh: '聊天里的命令' },
+  'im.commands.hint': {
+    en: 'The same in every channel: plain text prompts the bound session, a leading slash is a command.',
+    zh: '每个通道都一样：直接发文字就是发给当前会话的 prompt，以 / 开头的是命令。',
+  },
+  'im.workplace': { en: 'Workspace', zh: '工作区' },
+  'im.workplace.hint': {
+    en: 'New sessions from this channel start here; /workplace in a chat overrides it.',
+    zh: '这个通道新建的会话默认用这个目录；聊天里 /workplace 可以再改。',
+  },
+  'im.workplace.none': { en: 'Not set', zh: '未指定' },
+  'im.workplace.missing': { en: 'no longer listed', zh: '已不在列表' },
   'im.save': { en: 'Save', zh: '保存' },
   'im.saved': { en: 'Saved', zh: '已保存' },
 

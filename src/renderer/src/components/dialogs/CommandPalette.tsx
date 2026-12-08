@@ -11,7 +11,7 @@ import { call, canTerminal } from '@/lib/api';
 import { useShortcutHint } from '@/lib/shortcut-keys';
 import { useT } from '@/lib/i18n';
 import { ago, fname } from '@/lib/format';
-import { addProject, openSession, setView, showWelcome, togglePanel } from '@/store/actions';
+import { addProject, openSession, setView, showTaskWelcome, showWelcome, togglePanel } from '@/store/actions';
 import { currentSession, getApp, setApp, useApp } from '@/store/app';
 
 /** Jump to a session or run an action. */
@@ -47,7 +47,7 @@ export function CommandPalette() {
       hint: 'Work',
       run: () => {
         setView('work');
-        showWelcome();
+        showTaskWelcome();
       },
     },
     { label: t('palette.openFolder'), run: () => void addProject() },
@@ -97,7 +97,12 @@ export function CommandPalette() {
               >
                 <span className="truncate">{s.meta.title}</span>
                 <CommandShortcut>
-                  {s.meta.kind === 'work' ? 'Work' : fname(s.meta.projectPath)} · {ago(s.meta.updatedAt || Date.now())}
+                  {s.meta.kind === 'chat'
+                    ? t('kind.chat')
+                    : s.meta.kind === 'work'
+                      ? 'Work'
+                      : fname(s.meta.projectPath)}{' '}
+                  · {ago(s.meta.updatedAt || Date.now())}
                 </CommandShortcut>
               </CommandItem>
             ))}

@@ -178,6 +178,10 @@ export const agent = defineMessages({
   'ag.runCommand': { en: 'Run {command}', zh: '运行 {command}' },
   'ag.stepWorktree': { en: 'Creating the git worktree ({branch})', zh: '创建 git worktree（{branch}）' },
   'ag.stepAgent': { en: 'Starting the agent, loading extensions and tools', zh: '启动 Agent，加载扩展与工具' },
+  'ag.chatReadOnly': {
+    en: 'Chat is read-only: it cannot change files or run commands. Explain what you would do instead, and suggest a Code or Work session for the change.',
+    zh: 'Chat 是只读的：不能修改文件或运行命令。请说明你会怎么做，并建议在 Code 或 Work 会话里动手。',
+  },
   'ag.toolRead': { en: 'Read files', zh: '读取文件' },
   'ag.toolGrep': { en: 'Search by content', zh: '按内容搜索' },
   'ag.toolFind': { en: 'Find by file name', zh: '按文件名查找' },

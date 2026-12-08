@@ -574,7 +574,9 @@ describe('Workspace tabs', () => {
     const files = screen.getByRole('tabpanel', { name: 'Files' });
     expect(hide().getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(hide());
-    expect(screen.queryByRole('tablist', { name: 'Panels' })).toBeNull();
+    // The dock slides out for one animation frame before the split gives up its space.
+    expect(screen.getByRole('tablist', { name: 'Panels' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('tablist', { name: 'Panels' })).toBeNull());
     expect(files.closest('[hidden]')?.id).toBe(show().getAttribute('aria-controls'));
     expect(show().getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('button', { name: 'New workspace tab' })).toBeNull();
@@ -583,7 +585,7 @@ describe('Workspace tabs', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand workspace' }));
     fireEvent.click(hide());
-    expect(document.querySelector('[data-slot="resizable-handle"][hidden]')).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-slot="resizable-handle"][hidden]')).not.toBeNull());
     expect(document.getElementById('conversation')?.hasAttribute('inert')).toBe(false);
     fireEvent.click(show());
     fireEvent.click(screen.getByRole('tab', { name: 'Changes' }));
@@ -688,8 +690,8 @@ describe('Workspace tabs', () => {
     expect(page.getByRole('button', { name: 'Session overview' })).toBeTruthy();
     expect(page.getByRole('button', { name: 'New side chat' })).toBeTruthy();
     expect(page.queryByRole('button', { name: 'Files' })).toBeNull();
-    expect(page.queryByRole('button', { name: 'Progress' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Close New tab' }));
+    // Nothing opens by itself: Progress is a Work panel the user asks for, like the shared tabs.
+    fireEvent.click(page.getByRole('button', { name: 'Progress' }));
     const progress = screen.getByRole('tabpanel', { name: 'Progress' });
     await act(() => openFileRef('notes.md'));
     expect(within(screen.getByRole('tabpanel', { name: 'Details' })).getByText('file contents')).toBeTruthy();
