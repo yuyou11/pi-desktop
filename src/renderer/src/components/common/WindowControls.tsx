@@ -23,10 +23,13 @@ export function WindowControls({ target }: { target: WindowTarget }) {
           type="button"
           aria-label={t(label)}
           title={t(label)}
-          className="flex h-full w-11 items-center justify-center text-foreground/70 transition-colors hover:bg-accent hover:text-foreground active:bg-accent/80"
+          className="group flex h-full w-11 items-center justify-center text-foreground/70 transition-colors hover:text-foreground"
           onClick={() => void call('window:control', target, action)}
         >
-          <Icon className={size} strokeWidth={stroke} />
+          {/* The slot keeps the whole strip clickable; only the background is a circle. */}
+          <span className="flex size-8 items-center justify-center rounded-full transition-colors group-hover:bg-accent group-active:bg-accent/80">
+            <Icon className={size} strokeWidth={stroke} />
+          </span>
         </button>
       ))}
     </div>
