@@ -1,13 +1,11 @@
 #!/usr/bin/env node
-// Generates build/icon.png (1024×1024), build/icon-win.png (same mark, nearly full-bleed: Windows
-// does not crop the margin the macOS squircle needs), build/icons/ (the Linux hicolor sizes) and,
-// on macOS, build/icon.icns.
+// Generates build/icon.png (1024×1024, padded), build/icon-win.png (same mark, nearly full-bleed:
+// Windows does not crop a margin) and build/icons/ (the Linux hicolor sizes).
 // Dependency-free on purpose: the shape is drawn with signed distance fields
 // and encoded as PNG by hand, so `make icon` works before `npm install`.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,7 +43,7 @@ const TOP = hex('#dd8a68'); // app accent, light end
 const BOTTOM = hex('#b0553a'); // app accent, dark end
 const INK = hex('#fffdf9');
 
-const MAC_INSET = 100; // transparent margin around the macOS squircle
+const PADDED_INSET = 100; // transparent margin around the mark
 const WIN_INSET = 24; // taskbar and title bar draw the icon edge to edge
 const RADIUS = 185;
 /** The sizes Linux icon themes index; 1024 is not in hicolor's index.theme, so it alone is invisible. */
@@ -63,8 +61,8 @@ const GLYPH = [
 function render(inset, size = SIZE) {
   const C = size / 2;
   const HALF = (size - inset * 2) / 2;
-  // The glyph and corner radius are authored for MAC_INSET; scale them with the body.
-  const k = HALF / ((SIZE - MAC_INSET * 2) / 2);
+  // The glyph and corner radius are authored for PADDED_INSET; scale them with the body.
+  const k = HALF / ((SIZE - PADDED_INSET * 2) / 2);
   const rad = (v) => v * k;
   const at = (v) => C + (v - SIZE / 2) * k;
   const rgba = Buffer.alloc(size * size * 4);
@@ -151,43 +149,9 @@ function png(rgba, width, height) {
   ]);
 }
 
-// ---------------------------------------------------------------- icns
-// The iconset macOS expects; 1024 is the 512@2x slot.
-const ICONSET = [
-  [16, 'icon_16x16.png'],
-  [32, 'icon_16x16@2x.png'],
-  [32, 'icon_32x32.png'],
-  [64, 'icon_32x32@2x.png'],
-  [128, 'icon_128x128.png'],
-  [256, 'icon_128x128@2x.png'],
-  [256, 'icon_256x256.png'],
-  [512, 'icon_256x256@2x.png'],
-  [512, 'icon_512x512.png'],
-  [1024, 'icon_512x512@2x.png'],
-];
-
-function writeIcns(pngPath) {
-  if (process.platform !== 'darwin') {
-    console.log('icon.icns skipped: needs macOS (sips + iconutil)');
-    return;
-  }
-  const iconset = path.join(OUT_DIR, 'icon.iconset');
-  fs.rmSync(iconset, { recursive: true, force: true });
-  fs.mkdirSync(iconset, { recursive: true });
-  for (const [size, name] of ICONSET) {
-    const dest = path.join(iconset, name);
-    if (size === SIZE) fs.copyFileSync(pngPath, dest);
-    else execFileSync('sips', ['-z', String(size), String(size), pngPath, '--out', dest], { stdio: 'ignore' });
-  }
-  execFileSync('iconutil', ['-c', 'icns', iconset, '-o', path.join(OUT_DIR, 'icon.icns')]);
-  fs.rmSync(iconset, { recursive: true, force: true });
-  console.log('build/icon.icns written');
-}
-
 // ---------------------------------------------------------------- main
 fs.mkdirSync(OUT_DIR, { recursive: true });
-const pngPath = path.join(OUT_DIR, 'icon.png');
-fs.writeFileSync(pngPath, png(render(MAC_INSET), SIZE, SIZE));
+fs.writeFileSync(path.join(OUT_DIR, 'icon.png'), png(render(PADDED_INSET), SIZE, SIZE));
 console.log(`build/icon.png written (${SIZE}×${SIZE})`);
 fs.writeFileSync(path.join(OUT_DIR, 'icon-win.png'), png(render(WIN_INSET), SIZE, SIZE));
 console.log('build/icon-win.png written');
@@ -198,8 +162,7 @@ const iconsDir = path.join(OUT_DIR, 'icons');
 fs.rmSync(iconsDir, { recursive: true, force: true });
 fs.mkdirSync(iconsDir, { recursive: true });
 for (const size of LINUX_ICONS) {
-  const inset = Math.round((MAC_INSET * size) / SIZE);
+  const inset = Math.round((PADDED_INSET * size) / SIZE);
   fs.writeFileSync(path.join(iconsDir, `${size}x${size}.png`), png(render(inset, size), size, size));
 }
 console.log(`build/icons/ written (${LINUX_ICONS.join(', ')})`);
-writeIcns(pngPath);

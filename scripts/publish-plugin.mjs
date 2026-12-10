@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Publishes `plugin/pi-remote` at the release tag's version; `release.yml` runs it on a v* tag after
 // `npm run build:plugin`. The plugin mirrors the app, so its version is the tag, not its own number:
-// `pi install npm:@liuscraft/pi-remote` then always matches the dmg that was released with it. The
+// `pi install npm:@liuscraft/pi-remote` then always matches the app that was released with it. The
 // workflow authenticates with trusted publishing (OIDC), so no npm token is stored anywhere.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

@@ -14,49 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pack-mac:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Lint and format
-        run: npm run lint && npm run format:check
-
-      - name: Typecheck and test
-        run: npm run typecheck && npm run test:coverage
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v5
-        with:
-          files: coverage/lcov.info
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
-
-      - name: Pack
-        run: npm run pack:mac -- --arm64
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-
-      - name: Assert the packaged app can find pi and the extensions
-        run: |
-          app="dist/mac-arm64/Pi Desktop.app/Contents/Resources/app"
-          pi=node_modules/@earendil-works/pi-coding-agent/package.json
-          test -f "$app/$pi"
-          test -f "$app/out/main/index.mjs"
-          test -f "$app/out/main/agent.mjs"
-          test -f "$app/out/preload/index.js"
-          test -f "$app/out/renderer/index.html"
-          codesign --verify --strict "dist/mac-arm64/Pi Desktop.app"
-          size=$(du -sh "dist/mac-arm64/Pi Desktop.app" | cut -f1)
-          echo "packaged app ok: $size"
-
   pack-win:
     runs-on: windows-latest
     steps:
@@ -104,6 +61,20 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Lint and format
+        run: npm run lint && npm run format:check
+
+      - name: Typecheck and test
+        run: npm run typecheck && npm run test:coverage
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage/lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
       - run: npm run dist:linux
       - name: Check the packaged AppImage
         run: bash scripts/check-linux-appimage.sh

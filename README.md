@@ -11,7 +11,7 @@
 [![coverage](https://img.shields.io/codecov/c/github/LiusCraft/pi-desktop?logo=codecov&logoColor=white)](https://codecov.io/gh/LiusCraft/pi-desktop)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
+![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
 ![electron](https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white)
 ![react](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![typescript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
@@ -74,7 +74,6 @@
 ## 快速开始
 
 正常使用不用构建：
-- macOS：`brew tap liuscraft/tap && brew install --cask pi-desktop`（升级用 `brew upgrade --cask pi-desktop`）。
 - Windows：[Releases](https://github.com/LiusCraft/pi-desktop/releases/latest) 下载并运行 `Pi-Desktop-<版本>-win-x64-setup.exe`。
 - Linux x86_64：从同一 Release 下载 `Pi-Desktop-<版本>-linux-x86_64.AppImage`，赋予执行权限后直接运行（见 [Linux](#linux)）。
 
@@ -113,7 +112,7 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 | `~/.pi-desktop/extensions/` | Pi Desktop 自己的扩展目录，和 pi 的扩展分开，不污染 `~/.pi` |
 | `~/.pi-desktop/.worktree/` | Code 会话 git worktree 的默认根目录；可在设置 → 项目与文件夹 → Worktree 位置改成任意本地文件夹，只影响之后新建的会话 |
 | `~/.pi/agent/` | pi 自己的配置：`auth.json`、`models.json`、`sessions/`、扩展 / 技能 / 提示模板、MCP。路径由 pi SDK 决定（`PI_CODING_AGENT_DIR` 可覆盖），Pi Desktop 只在原处读写，不搬家 |
-| Electron 的 Chromium 数据 | 仍在系统默认位置（macOS 为 `~/Library/Application Support/Pi Desktop`），和上面的应用配置无关 |
+| Electron 的 Chromium 数据 | 仍在系统默认位置，和上面的应用配置无关 |
 
 ## 知识库
 
@@ -343,7 +342,7 @@ pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就�
 一台电脑上的 Pi Desktop 可以遥控另一台电脑上的会话，会话始终在**被遥控的那台**运行（文件、shell、模型凭据都在那边），这边只是界面。有两种被遥控的对象，对 Desktop 客户端来说协议完全相同：
 
 - **另一台 Pi Desktop**：设置 → 远程 →「共享这台电脑」开启，把地址和访问令牌告诉对方。
-- **只装了 pi 命令行的电脑**：安装 `pi-remote` 插件（`pi install npm:@liuscraft/pi-remote`，设置 → 远程 里有现成命令；开发时可 `pi install` 仓库里的 `plugin/pi-remote` 目录），在 pi 里执行 `/remote start [--lan] [--port N]`，或用 `pi --remote` 启动即自动开启；`/remote status | token | rotate | stop`。插件在 pi 进程内跑一个无头的 session hub（共用 pi 的登录与模型配置，状态放 `~/.pi-remote`，`PI_REMOTE_HOME` 可改），pi 退出服务即停止。插件和 App 由同一个 tag 发布（见「发布一个版本」），所以 npm 上的版本和 dmg 对齐。
+- **只装了 pi 命令行的电脑**：安装 `pi-remote` 插件（`pi install npm:@liuscraft/pi-remote`，设置 → 远程 里有现成命令；开发时可 `pi install` 仓库里的 `plugin/pi-remote` 目录），在 pi 里执行 `/remote start [--lan] [--port N]`，或用 `pi --remote` 启动即自动开启；`/remote status | token | rotate | stop`。插件在 pi 进程内跑一个无头的 session hub（共用 pi 的登录与模型配置，状态放 `~/.pi-remote`，`PI_REMOTE_HOME` 可改），pi 退出服务即停止。插件与 App 版本同号发布（见「发布一个版本」）。
 
 连接端：设置 → 远程 →「连接到远程」添加地址 + 令牌并点「连接」，主窗口整体切换为对方的项目与会话（侧边栏底部显示连接状态与「断开」）；断开后回到本机。断线会自动重连，重连后重新读取对方的会话状态。
 
@@ -407,11 +406,11 @@ npm run test:desktop -- shortcuts.spec.ts # 单独运行快捷键 Demo
 - `test/desktop/interactions.spec.ts`：临时配置目录（`PI_DESKTOP_HOME`）中的真实 Electron 窗口，覆盖模型元数据编辑、价格 0、token 限制校验、文件菜单、预览引用、Diff 评论、随消息发送及历史回退 / 分支；`test/context-reference.test.ts` 覆盖引用格式、草稿隔离与恢复、容量限制。
 - `test/desktop/shortcuts.spec.ts`：在离线 Demo 中用键盘选择新会话选项、回答问题、从排序后的 Work / Code 列表打开会话，并验证设置窗口的改键、冲突提示和恢复默认。手动演示可发送「快捷键演示」。
 - `test/desktop/sessions.spec.ts`：真实窗口里的会话生命周期（新建、归档、恢复、删除、移除项目），以及每个会话自己的工作区（不会自动弹出 Diff，切回来时布局还在）。
-- `test/desktop/pr-import.spec.ts`：离线演示「从 PR 开始」的读取、克隆、拉取进度和失败重试。用本地仓库创建真实 worktree，无需 GitHub 登录。macOS / Linux 可单独运行 `npm run test:desktop -- pr-import.spec.ts`，截图保存在 `test-results/desktop/`。
+- `test/desktop/pr-import.spec.ts`：离线演示「从 PR 开始」的读取、克隆、拉取进度和失败重试。用本地仓库创建真实 worktree，无需 GitHub 登录。可以单独运行 `npm run test:desktop -- pr-import.spec.ts`，截图保存在 `test-results/desktop/`。
 - `test/session-ui-memory.test.ts` / `test/diff-fold.test.ts`：面板与滚动位置的记忆（按会话隔离、删除会话时清掉），以及大 diff 的折叠阈值和改动行数缓存。
 - `test/schedule.test.ts` / `test/background-tasks.test.ts` / `test/agents.test.ts` / `test/customize.test.ts`：计划与 cron 计算、后台任务生命周期、子 agent 身份加载、Customize 对 pi 配置文件的读写。
 - `test/bash-shell.test.ts`：Windows 上挑 `bash.exe` 的规则（标准 Git 安装、`where git` 指向的自定义安装、MSYS2，以及绝不选中 System32 的 WSL 启动器）。
-- `test/attachment-message.test.ts` / `test/attachments-backend.test.ts`：附件消息往返、校验限制、剪贴板格式（macOS / Windows / Linux）和图片规范化。
+- `test/attachment-message.test.ts` / `test/attachments-backend.test.ts`：附件消息往返、校验限制、剪贴板格式（Windows / Linux）和图片规范化。
 - `test/tool-previews.test.ts` / `test/files.test.ts`：原生工具输出、行号 / 分页，以及文件边界、符号链接（需要系统允许创建符号链接）、二进制和大小限制。
 - `test/naming.test.ts`、`test/suggest.test.ts`、`test/side-model.test.ts`、`test/git-pr.test.ts`：命名规则、输入预测的上下文裁剪与回复清洗、小模型挑选、`gh pr view` 结果映射。
 
@@ -421,7 +420,7 @@ npm run test:desktop -- shortcuts.spec.ts # 单独运行快捷键 Demo
 
 应用的 `@earendil-works/pi-ai` 和 `@earendil-works/pi-coding-agent` 保持同一精确版本，并提交 `package-lock.json`，保证本地和 CI 使用同一套依赖。只把版本改成 `^1.x.x` 或 `latest` 不会自动更新 CI：`npm ci` 始终按 lockfile 安装。
 
-[Dependabot 配置](.github/dependabot.yml) 合入默认分支后，每个工作日检查 npm 上的 Pi 新版本，把 `@earendil-works/pi-*` 的直接依赖更新合并成一个 PR，同时更新清单和 lockfile；其他依赖不在本次版本更新范围内。无需新增 Action 或 token，PR 会触发现有 `build.yml` 的 lint、类型检查、测试与 macOS / Windows / Linux 打包检查，确认通过后手动合并，不自动发布应用。配置项见 [GitHub 文档](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)。
+[Dependabot 配置](.github/dependabot.yml) 合入默认分支后，每个工作日检查 npm 上的 Pi 新版本，把 `@earendil-works/pi-*` 的直接依赖更新合并成一个 PR，同时更新清单和 lockfile；其他依赖不在本次版本更新范围内。无需新增 Action 或 token，PR 会触发现有 `build.yml` 的 lint、类型检查、测试与 Windows / Linux 打包检查，确认通过后手动合并，不自动发布应用。配置项见 [GitHub 文档](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)。
 
 也可以手动同步更新：
 
@@ -468,39 +467,6 @@ npm run pack:linux     # 解包版：dist/linux-unpacked/pi-desktop
 npm run dist:linux     # 发布包：dist/Pi-Desktop-<版本>-linux-x86_64.AppImage
 ```
 
-### macOS
-
-构建走 `Makefile`（CI 调的是同一批 npm 脚本），需要 macOS + Xcode 命令行工具（`xcode-select --install`，`codesign` / `iconutil` / `sips` / `hdiutil` 都在里面）和 Node 22.19+。
-
-```bash
-make help              # 列出所有目标
-make install           # npm ci
-make app               # 只出 .app（当前架构），几十秒，改完就能双击跑
-make run               # 同上，然后 open 打开
-make dmg               # 当前架构的 dmg
-make dist              # arm64 + x64 各一个 dmg
-make icon              # 重新生成 build/icon.png + icon.icns
-make clean             # 删 dist/
-```
-
-产物：`dist/mac-arm64/Pi Desktop.app`（x64 是 `dist/mac/`）、`dist/Pi-Desktop-<版本>-<架构>.dmg`。dmg 里就一个 app 加一个 `/Applications` 快捷方式。
-
-### 签名与公证
-
-默认是**未签名**构建，本地能用；下载分发会弹 Gatekeeper。要正式发布就配好下面这套，配置一存在，`make dmg` 和 CI 都自动变成「Developer ID 签名 → 公证 → staple」，不需要改命令：
-
-| 变量 | 含义 |
-|---|---|
-| `CSC_LINK` | 导出的 `.p12`（Developer ID Application），路径或 base64 |
-| `CSC_KEY_PASSWORD` | `.p12` 的密码 |
-| `APPLE_ID` | Apple ID |
-| `APPLE_APP_SPECIFIC_PASSWORD` | App 专用密码（appleid.apple.com 生成） |
-| `APPLE_TEAM_ID` | Team ID |
-
-也可以改用 App Store Connect API Key：`APPLE_API_KEY`（.p8 路径）+ `APPLE_API_KEY_ID` + `APPLE_API_ISSUER`，或钥匙串里的 `APPLE_KEYCHAIN_PROFILE`（`xcrun notarytool store-credentials`）。
-
-`scripts/after-sign.cjs` 是 electron-builder 的 `afterSign` 钩子：拿到 Developer ID 签名就公证 + staple，没有就做一次 ad-hoc 签名（Apple Silicon 上完全没有签名的 arm64 app 根本起不来，所以 ad-hoc 不是可选步骤）。
-
 ### 发布一个版本
 
 ```bash
@@ -512,38 +478,17 @@ make release DRY_RUN=1         # 只打印要打的 tag，不真的打、不 pus
 
 版本号以 tag 为准，CI 里写进 package.json，所以本地不 bump 也不提交。`scripts/release.mjs` 会先挡住几种常见误操作：worktree 脏、版本不比最新 tag 大（`FORCE=1` 可绕过）、tag 已在本地或 origin 存在；push 失败会把本地 tag 删掉，方便改完重试。`make release` 只打 tag + push，不 push 分支，HEAD 没推到上游时会给个 warning。
 
-推上去的 `v0.2.0` tag 触发 `.github/workflows/release.yml`：macOS 的 arm64 / x64 dmg、Windows 的 x64 安装包和 Linux 的 x86_64 AppImage 并行构建，上传到同名 Release。`SHA256SUMS.txt` 用于校验 dmg；Linux 用户可在下载目录运行 `sha256sum -c SHA256SUMS-linux.txt` 校验 AppImage。macOS 签名靠仓库 secret：`MAC_CERT_P12`、`MAC_CERT_PASSWORD`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`；不填也能跑通，只是产物未签名。
+推上去的 `v*` tag 触发 `.github/workflows/release.yml`：Windows 的 x64 安装包和 Linux 的 x86_64 AppImage + deb 并行构建，上传到同名 Release。本仓库不发布 macOS 产物。Linux 用户可在下载目录运行 `sha256sum -c SHA256SUMS-linux.txt` 校验 AppImage 和 deb。
 
-不想走 tag 的话，本地直接 `GH_TOKEN=… make publish` 也能上传。
+`.github/workflows/build.yml` 在 PR 上检查打包结果：Windows 检查解包目录；Ubuntu 22.04 跑 lint、类型检查、测试和覆盖率，构建并解开最终的 AppImage，检查应用入口、pi SDK 和 pi-remote，并用包内的 Electron 加载 `node-pty`。也可以在分支上手动运行 `release.yml`，从 workflow artifacts 下载 AppImage 试用，不会发布 Release。
 
-同一个 tag 还会发布 pi-remote 插件和 Homebrew cask：
-
-- **pi-remote 插件**（`plugin` job）：`npm run build:plugin` 之后 `scripts/publish-plugin.mjs` 用 tag 版本发布到 npm（`npm publish --access public --provenance`）。认证走 npm 的 **trusted publishing**：workflow 里的 `id-token: write` 换一张一次性 token，仓库里不存任何 npm 凭据（需要 npm 上一次性配好，见下）。版本已在 npm 上就跳过，重跑同一次 release 不失败；比 npm 上的 `latest` 还旧则直接报错（npm 会把 `latest` 移到最后发布的那版，力推旧 tag 会把大家的插件降级）。provenance 把 tarball 绑到这个 commit 和这次 workflow 上。
-- **Homebrew cask**（mac job 的最后一步）：`scripts/cask.mjs` 按两个 dmg 的 sha256 生成 `Casks/pi-desktop.rb`，推到 `liuscraft/homebrew-tap`。凭据是那个仓库上的一把 **deploy key**（只写那一个仓库，别的什么都碰不到），私钥存为 `HOMEBREW_TAP_KEY`；没配时只打印生成的 cask。本地可以 `make cask` 看同一份内容。
-
-两个发布目标各自的一次性配置（都在网页上，只能做一次）：
-
-- npmjs.com → `@liuscraft/pi-remote` → Settings → **Trusted Publisher** → GitHub Actions：Organization `LiusCraft`、Repository `pi-desktop`、Workflow `release.yml`，并允许直接 `npm publish`。不配的话 `plugin` job 会以 `ENEEDAUTH` 失败（桌面安装包不受影响）。
-- `liuscraft/homebrew-tap` → Settings → Deploy keys：需要一把 write 权限的 key（当前这把的私钥在 `HOMEBREW_TAP_KEY` 里）；丢了就重新生成一对，把公钥加回去、私钥覆盖这个 secret。
-
-`.github/workflows/build.yml` 在 PR 上检查打包结果：macOS / Windows 检查解包目录；Ubuntu 22.04 构建并解开最终的 AppImage，检查应用入口、pi SDK 和 pi-remote，并用包内的 Electron 加载 `node-pty`。也可以在分支上手动运行 `release.yml`，从 workflow artifacts 下载 AppImage 试用，不会发布 Release。
-
-### 未签名产物怎么打开
-
-首次打开会被拦（「无法打开，因为 Apple 无法验证」）：右键 → 打开，或者
-
-```bash
-xattr -cr /Applications/Pi\ Desktop.app   # 只在你自己确认过来源的情况下
-```
-
-### 两处刻意的选择
+### 一个刻意的选择
 
 - **`asar: false`**：agent host 里的 pi SDK 要从文件系统读自己的资源、用 jiti 加载用户的 TS 扩展、加载预编译 `.node` 并启动工具二进制；全部保持普通文件最省心。代价是 app 目录里有一万多文件。
-- **不做 universal 单包**：`@earendil-works/pi-tui` 自带 `darwin-arm64` / `darwin-x64` 两份预编译 `.node`，合并成 universal 要额外配 `@electron/universal` 的 `x64ArchFiles`，体积还翻倍。arm64 / x64 各一个 dmg 更省事。
 
 README 里的界面图由 `npm run build && node scripts/screenshots.mjs` 用离线演示模型重新生成到 `docs/screenshots/`。
 
-图标是 `scripts/make-icon.mjs` 用纯 Node（SDF 画形状 + 手写 PNG 编码，无依赖）生成的，改完跑 `make icon` 会一起更新 `.png` 和 `.icns`。
+图标是 `scripts/make-icon.mjs` 用纯 Node（SDF 画形状 + 手写 PNG 编码，无依赖）生成的，改完跑 `make icon` 会一起更新 `build/icon.png`、`build/icon-win.png` 和 `build/icons/`。
 
 ## 已知限制 / 下一步
 
@@ -553,5 +498,5 @@ README 里的界面图由 `npm run build && node scripts/screenshots.mjs` 用离
 - pi 的 `find` 工具依赖 `fd`，pi 会自动下载；在离线环境下这一项会失败（`grep` 用系统里的 `rg`）。
 - **PR / CI 状态**依赖 `gh`（GitHub）或 `glab`（GitLab，含自建实例）CLI 已登录。按 `origin` 的域名判断用哪个；域名里没有 github/gitlab 字样的自建主机会依次尝试两者。
 - **预览**面板只允许 `localhost` 地址。
-- React 重写版已在 Windows 11 上用真实窗口跑通离线 demo（Code 修 bug + Diff 面板、Work 整理收件箱 + 权限确认），并加载了用户自己的 pi 扩展；macOS 打包版尚未在重写后重新验证。旧版的 Playwright 界面测试（`test/ui-*.js`）随旧界面一起移除，界面自动化测试待补。
-- 没有静默更新：Homebrew 安装的用 `brew upgrade --cask pi-desktop` 升级；Windows 和 macOS 可从应用内打开新版安装包，Linux 从更新提示跳到 Release 下载新版 AppImage。
+- React 重写版已在 Windows 11 上用真实窗口跑通离线 demo（Code 修 bug + Diff 面板、Work 整理收件箱 + 权限确认），并加载了用户自己的 pi 扩展。旧版的 Playwright 界面测试（`test/ui-*.js`）随旧界面一起移除，界面自动化测试待补。
+- 没有静默更新：Windows 可从应用内打开新版安装包，Linux 从更新提示跳到 Release 下载新版 AppImage。

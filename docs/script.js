@@ -48,7 +48,6 @@
   const platform = (() => {
     const ua = navigator.userAgent.toLowerCase();
     if (ua.includes('win')) return 'windows';
-    if (ua.includes('mac')) return 'macos';
     if (ua.includes('linux') && /x86_64|x64|amd64/.test(ua) && !ua.includes('android')) return 'linux';
     return 'other';
   })();
@@ -120,18 +119,10 @@
     document.querySelectorAll('.download-arrow').forEach((node) => { node.textContent = locale === 'zh' ? '下载 ↓' : 'Download ↓'; });
     const copyButton = document.querySelector('[data-copy-label]');
     if (copyButton) copyButton.textContent = copy.copyInstall;
-    const macDetail = document.querySelector('[data-platform="macos"] [data-platform-detail]');
-    if (macDetail) macDetail.textContent = `${macArchLabel(locale)} · .dmg`;
     const windowsDetail = document.querySelector('[data-platform="windows"] [data-platform-detail]');
     if (windowsDetail) windowsDetail.textContent = locale === 'zh' ? 'x64 · .exe 安装包' : 'x64 · .exe installer';
   };
 
-  const macArchLabel = (locale) => {
-    const architecture = String(navigator.userAgentData?.architecture ?? '').toLowerCase();
-    const ua = navigator.userAgent.toLowerCase();
-    const arm = architecture.includes('arm') || ua.includes('arm64') || ua.includes('aarch64');
-    return locale === 'zh' ? (arm ? 'Apple Silicon' : 'Intel') : (arm ? 'Apple Silicon' : 'Intel');
-  };
   const initialLocale = localStorage.getItem('pi-desktop-locale') === 'en' || (!localStorage.getItem('pi-desktop-locale') && !/^zh/i.test(navigator.language)) ? 'en' : 'zh';
   applyLocale(initialLocale);
   languageButton?.addEventListener('click', () => {
@@ -203,19 +194,10 @@
 
   const releaseApi = 'https://api.github.com/repos/LiusCraft/pi-desktop/releases/latest';
   const pluginApi = 'https://registry.npmjs.org/@liuscraft%2Fpi-remote/latest';
-  const macArch = (() => {
-    const architecture = String(navigator.userAgentData?.architecture ?? '').toLowerCase();
-    const ua = navigator.userAgent.toLowerCase();
-    return architecture.includes('arm') || ua.includes('arm64') || ua.includes('aarch64') ? 'arm64' : 'x64';
-  })();
-
   const hydrateDownloads = async () => {
     const version = document.querySelector('[data-release-version]');
     const pluginVersion = document.querySelector('[data-plugin-version]');
     const options = document.querySelectorAll('[data-platform]');
-    const macDetail = document.querySelector('[data-platform="macos"] [data-platform-detail]');
-    if (macDetail) macDetail.textContent = `${macArch === 'arm64' ? 'Apple Silicon' : 'Intel'} · .dmg`;
-
     const [releaseResult, pluginResult] = await Promise.allSettled([fetch(releaseApi), fetch(pluginApi)]);
     if (releaseResult.status === 'fulfilled' && releaseResult.value.ok) {
       const release = await releaseResult.value.json();
@@ -223,9 +205,8 @@
       if (version && tag) version.textContent = `v${tag}`;
       const assets = Array.isArray(release.assets) ? release.assets : [];
       const assetUrl = (pattern) => assets.find((asset) => pattern.test(String(asset.name)))?.browser_download_url;
-      const macUrl = assetUrl(new RegExp(`-(${macArch})\\.dmg$`, 'i')) ?? assetUrl(/\.dmg$/i);
       const windowsUrl = assetUrl(/-win-x64-setup\.exe$/i) ?? assetUrl(/setup\.exe$/i);
-      const urls = { macos: macUrl, windows: windowsUrl, linux: assetUrl(/-linux-x86_64\.AppImage$/i) };
+      const urls = { windows: windowsUrl, linux: assetUrl(/-linux-x86_64\.AppImage$/i) };
       options.forEach((option) => {
         const url = urls[option.getAttribute('data-platform')];
         if (url) option.setAttribute('href', url);

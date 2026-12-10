@@ -45,40 +45,10 @@ electronLanguages:
 # pi-tui ships prebuilds; node-pty is Node-API and npm ci builds it natively
 # on Linux. Build on the target architecture; no second Electron rebuild is needed.
 npmRebuild: false
-# Runs after packing + signing, before the dmg is assembled (notarize + staple).
-afterSign: ./scripts/after-sign.cjs
-
-mac:
-  category: public.app-category.developer-tools
-  icon: build/icon.icns
-  target:
-    - dmg
-  minimumSystemVersion: '12.0'
-  # Sign + notarize only when credentials exist; scripts/after-sign.cjs decides.
-  hardenedRuntime: true
-  gatekeeperAssess: false
-  entitlements: build/entitlements.mac.plist
-  entitlementsInherit: build/entitlements.mac.plist
-  artifactName: Pi-Desktop-${version}-${arch}.${ext}
-
-dmg:
-  title: ${productName} ${version}
-  artifactName: Pi-Desktop-${version}-${arch}.${ext}
-  window:
-    width: 540
-    height: 380
-  contents:
-    - x: 150
-      y: 190
-      type: file
-    - x: 390
-      y: 190
-      type: link
-      path: /Applications
 
 win:
-  # electron-builder converts the 1024px png into a multi-size .ico. The full-bleed variant: the
-  # macOS one carries a transparent margin that makes the taskbar icon look small.
+  # electron-builder converts the 1024px png into a multi-size .ico. This is the full-bleed
+  # variant: the other one carries a transparent margin and looks small in the taskbar.
   icon: build/icon-win.png
   target:
     - target: nsis
