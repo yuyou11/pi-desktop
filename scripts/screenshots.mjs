@@ -1,12 +1,13 @@
 // Regenerates docs/screenshots/*.png from the offline demo (run `npm run build` first).
 import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { _electron as electron } from '@playwright/test';
 
 const root = path.resolve(import.meta.dirname, '..');
 const outDir = path.join(root, 'docs', 'screenshots');
-const tmp = fs.mkdtempSync(path.join(path.parse(root).root, 'pi-shots-')); // short, neutral path: the Work panel shows it;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-shots-')); // short, neutral path: the Work panel shows it;
 fs.mkdirSync(path.join(tmp, 'profile'), { recursive: true });
 fs.mkdirSync(outDir, { recursive: true });
 
