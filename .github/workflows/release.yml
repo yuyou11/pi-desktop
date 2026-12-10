@@ -169,7 +169,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      # onnxruntime downloads the CUDA/TensorRT execution providers on linux/x64 at install
+      # time (~273 MB); the embeddings run on the CPU and the package excludes those files,
+      # so asking for them here only slows the job down.
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: Version from tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -180,19 +185,22 @@ jobs:
 
       - name: Checksum
         working-directory: dist
-        run: sha256sum Pi-Desktop-*-linux-x86_64.AppImage > SHA256SUMS-linux.txt
+        run: |
+          sha256sum Pi-Desktop-*-linux-x86_64.AppImage Pi-Desktop-*-linux-amd64.deb > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
 
-      - name: Upload the AppImage to the release
+      - name: Upload the AppImage and the deb to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/upload-release.sh dist/*.AppImage dist/SHA256SUMS-linux.txt
+        run: bash scripts/upload-release.sh dist/*.AppImage dist/*.deb dist/SHA256SUMS-linux.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-appimage
           path: |
             dist/*.AppImage
+            dist/*.deb
             dist/SHA256SUMS-linux.txt
           if-no-files-found: error
 

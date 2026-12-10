@@ -25,6 +25,12 @@ files:
   - '!**/node_modules/openai/src/**'
   - '!**/node_modules/@earendil-works/pi-coding-agent/docs/images/**'
   - '!**/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/assets/**'
+  # onnxruntime-node pulls the CUDA/TensorRT execution providers (~273 MB) into node_modules on
+  # linux/x64 at install time. The knowledge base embeds on the CPU, so they were dead weight in
+  # every package — a fresh `npm ci` made the AppImage twice the size of a cached install.
+  - '!**/node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_cuda.so'
+  - '!**/node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_tensorrt.so'
+  - '!**/node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_shared.so'
 
 # The window icon on Linux/X11 comes from the packaged app, not from /usr/share/icons.
 extraResources:
