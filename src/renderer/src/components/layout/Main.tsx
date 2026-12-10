@@ -666,8 +666,8 @@ export function Main() {
                 : knowledgePage
                   ? t('page.knowledge')
                   : pluginPage
-                  ? pluginTitle
-                  : undefined;
+                    ? pluginTitle
+                    : undefined;
   const page = customize ? (
     <CustomizePage />
   ) : scheduled ? (

@@ -123,9 +123,7 @@ export async function searchKnowledge(
 
   let queryVector: number[] | null = null;
   try {
-    queryVector = opts.embed
-      ? await opts.embed(query)
-      : await embedQuery(dataDir, query, { signal: opts.signal });
+    queryVector = opts.embed ? await opts.embed(query) : await embedQuery(dataDir, query, { signal: opts.signal });
   } catch {
     queryVector = null;
   }

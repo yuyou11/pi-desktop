@@ -152,8 +152,12 @@ async function runEnsure(dir: string, opts: EnsureOptions): Promise<ModelStatus>
     for (const mirror of mirrors) {
       const url = `${mirror}/${KB_MODEL_ID}/resolve/main/${file}`;
       try {
-        await downloadWithFallback(url, dest, connections, splitThreshold, (done, total, phase) =>
-          report(file, done, total, phase),
+        await downloadWithFallback(
+          url,
+          dest,
+          connections,
+          splitThreshold,
+          (done, total, phase) => report(file, done, total, phase),
           opts.signal,
         );
         lastError = undefined;

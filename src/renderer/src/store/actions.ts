@@ -650,10 +650,7 @@ export function closeKnowledge() {
 
 export async function loadKnowledge() {
   try {
-    const [bases, model] = await Promise.all([
-      call('knowledge:list'),
-      call('knowledge:modelStatus'),
-    ]);
+    const [bases, model] = await Promise.all([call('knowledge:list'), call('knowledge:modelStatus')]);
     if (!Array.isArray(bases)) return;
     setApp((st) => {
       st.knowledge.bases = bases as KnowledgeBase[];

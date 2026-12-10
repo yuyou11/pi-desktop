@@ -69,7 +69,7 @@ function ModelCard() {
   const downloading = progress?.kind === 'download';
 
   return (
-    <section className="surface-flat mt-6 rounded-xl border border-border p-4">
+    <section className="mt-6 rounded-xl surface-flat border border-border p-4">
       <div className="flex items-start gap-3">
         <CpuIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
@@ -87,7 +87,7 @@ function ModelCard() {
           </div>
           <p className="mt-1 text-xs text-muted-foreground">{model?.dir}</p>
           {downloading && (
-            <div className="mt-3 space-y-1.5">
+            <div className="space-y-1.5 mt-3">
               <Bar value={progress.total ? (progress.done / progress.total) * 100 : 0} />
               <div className="flex justify-between text-[11px] text-muted-foreground">
                 <span>
@@ -116,13 +116,21 @@ function ModelCard() {
   );
 }
 
-function BaseCard({ base, progress, onRemove }: { base: KnowledgeBase; progress: KnowledgeProgress | null; onRemove: () => void }) {
+function BaseCard({
+  base,
+  progress,
+  onRemove,
+}: {
+  base: KnowledgeBase;
+  progress: KnowledgeProgress | null;
+  onRemove: () => void;
+}) {
   const t = useT();
   const indexing = base.indexing && progress?.kind === 'index' && progress.kbId === base.id;
   const pct = progress && progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
 
   return (
-    <section className="surface-flat rounded-xl border border-border p-4">
+    <section className="rounded-xl surface-flat border border-border p-4">
       <div className="flex items-start gap-3">
         <BookOpenIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
@@ -132,7 +140,9 @@ function BaseCard({ base, progress, onRemove }: { base: KnowledgeBase; progress:
               {t('kb.files', { count: base.fileCount })} · {t('kb.chunks', { count: base.chunkCount })}
             </span>
             {base.lastIndexedAt ? (
-              <span className="text-[11px] text-muted-foreground">· {t('kb.indexedAt', { when: ago(base.lastIndexedAt) })}</span>
+              <span className="text-[11px] text-muted-foreground">
+                · {t('kb.indexedAt', { when: ago(base.lastIndexedAt) })}
+              </span>
             ) : (
               <span className="text-[11px] text-muted-foreground">· {t('kb.neverIndexed')}</span>
             )}
@@ -146,7 +156,7 @@ function BaseCard({ base, progress, onRemove }: { base: KnowledgeBase; progress:
           </button>
 
           {indexing && (
-            <div className="mt-3 space-y-1.5">
+            <div className="space-y-1.5 mt-3">
               <Bar value={pct} />
               <div className="text-[11px] text-muted-foreground">{phaseLabel(t, progress)}</div>
             </div>
@@ -161,12 +171,7 @@ function BaseCard({ base, progress, onRemove }: { base: KnowledgeBase; progress:
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={indexing}
-            onClick={() => void indexKnowledgeBase(base.id)}
-          >
+          <Button size="sm" variant="ghost" disabled={indexing} onClick={() => void indexKnowledgeBase(base.id)}>
             {indexing ? (
               <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
             ) : (
@@ -183,13 +188,7 @@ function BaseCard({ base, progress, onRemove }: { base: KnowledgeBase; progress:
           >
             <FolderOpenIcon aria-hidden className="size-4" />
           </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={t('kb.delete')}
-            title={t('kb.delete')}
-            onClick={onRemove}
-          >
+          <Button size="icon" variant="ghost" aria-label={t('kb.delete')} title={t('kb.delete')} onClick={onRemove}>
             <Trash2Icon aria-hidden className="size-4" />
           </Button>
         </div>
@@ -210,12 +209,7 @@ export function KnowledgePage() {
   }, []);
 
   const remove = async (base: KnowledgeBase) => {
-    const ok = await dialogs.confirm(
-      t('kb.delete'),
-      t('kb.deleteConfirm', { name: base.name }),
-      t('kb.delete'),
-      true,
-    );
+    const ok = await dialogs.confirm(t('kb.delete'), t('kb.deleteConfirm', { name: base.name }), t('kb.delete'), true);
     if (ok) await removeKnowledgeBase(base.id);
   };
 
@@ -236,24 +230,22 @@ export function KnowledgePage() {
 
         <ModelCard />
 
-        <div className="mt-4 space-y-3 pb-10">
-          {bases.length === 0 ? (
-            loaded && (
-              <div className="surface-flat rounded-xl border border-dashed border-border px-6 py-10 text-center">
-                <BookOpenIcon aria-hidden className="mx-auto size-6 text-muted-foreground" />
-                <p className="mt-3 text-sm font-medium">{t('kb.empty')}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{t('kb.emptyHint')}</p>
-                <Button className="mt-4" variant="secondary" onClick={() => void addKnowledgeBase()}>
-                  <PlusIcon aria-hidden className="size-4" />
-                  {t('kb.add')}
-                </Button>
-              </div>
-            )
-          ) : (
-            bases.map((base) => (
-              <BaseCard key={base.id} base={base} progress={progress} onRemove={() => void remove(base)} />
-            ))
-          )}
+        <div className="space-y-3 mt-4 pb-10">
+          {bases.length === 0
+            ? loaded && (
+                <div className="rounded-xl surface-flat border border-dashed border-border px-6 py-10 text-center">
+                  <BookOpenIcon aria-hidden className="mx-auto size-6 text-muted-foreground" />
+                  <p className="mt-3 text-sm font-medium">{t('kb.empty')}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t('kb.emptyHint')}</p>
+                  <Button className="mt-4" variant="secondary" onClick={() => void addKnowledgeBase()}>
+                    <PlusIcon aria-hidden className="size-4" />
+                    {t('kb.add')}
+                  </Button>
+                </div>
+              )
+            : bases.map((base) => (
+                <BaseCard key={base.id} base={base} progress={progress} onRemove={() => void remove(base)} />
+              ))}
         </div>
       </div>
     </div>

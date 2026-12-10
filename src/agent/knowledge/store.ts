@@ -2,14 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { KnowledgeBase } from '@shared/knowledge';
-import {
-  KB_CHUNKS_FILE,
-  KB_REGISTRY_FILE,
-  KB_VECTORS_FILE,
-  KB_VECTOR_DIM,
-  KB_MODEL_ID,
-  kbDataDir,
-} from './constants';
+import { KB_CHUNKS_FILE, KB_REGISTRY_FILE, KB_VECTORS_FILE, KB_VECTOR_DIM, KB_MODEL_ID, kbDataDir } from './constants';
 
 /**
  * Knowledge base storage.
@@ -107,10 +100,7 @@ export async function writeKbData(dataDir: string, id: string, data: KbData): Pr
   const vectorsPath = join(dir, KB_VECTORS_FILE);
 
   const chunksTmp = `${chunksPath}.tmp`;
-  await writeFile(
-    chunksTmp,
-    JSON.stringify({ version: 1, model: data.model, dim: data.dim, chunks: data.chunks }),
-  );
+  await writeFile(chunksTmp, JSON.stringify({ version: 1, model: data.model, dim: data.dim, chunks: data.chunks }));
 
   const vectorsTmp = `${vectorsPath}.tmp`;
   const bytes = Buffer.from(data.vectors.buffer, data.vectors.byteOffset, data.vectors.byteLength);

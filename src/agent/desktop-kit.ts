@@ -377,7 +377,9 @@ function isReadOnlyGit(args: string[]): boolean {
     }
     case 'remote': {
       const action = rest.find((arg) => !arg.startsWith('-')) ?? '';
-      return !['add', 'remove', 'rm', 'rename', 'set-url', 'set-head', 'set-branches', 'prune', 'update'].includes(action);
+      return !['add', 'remove', 'rm', 'rename', 'set-url', 'set-head', 'set-branches', 'prune', 'update'].includes(
+        action,
+      );
     }
     case 'log':
     case 'diff':

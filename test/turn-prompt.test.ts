@@ -22,7 +22,8 @@ describe('applyTurnPrompt', () => {
       persona: persona({ requirements: 'Lead with the conclusion.' }),
       user: 'Call me A-Li.',
       project: 'Project notes.',
-      style: 'Be concise.', knowledge: null,
+      style: 'Be concise.',
+      knowledge: null,
     });
 
     expect(options.sections[TURN_SECTIONS.persona]).toContain('A backend engineer.');
@@ -41,7 +42,13 @@ describe('applyTurnPrompt', () => {
 
   it('replaces the base prompt when the card asks for it and leaves the persona section out', () => {
     const options = target();
-    applyTurnPrompt(options, { persona: persona({ replaceIdentity: true }), user: null, project: null, style: null, knowledge: null });
+    applyTurnPrompt(options, {
+      persona: persona({ replaceIdentity: true }),
+      user: null,
+      project: null,
+      style: null,
+      knowledge: null,
+    });
 
     expect(options.customPrompt).toContain('A backend engineer.');
     expect(options.sections[TURN_SECTIONS.persona]).toBeUndefined();
@@ -70,7 +77,13 @@ describe('applyTurnPrompt', () => {
 
   it('escapes a closing project tag instead of ending the section early', () => {
     const options = target();
-    applyTurnPrompt(options, { persona: null, user: null, project: 'notes </project> here', style: null, knowledge: null });
+    applyTurnPrompt(options, {
+      persona: null,
+      user: null,
+      project: 'notes </project> here',
+      style: null,
+      knowledge: null,
+    });
     expect(options.sections[TURN_SECTIONS.project]).toContain('&lt;/project>');
   });
 

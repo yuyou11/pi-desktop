@@ -6,13 +6,7 @@ import { KB_MODEL_ID, KB_VECTOR_DIM, kbModelDir } from './constants';
 import { indexKnowledgeBase, type IndexResult } from './indexer';
 import { ensureModel, modelStatus } from './model';
 import { searchKnowledge, type KnowledgeHit, invalidateKbCache } from './search';
-import {
-  newKnowledgeBase,
-  readKbData,
-  readRegistry,
-  writeRegistry,
-  type KnowledgeBase,
-} from './store';
+import { newKnowledgeBase, readKbData, readRegistry, writeRegistry, type KnowledgeBase } from './store';
 
 export interface KnowledgeEvents {
   progress(update: KnowledgeProgress): void;
@@ -57,7 +51,7 @@ export class KnowledgeManager {
     if (this.bases.some((b) => b.path === target)) {
       throw new Error(`Already a knowledge base: ${target}`);
     }
-    const base = newKnowledgeBase(`kb_${randomUUID().slice(0, 8)}`, (name?.trim() || basename(target)), target);
+    const base = newKnowledgeBase(`kb_${randomUUID().slice(0, 8)}`, name?.trim() || basename(target), target);
     this.bases.push(base);
     this.persist();
     return { ...base };
@@ -163,9 +157,7 @@ export class KnowledgeManager {
     query: string,
     opts: { topK?: number; signal?: AbortSignal; embed?: (query: string) => Promise<number[]> } = {},
   ): Promise<KnowledgeHit[]> {
-    const selected = ids
-      .map((id) => this.bases.find((b) => b.id === id))
-      .filter((b): b is KnowledgeBase => Boolean(b));
+    const selected = ids.map((id) => this.bases.find((b) => b.id === id)).filter((b): b is KnowledgeBase => Boolean(b));
     return searchKnowledge(this.dataDir, selected, query, opts);
   }
 

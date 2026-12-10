@@ -1,7 +1,13 @@
 import { resolve } from 'node:path';
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { CHAT_TOOL_NAMES, createDesktopKit, isReadOnlyCommand, isPrAutomationCommand, type KitHost } from '../src/agent/desktop-kit';
+import {
+  CHAT_TOOL_NAMES,
+  createDesktopKit,
+  isReadOnlyCommand,
+  isPrAutomationCommand,
+  type KitHost,
+} from '../src/agent/desktop-kit';
 import { SCOPE_KEY } from '../src/agent/work-scope';
 import { tr } from '../src/shared/i18n/runtime';
 import { PLAN_CHOICES, type UiResponse } from '../src/shared/protocol';

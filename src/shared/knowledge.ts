@@ -17,14 +17,7 @@ export interface KnowledgeBase {
   indexing?: boolean;
 }
 
-export const KNOWLEDGE_PHASES = [
-  'walking',
-  'reading',
-  'embedding',
-  'saving',
-  'downloading',
-  'assembling',
-] as const;
+export const KNOWLEDGE_PHASES = ['walking', 'reading', 'embedding', 'saving', 'downloading', 'assembling'] as const;
 export type KnowledgePhase = (typeof KNOWLEDGE_PHASES)[number];
 
 /** Ephemeral progress: indexing one base or downloading the shared model. */
