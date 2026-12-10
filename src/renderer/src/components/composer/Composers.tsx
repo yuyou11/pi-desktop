@@ -49,6 +49,7 @@ import { Clawd, moodOf, PET_GROUND, type Mood } from './Clawd';
 import { ComposerInput, pickAttachments, type ComposerHandle } from './ComposerInput';
 import { ComposerTodos } from './ComposerTodos';
 import { ContextRing, EffortMenu, FootButton, ModeMenu, ModelMenu } from './Menus';
+import { KnowledgeMenu } from './KnowledgeMenu';
 import { FastButton } from './FastButton';
 import { PrBar } from './PrBar';
 import { WorktreeBasePicker } from './WorktreeBasePicker';
@@ -411,16 +412,6 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
           </>
         }
       >
-        <ModelMenu
-          model={model}
-          trigger={
-            <FootButton {...modelTarget} className="min-w-0 text-foreground">
-              <ModelLabel id={model} />
-            </FootButton>
-          }
-        />
-        <EffortMenu levels={s ? s.levels : levels} effort={s ? s.thinking : prefs.effort} />
-        <FastButton model={model} session={s?.meta} />
         {s && (
           <ContextRing
             pct={s.ctxPct ?? null}
@@ -430,6 +421,17 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
             sid={s.meta.id}
           />
         )}
+        <ModelMenu
+          model={model}
+          trigger={
+            <FootButton {...modelTarget} className="min-w-0 text-foreground">
+              <ModelLabel id={model} />
+            </FootButton>
+          }
+        />
+        <EffortMenu levels={s ? s.levels : levels} effort={s ? s.thinking : prefs.effort} />
+        {s && <KnowledgeMenu s={s} />}
+        <FastButton model={model} session={s?.meta} />
         <ComposerAction
           label={t(stopMode ? 'composer.stop' : 'composer.sendEnter')}
           disabled={busy || (!ready && !stopMode)}

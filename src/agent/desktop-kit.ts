@@ -28,7 +28,9 @@ import {
 import { BrowserTaskCommand } from '@shared/browser-task';
 import { READ_SESSION_TOOL, RENAME_SESSION_TOOL } from '@shared/desktop-activity';
 import { SEND_MESSAGE_TOOL } from '@shared/peer-message';
+import { MAX_PRESENTED_FILES, type PresentedFile } from '@shared/presented';
 import { TODO_ENTRY_TYPE, TODO_STATUSES, TODO_TOOL } from '@shared/todo-message';
+import { KB_LIST_TOOL, KB_SEARCH_TOOL } from '@shared/knowledge';
 import { requestText } from './naming';
 import type { PeerSession } from './session-peers';
 import { TASK_NOTIFICATION_TYPE, type TaskNotification } from '@shared/task-message';
@@ -47,7 +49,7 @@ import {
 } from './manage-tools';
 import type { WebSearch } from './web-search';
 import { checkScope, type WorkScope } from './work-scope';
-import type { CommandVerdict } from './command-review';
+import type { ReviewDecision } from './auto-review';
 import { applyTurnPrompt } from './turn-prompt';
 import type { PersonaCard } from '@shared/personas';
 import { tr } from '@shared/i18n/runtime';
@@ -117,8 +119,8 @@ export interface KitHost {
   cwd?: string;
   /** Work only: where the session may write and read; anything else is asked first. */
   scope?: WorkScope;
-  /** Auto mode: a model's verdict on a command no rule settles; null when review is off or it could not answer, and the user is asked. */
-  review?(command: string, cwd: string, signal?: AbortSignal): Promise<CommandVerdict | null>;
+  /** Auto mode: a model's verdict on a call that no rule settles; null when review is off or it could not answer, and the user is asked. */
+  review?(call: { tool: string; input: unknown }, cwd: string, signal?: AbortSignal): Promise<ReviewDecision | null>;
   /** True while a PR watcher turn is running; its git/gh commands were enabled by the PR bar. */
   prAutomation?: () => boolean;
   /** Code session only. Changes PR repair automation, never the independent merge permission. */
@@ -151,8 +153,8 @@ export interface KitHost {
   history?: {
     search(query: string, limit: number): { role: string; text: string }[];
   };
-  /** Work only: lists result files in the session's Files panel; omit it (subagents) to leave out the present-files tool. */
-  present?(files: string[]): void;
+  /** Work and Code: declare result files for the card at the end of the reply; omit it (subagents, Chat) to leave the tool out. */
+  present?(files: PresentedFile[]): void;
   /** Renames this session; omit it (subagents) to leave out the rename tool. */
   rename?(title: string): void;
   /** The subagent identities to offer (built-in plus the user's); the built-ins when omitted. */
@@ -180,6 +182,10 @@ export interface KitHost {
   /** The user's own profile from Settings, read fresh every turn (see `@shared/user-profile`). */
   user?: {
     text(): string | null;
+  };
+  /** The knowledge-base section for this turn, or null while no base is attached. */
+  knowledge?: {
+    prompt(): string | null;
   };
   /** The project this session runs in (Work or Code): its standing context each turn, and its memory; omit it for sessions in no project. */
   project?: {
@@ -223,6 +229,8 @@ export const CHAT_TOOL_NAMES: readonly string[] = [
   'pidesk_search_session',
   'pidesk_web_search',
   'pidesk_web_fetch',
+  KB_SEARCH_TOOL,
+  KB_LIST_TOOL,
 ];
 
 const READ_ONLY_TOOLS = new Set([
@@ -255,7 +263,7 @@ const READ_ONLY_TOOLS = new Set([
   'pidesk_web_fetch',
 ]);
 const EDIT_TOOLS = new Set(['edit', 'write']);
-const SHELL_TOOLS = new Set(['bash', 'powershell', 'pidesk_bg_shell']);
+export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'powershell', 'pidesk_bg_shell']);
 
 // Commands that only inspect state. Anything else (including running tests) counts as execution.
 const SAFE_COMMANDS = new Set([
@@ -347,6 +355,79 @@ export function isPrAutomationCommand(command: string): boolean {
   return hasCli;
 }
 
+/** `git` subcommands whose *flags* can write: judged by argument, not just the subcommand name. */
+function isReadOnlyGit(args: string[]): boolean {
+  const sub = args[0] ?? '';
+  const rest = args.slice(1);
+  switch (sub) {
+    case 'branch': {
+      // -d/-D delete, -m/-M move, -c/-C copy, -f force, -u/--set-upstream-to edits config.
+      const writes = rest.some(
+        (arg) =>
+          /^(-d|-D|-m|-M|-c|-C|-f|-u|--delete|--move|--copy|--force)$/.test(arg) ||
+          arg.startsWith('--set-upstream-to') ||
+          arg.startsWith('--unset-upstream') ||
+          arg.startsWith('--edit-description'),
+      );
+      if (writes) return false;
+      // A positional name creates a branch; with a filter flag the positionals are data.
+      const filters = /(^|\s)--(contains|merged|no-merged|points-at)(\s|=|$)/.test(rest.join(' '));
+      const positional = rest.filter((arg) => !arg.startsWith('-'));
+      return filters || positional.length === 0;
+    }
+    case 'remote': {
+      const action = rest.find((arg) => !arg.startsWith('-')) ?? '';
+      return !['add', 'remove', 'rm', 'rename', 'set-url', 'set-head', 'set-branches', 'prune', 'update'].includes(action);
+    }
+    case 'log':
+    case 'diff':
+    case 'show':
+      return !rest.some((arg) => arg.startsWith('--output'));
+    default:
+      return true;
+  }
+}
+
+/** `find` writes through action flags; a name-only check would call these read-only. */
+const FIND_WRITES = /(^|[\s=])-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(\s|=|$)/;
+
+/**
+ * Whether one command segment only inspects state. The check stays deliberately
+ * conservative and looks at arguments too: `find . -delete`, `git branch -D` and
+ * `sort -o out` read like inspection by command name but change files or config.
+ */
+function isReadOnlySegment(segment: string): boolean {
+  const [cmd, ...args] = segment.split(/\s+/).filter(Boolean);
+  if (!cmd) return true;
+  switch (cmd) {
+    case 'git':
+      return SAFE_GIT.has(args[0] ?? '') && isReadOnlyGit(args);
+    case 'sed':
+      // `-i` / `-i.bak` / `--in-place=.bak` all write in place.
+      return !/(^|[\s])(-i|--in-place)([.=]|\s|$)/.test(segment);
+    case 'find':
+      return !FIND_WRITES.test(segment);
+    case 'sort':
+      return !/(^|[\s])(-o|--output)/.test(segment);
+    case 'uniq':
+      // `uniq INPUT OUTPUT` writes its second positional argument.
+      return args.filter((arg) => !arg.startsWith('-')).length <= 1;
+    case 'tree':
+      return !/(^|[\s])(-o|--output)/.test(segment);
+    case 'date':
+      return !/(^|[\s])(-s|--set)/.test(segment);
+    case 'rg':
+      return !/(^|[\s])--pre(\s|=|$)/.test(segment);
+    case 'less':
+      // less can write a log file with -o/-O.
+      return !/(^|[\s])(-o|-O|--log-file|--LOG-FILE)/.test(segment);
+    case 'fd':
+      return !/(^|[\s])(-x|--exec|-X|--exec-batch)/.test(segment);
+    default:
+      return SAFE_COMMANDS.has(cmd);
+  }
+}
+
 export function isReadOnlyCommand(command: string): boolean {
   // Blank out quoted arguments so operators inside them (grep "a\|b") are not treated as pipes.
   const bare = command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
@@ -355,12 +436,7 @@ export function isReadOnlyCommand(command: string): boolean {
     .split(/&&|\|\||;|\|/)
     .map((s) => s.trim())
     .filter(Boolean)
-    .every((seg) => {
-      const [cmd, sub] = seg.split(/\s+/);
-      if (cmd === 'git') return SAFE_GIT.has(sub ?? '');
-      if (cmd === 'sed') return !/\s-i\b/.test(seg);
-      return SAFE_COMMANDS.has(cmd);
-    });
+    .every((seg) => isReadOnlySegment(seg));
 }
 export const commandKey = (command: string) => command.trim().split(/\s+/).slice(0, 2).join(' ');
 
@@ -533,9 +609,20 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       if (mode === 'bypass' && !parentPermissions) return undefined;
       const input = event.input as Record<string, unknown>;
 
+      /**
+       * Auto mode: a model reviews the calls the rules leave to the user, so ordinary work can go ahead
+       * without stopping. A denial, a failed or timed-out review, or no review at all still asks.
+       */
+      const reviewThenAsk = async (title: string, key?: string) => {
+        const decision =
+          mode === 'auto' ? ((await host.review?.({ tool: name, input }, ctx.cwd, ctx.signal)) ?? null) : null;
+        if (decision?.verdict === 'allow') return undefined;
+        return ask(ctx, event.toolCallId, title, key, decision?.reason);
+      };
+
       const readOnlyTool = READ_ONLY_TOOLS.has(name);
       const isEdit = EDIT_TOOLS.has(name);
-      const isShell = SHELL_TOOLS.has(name);
+      const isShell = SHELL_TOOL_NAMES.has(name);
       const command = isShell ? String(input.command ?? '') : '';
       const readOnlyCommand = isShell && isReadOnlyCommand(command);
       // PR watcher git/forge steps are explicitly authorized by the PR bar, even in plan mode.
@@ -587,7 +674,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             run: (command, path) => tr('ag.scopeRun', { command, path }),
           },
         );
-      if (scope?.kind === 'ask') return ask(ctx, event.toolCallId, scope.title, scope.key);
+      if (scope?.kind === 'ask') return reviewThenAsk(scope.title, scope.key);
       if (parentPermissions || mode === 'plan' || readOnlyTool || (scope?.kind === 'granted' && !isShell))
         return undefined;
 
@@ -596,9 +683,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         const rel = relative(ctx.cwd, abs);
         const outside = rel.startsWith('..') || isAbsolute(rel);
         if (!outside && (mode === 'auto' || mode === 'acceptEdits')) return undefined;
-        return ask(
-          ctx,
-          event.toolCallId,
+        return reviewThenAsk(
           `${outside ? 'Edit outside the project' : name === 'write' ? 'Create' : 'Edit'} ${input.path}`,
         );
       }
@@ -608,14 +693,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         // The deterministic pre-check is deliberately small: only commands we can prove are read-only,
         // or a command the user already allowed, skip the model review.
         if (readOnlyCommand || state.allowed.has(commandKey(command))) return undefined;
-        if (mode === 'auto') {
-          // Everything else in auto mode gets the task-aware model review. Without that authorization
-          // (review off, failed, timed out or doubtful) the user decides.
-          const review = (await host.review?.(command, ctx.cwd, ctx.signal)) ?? null;
-          if (review?.verdict === 'allow') return undefined;
-          return ask(ctx, event.toolCallId, tr('ag.runCommand', { command }), commandKey(command), review?.summary);
-        }
-        return ask(ctx, event.toolCallId, tr('ag.runCommand', { command }), commandKey(command));
+        return reviewThenAsk(tr('ag.runCommand', { command }), commandKey(command));
       }
 
       if (hints?.readOnlyHint) return undefined;
@@ -624,11 +702,11 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         const key = `launch-code:${input.code_folder}`;
         return state.allowed.has(key)
           ? undefined
-          : ask(ctx, event.toolCallId, tr('ag.startCodeSession', { path: input.code_folder }), key);
+          : reviewThenAsk(tr('ag.startCodeSession', { path: input.code_folder }), key);
       }
       if (mode === 'auto' && hints?.destructiveHint !== true) return undefined;
       if (state.allowed.has(`tool:${name}`)) return undefined;
-      return ask(ctx, event.toolCallId, `Use ${name}`, `tool:${name}`);
+      return reviewThenAsk(`Use ${name}`, `tool:${name}`);
     });
 
     pi.on('before_agent_start', async (event) => {
@@ -652,6 +730,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         user: host.user?.text() ?? null,
         project: host.project?.context() ?? null,
         style: style !== 'default' ? STYLE_PROMPTS[style] : null,
+        knowledge: host.knowledge?.prompt() ?? null,
       });
       return planMessage ? { message: planMessage } : undefined;
     });
@@ -895,38 +974,51 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
     });
 
     // ---------------------------------------------------------------- pidesk_present_files
-    // Work only: a shell command's output is not tracked, so the model lists the files it made for the Files panel.
-    const present = host.scope && host.present;
+    // Work and Code: a shell command's output is not tracked, so the model declares the files it made.
+    // They are collected in the session and shown as a card at the end of the reply, never in place.
+    const present = host.present;
     if (present) {
       pi.registerTool({
         name: 'pidesk_present_files',
         label: 'Present files',
         description:
-          'List the files you created or changed as results for the user. They appear in the Files panel of this session. ' +
-          'Call it once the files exist, especially for files made by a shell command (audio, video, images, exports), which are not tracked otherwise. ' +
-          'Files written with the write or edit tools are listed already.',
-        promptSnippet: 'List result files in the Files panel',
-        promptGuidelines: ['After a command produces a deliverable file, call pidesk_present_files with its path.'],
+          'Declare existing files as deliverables for the user. The app shows them in a card at the end of your reply, after the turn ends, ' +
+          'so call it once the files are final. Use it for what the user opens outside the chat — an installer or package, a document, an image, ' +
+          'media, an export — and especially for files a command produced, which are not tracked otherwise. ' +
+          'Files written with the write or edit tools are listed already; do not present source code you merely edited. ' +
+          'Keep it to the one or two files that matter.',
+        promptSnippet: 'Declare deliverables shown in a card at the end of the reply',
+        promptGuidelines: [
+          'After a command produces a deliverable the user will open (installer, package, document, image, export), call pidesk_present_files with its path and a one-line description.',
+        ],
         parameters: Type.Object({
-          paths: Type.Array(Type.String({ description: 'File path, relative to the working folder or absolute' }), {
-            minItems: 1,
-            maxItems: 20,
-          }),
+          files: Type.Array(
+            Type.Object({
+              path: Type.String({ description: 'File path, relative to the working folder or absolute' }),
+              description: Type.Optional(Type.String({ description: 'One line saying what the file is' })),
+            }),
+            { minItems: 1, maxItems: MAX_PRESENTED_FILES },
+          ),
         }),
         annotations: { readOnlyHint: true },
         // Declared to the model and never callable from a codemode script, so the call is a visible step of its own.
         exposure: 'model-only',
         async execute(_id, params, _signal, _onUpdate, ctx) {
           const base = host.cwd ?? ctx.cwd;
-          const files = params.paths.map((p) => {
-            const abs = resolve(base, p);
-            if (!statSync(abs, { throwIfNoEntry: false })?.isFile()) throw new Error(`${p} is not an existing file.`);
-            return abs;
+          const files = params.files.map((file) => {
+            const abs = resolve(base, file.path);
+            if (!statSync(abs, { throwIfNoEntry: false })?.isFile())
+              throw new Error(`${file.path} is not an existing file.`);
+            const description = file.description?.trim();
+            return description ? { path: abs, description } : { path: abs };
           });
           present(files);
           return {
             content: [
-              { type: 'text', text: `Listed ${files.length} file${files.length > 1 ? 's' : ''} in the Files panel.` },
+              {
+                type: 'text',
+                text: `Presented ${files.length} file${files.length > 1 ? 's' : ''} in the card at the end of the reply.`,
+              },
             ],
             details: { files },
           };

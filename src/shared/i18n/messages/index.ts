@@ -25,6 +25,7 @@ import { web } from './web';
 import { update } from './update';
 import { privacy } from './privacy';
 import { shortcuts } from './shortcuts';
+import { knowledge } from './knowledge';
 
 /** Every message of the app, by dotted key; each area lives in its own file next to this one. */
 export const MESSAGES = {
@@ -54,5 +55,6 @@ export const MESSAGES = {
   ...update,
   ...privacy,
   ...shortcuts,
+  ...knowledge,
 } satisfies Record<string, Entry>;
 export type MessageKey = keyof typeof MESSAGES;

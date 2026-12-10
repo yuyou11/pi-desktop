@@ -85,6 +85,14 @@ function SheetSprite({
   const cellH = anim.frameH * k;
   // The floating strip is bottom-cropped by its shadow, so the body's own bottom stays on the floor.
   const h = cellH - (name === dragName ? crop : 0);
+  /**
+   * How far the cell bottom sits below the baseline the feet stand on: the breathing headroom a pack
+   * keeps under the body. Drawing the sprite that much lower puts the standing pose on the composer's
+   * edge instead of one pixel above it, and leaves the breathing frames dipping just under it. The
+   * floating strip is already cropped to the body, so it is left alone.
+   */
+  const ground = pack.contentBox ? pack.contentBox.y + pack.contentBox.h - pack.anchor.baseline : 0;
+  const sink = name === dragName ? 0 : ground * pack.scale * k;
   // The body's horizontal centre inside this strip, which is what the walker's position refers to.
   const unitPx = anim.frameW / anim.box.w;
   const anchorX = (pack.anchor.x - anim.box.x) * unitPx * k;
@@ -155,7 +163,7 @@ function SheetSprite({
           // The body's centre (anchorX inside the cell) sits on the middle of the walker's box, and the
           // cell's bottom edge sits on the floor, so taller strips grow upwards.
           left: (boxWidth * size) / 2 - anchorX,
-          bottom: 0,
+          bottom: -sink,
           width: w,
           height: h,
           transform: `scaleX(${facing})`,

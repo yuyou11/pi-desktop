@@ -14,6 +14,7 @@ import { hasUserScrollIntent } from '@/lib/scrollbars';
 import { collapsedItems } from '@/store/transcript';
 import { rememberScroll, savedScroll, type ScrollSpot } from '@/store/scroll';
 import type { Item, ItemOf, SessionView } from '@/store/types';
+import { Deliverables } from './Deliverables';
 import { SelectionMenu } from './SelectionMenu';
 import {
   AskCard,
@@ -47,7 +48,10 @@ function fileIsDirty(s: SessionView, file: { path: string }) {
 /** The session's files stay visible until the working tree confirms that they were committed. */
 function ChangedFiles({ s }: { s: SessionView }) {
   const t = useT();
-  const outputs = s.meta.baseCommit ? s.outputs.filter((file) => fileIsDirty(s, file)) : s.outputs;
+  // Declared deliverables get their own card below; listing them here too would just repeat rows.
+  const outputs = (s.meta.baseCommit ? s.outputs.filter((file) => fileIsDirty(s, file)) : s.outputs).filter(
+    (file) => !file.presented,
+  );
   const changes = s.meta.baseCommit ? s.changes.filter((file) => fileIsDirty(s, file)) : s.sessionChanges;
   const files = changedFileSummaries(outputs, changes);
   const [expanded, setExpanded] = useState(false);
@@ -526,6 +530,7 @@ export function Transcript({ s }: { s: SessionView }) {
             />
           ))}
           {showChangedFiles && <ChangedFiles s={s} />}
+          {showChangedFiles && <Deliverables s={s} />}
           {s.setup && <SetupCard steps={s.setup} />}
           <StatusLine s={s} />
         </div>

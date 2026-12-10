@@ -23,6 +23,15 @@ import type { DraftSubmission } from './drafts';
 
 export type { Todo } from '@shared/todo-message';
 
+/** A file this session produced (write/edit) or declared as a deliverable; `presented` files get the end card. */
+export interface FileOutput {
+  path: string;
+  kind: 'write' | 'edit';
+  t: number;
+  description?: string;
+  presented?: boolean;
+}
+
 export interface ThinkStep {
   text: string;
   done: boolean;
@@ -244,9 +253,9 @@ export interface SessionView {
   /** Latest checklist for the Work panel, independent of transcript snapshots. */
   lastTodos: Todo[];
   /** Files Pi Desktop created or edited (Work panel). */
-  outputs: { path: string; kind: 'write' | 'edit'; t: number }[];
+  outputs: FileOutput[];
   /** Files listed or changed during the current user turn, for the transcript summary. */
-  turnOutputs: { path: string; kind: 'write' | 'edit'; t: number }[];
+  turnOutputs: FileOutput[];
   /** Files changed during the current user turn, for the transcript summary. */
   turnChanges: SessionChange[];
   /** The cumulative session changes, used as the Diff source outside git repositories. */

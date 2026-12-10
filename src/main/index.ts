@@ -4,6 +4,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MenuItemConstructorOptions, WebContents } from 'electron';
@@ -49,7 +50,7 @@ import {
 } from '@shared/protocol';
 import { DEFAULT_PET_ID } from '@shared/pets';
 import { normalizeHiddenModels } from '@shared/model-visibility';
-import { DEFAULT_SETTINGS } from '@shared/settings';
+import { normalizeSettings } from '@shared/settings';
 import { normalizePrBar } from '@shared/pr-bar-settings';
 import { normalizeShortcuts } from '@shared/shortcuts';
 import {
@@ -112,7 +113,7 @@ import { BROWSER_TASK_PARTITION, browserTaskUrl } from '@shared/browser-task';
 import { serveArtifactPreview } from './artifact-preview';
 import { migrateLegacyKeys } from './agent-auth';
 import { clipboardAttachments, type ClipboardItemLike } from './clipboard';
-import { openIn, openTargets } from './open-in';
+import { openIn, openTargets, openWithSystem } from './open-in';
 import { uploadAttachments } from './remote-upload';
 import { Terminals, terminalShells } from './terminal';
 import { PluginServer, PLUGIN_SCHEME } from './plugins';
@@ -203,7 +204,7 @@ function ensureDemoProject() {
 
 // Preferences live in one place so every window reads the same values.
 function settingsValue(): Settings {
-  const settings = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>('settings', {}) };
+  const settings = normalizeSettings(store.get<Partial<Settings>>('settings', {}));
   settings.shortcuts = normalizeShortcuts(settings.shortcuts);
   settings.prBar = normalizePrBar(settings.prBar);
   // A hand-edited file or an old version may carry anything here; only `provider/model` strings count.
@@ -1131,10 +1132,17 @@ type MainHandlers = {
 /** Notifications must stay referenced until dismissed, or their click handlers are collected. */
 const live = new Set<Notification>();
 function showMainWindow() {
+  // Quit already hid the windows: bringing one back would only show it closing again.
+  if (quitting) return;
   if (!win || win.isDestroyed()) return createWindow();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+/** Quit hides every window up front, so the window is gone the moment Quit is clicked. */
+function hideWindowsForQuit() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
 }
 
 /** The tray menu: closing the window only hides it, so this is also where the app really ends. */
@@ -1260,6 +1268,15 @@ const handlers: MainHandlers = {
     const abs = knownRoot(target);
     if (reveal || !fs.statSync(abs).isDirectory()) shell.showItemInFolder(abs);
     else void shell.openPath(abs);
+  },
+  // A path a reply mentions. The user clicked it, so both actions are meant: the folder on a plain click,
+  // the system's open-with on Ctrl/Cmd+click. `~` is the only shorthand to expand; a path that is gone
+  // reports back instead of opening nothing.
+  'app:openLocalPath': async (raw, mode) => {
+    const abs = path.resolve(String(raw).replace(/^~(?=$|[\\/])/, os.homedir()));
+    if (!fs.existsSync(abs)) throw new Error(`${raw} no longer exists`);
+    if (mode === 'folder') shell.showItemInFolder(abs);
+    else await openWithSystem(abs);
   },
 
   'settings:open': (section) => openSettings(section),
@@ -1575,6 +1592,9 @@ app.on('before-quit', async (e) => {
   if (quitting) return;
   e.preventDefault();
   quitting = true;
+  // Quit must look immediate: the host takes up to a few seconds to dispose its sessions, and a
+  // window that sits there during the wait is the pause people see after Quit in the tray.
+  hideWindowsForQuit();
   tray?.destroy();
   tray = null;
   terminals.closeAll();

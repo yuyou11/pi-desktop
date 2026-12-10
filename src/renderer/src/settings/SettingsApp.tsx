@@ -872,38 +872,18 @@ export function SettingsApp() {
                 />
               </Row>
               {settings.autoReview !== false && (
-                <>
-                  <Row title={t('settings.autoReview.model')} tip={t('settings.autoReview.model.tip')}>
-                    <Segmented
-                      value={settings.autoReviewModel ?? 'session'}
-                      options={modeOptions}
-                      onChange={(m) => void patch({ autoReviewModel: m })}
+                <Row title={t('settings.autoReview.timeout')} tip={t('settings.autoReview.timeout.tip')}>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <CountInput
+                      value={settings.autoReviewTimeout ?? AUTO_REVIEW_DEFAULT_TIMEOUT}
+                      min={AUTO_REVIEW_MIN_TIMEOUT}
+                      max={AUTO_REVIEW_MAX_TIMEOUT}
+                      label={t('settings.autoReview.timeout')}
+                      onCommit={(n) => void patch({ autoReviewTimeout: n })}
                     />
-                  </Row>
-                  <Row title={t('settings.autoReview.timeout')} tip={t('settings.autoReview.timeout.tip')}>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <CountInput
-                        value={settings.autoReviewTimeout ?? AUTO_REVIEW_DEFAULT_TIMEOUT}
-                        min={AUTO_REVIEW_MIN_TIMEOUT}
-                        max={AUTO_REVIEW_MAX_TIMEOUT}
-                        label={t('settings.autoReview.timeout')}
-                        onCommit={(n) => void patch({ autoReviewTimeout: n })}
-                      />
-                      <span className="text-sm text-muted-foreground">{t('settings.secondsUnit')}</span>
-                    </div>
-                  </Row>
-                  {(settings.autoReviewModel ?? 'session') === 'fixed' && (
-                    <Row title={t('settings.fixedModelRow')} tip={t('settings.fixedModelRow.tip')}>
-                      <ModelPicker
-                        value={settings.autoReviewModelId ?? null}
-                        onChange={(id) => void patch({ autoReviewModelId: id })}
-                        emptyLabel={unspecified}
-                        label={t('settings.autoReview.pickerLabel')}
-                        className="w-64 shrink-0"
-                      />
-                    </Row>
-                  )}
-                </>
+                    <span className="text-sm text-muted-foreground">{t('settings.secondsUnit')}</span>
+                  </div>
+                </Row>
               )}
             </Panel>
           </Group>
@@ -1077,7 +1057,7 @@ export function SettingsApp() {
       </>
     );
   } else if (section === 'models') {
-    body = <ModelsSection />;
+    body = <ModelsSection settings={settings} onChange={patch} />;
   } else if (section === 'storage') {
     body = <StorageSection />;
   } else if (section === 'privacy') {

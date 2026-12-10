@@ -40,6 +40,11 @@ export const widgets = defineMessages({
   'md.copied': { en: 'Copied', zh: '已复制' },
   'md.copy': { en: 'Copy', zh: '复制' },
   'md.openLinkFailed': { en: 'Could not open the link', zh: '无法打开链接' },
+  'md.openPathTip': {
+    en: 'Open the containing folder · Ctrl+click to choose an app',
+    zh: '打开所在文件夹 · Ctrl+点击选择打开方式',
+  },
+  'md.openPathFailed': { en: 'Could not open {path}', zh: '无法打开 {path}' },
   'md.imageUnavailable': { en: 'Image unavailable: {name}', zh: '图片无法显示：{name}' },
 
   'mermaid.show': { en: 'Show diagram', zh: '查看图表' },

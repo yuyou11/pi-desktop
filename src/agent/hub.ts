@@ -111,7 +111,7 @@ import { diffStats } from '@shared/tool-previews';
 import { decodeTaskMessage, encodeTaskMessage, isTaskMessage } from '@shared/task-message';
 import { BUILTIN_PET_IDS } from '@shared/pets';
 import type { DeepSeekExportSummary, DeepSeekImportRequest } from '@shared/deepseek';
-import { DEFAULT_SETTINGS } from '@shared/settings';
+import { DEFAULT_SETTINGS, normalizeSettings } from '@shared/settings';
 import { HANDOFF_CUSTOM_TYPE, MINUTE_MS, IDLE_RESET_MIN_TOKENS, idleResetMinutes, modelKey } from '@shared/idle-reset';
 import { buildHandoff, declaredCacheMinutes } from './handoff';
 import {
@@ -129,9 +129,13 @@ import { writeBuiltinSkills } from './builtin-skills';
 import { scaffoldPlugin } from './plugin-scaffold';
 import { validatePromptPayload } from './attachments';
 import { importDeepSeekChats, scanDeepSeekExport } from './deepseek';
+import { KnowledgeManager } from './knowledge/manager';
+import { createKnowledgeExtension } from './knowledge/tools';
+import { KNOWLEDGE_TOP_K } from '@shared/knowledge';
 import toolsPrompt from './tools-prompt.md?raw';
 import workPrompt from './work-prompt.md?raw';
 import chatPrompt from './chat-prompt.md?raw';
+import mathPrompt from './math-prompt.md?raw';
 import { registerDemoModel } from './demo-model';
 import { applyChildPath } from './env';
 import * as customize from './customize';
@@ -152,6 +156,7 @@ import {
   CHAT_TOOL_NAMES,
   createDesktopKit,
   isRiskyCommand,
+  SHELL_TOOL_NAMES,
   type KitHost,
   type KitState,
   type SessionScope,
@@ -189,7 +194,7 @@ import type { WorkScope } from './work-scope';
 import * as prediction from './suggest';
 import * as sideChat from './side-chat';
 import * as workIdeas from './work-ideas';
-import * as commandReview from './command-review';
+import * as autoReview from './auto-review';
 
 const NAMES = [
   'trusting-maxwell',
@@ -309,7 +314,7 @@ interface Live {
   prAutomation: boolean;
   prTurnAllowed?: () => boolean;
   /** Model-approved commands, scoped to the task that was active when they were reviewed. */
-  reviewedCommands: Set<string>;
+  reviewedCalls: Set<string>;
   /** The shell behind the session's `bash` tool; the composer's `!command` runs in the same one. */
   shell?: ShellCommands;
   /** Exact files this session successfully wrote, edited, or presented to the user. */
@@ -447,6 +452,8 @@ export class SessionHub {
   readonly personas: PersonaBook;
   /** What the user did each day; fed by the handlers, so tasks, peers and PR watches never count. */
   readonly activity: ActivityRecorder;
+  /** Local folders the model may search; the registry and its indexing jobs. */
+  readonly knowledge: KnowledgeManager;
   /** The user's S3-compatible bucket, for everything the app keeps off this machine. */
   readonly storage: ObjectStorage;
   /** The model's web pages, which can be published to that bucket. */
@@ -490,6 +497,10 @@ export class SessionHub {
     this.projects = new ProjectBook(this.store, (resource) => this.resourceChanged(resource));
     this.personas = new PersonaBook(this.store, opts.dataDir);
     this.activity = new ActivityRecorder(this.store);
+    this.knowledge = new KnowledgeManager(opts.dataDir, {
+      progress: (update) => this.emit({ type: 'knowledge', update }),
+      changed: () => this.resourceChanged('knowledge'),
+    });
     this.storage = new ObjectStorage(opts.dataDir);
     this.artifacts = new ArtifactService(opts.dataDir, this.storage);
     this.web = new WebSearch(opts.dataDir);
@@ -937,7 +948,7 @@ export class SessionHub {
       disposed: false,
       tasks: new Map(),
       prAutomation: false,
-      reviewedCommands: new Set(),
+      reviewedCalls: new Set(),
       outputPaths: new Set(),
       pendingOutputPaths: new Map(),
       pendingUndo: new Map(),
@@ -994,7 +1005,7 @@ export class SessionHub {
     );
     for (const message of messages) {
       if (message?.role === 'toolResult' && message.toolName === PRESENT_FILES_TOOL && !message.isError) {
-        for (const file of message.details?.files ?? []) this.rememberOutput(live, file);
+        for (const file of message.details?.files ?? []) this.rememberOutput(live, file?.path);
       }
       if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue;
       for (const block of message.content) {
@@ -1011,7 +1022,7 @@ export class SessionHub {
             : block.arguments;
         if (OUTPUT_TOOLS.has(block.name)) this.rememberOutput(live, args?.path);
         if (block.name === PRESENT_FILES_TOOL) {
-          for (const file of Array.isArray(args?.paths) ? args.paths : []) this.rememberOutput(live, file);
+          for (const file of Array.isArray(args?.files) ? args.files : []) this.rememberOutput(live, file?.path);
         }
       }
     }
@@ -1059,6 +1070,11 @@ export class SessionHub {
             desktopCodemode,
             createToolSearchExtension(),
             createMcpExtension(),
+            createKnowledgeExtension({
+              list: () => this.knowledge.list(),
+              selected: () => this.meta(live.id).knowledgeBaseIds ?? [],
+              search: (ids, query) => this.knowledge.search(ids, query, { topK: KNOWLEDGE_TOP_K }),
+            }),
           ],
           // Pi Desktop's own extensions; pi's <agentDir>/extensions still load as before.
           additionalExtensionPaths: [appExtensionsDir(this.opts.dataDir)],
@@ -1066,9 +1082,9 @@ export class SessionHub {
           additionalSkillPaths: [appSkillsDir(this.opts.dataDir)],
           appendSystemPrompt:
             m.kind === 'work'
-              ? [toolsPrompt, workPrompt]
+              ? [toolsPrompt, workPrompt, mathPrompt]
               : m.kind === 'chat'
-                ? [chatPrompt]
+                ? [chatPrompt, mathPrompt]
                 : [
                     toolsPrompt,
                     ...(m.prBinding
@@ -1081,6 +1097,7 @@ export class SessionHub {
                           }),
                         ]
                       : []),
+                    mathPrompt,
                   ],
         },
       });
@@ -1097,7 +1114,7 @@ export class SessionHub {
   }
 
   private storedSettings(): Settings {
-    return { ...DEFAULT_SETTINGS, ...this.store.get<Partial<Settings>>('settings', {}) };
+    return normalizeSettings(this.store.get<Partial<Settings>>('settings', {}));
   }
 
   private kitHost(live: Live): KitHost {
@@ -1115,7 +1132,11 @@ export class SessionHub {
         // Read fresh every turn: saving the profile in Settings applies to the next message everywhere.
         text: () => userProfilePrompt(readUserProfile(hub.opts.dataDir)),
       },
-      review: (command, cwd, signal) => hub.reviewCommand(live, command, cwd, signal),
+      knowledge: {
+        // Read fresh every turn, so attaching a base in the composer takes effect on the next message.
+        prompt: () => hub.knowledgePrompt(hub.meta(live.id)),
+      },
+      review: (call, cwd, signal) => hub.reviewCall(live, call, cwd, signal),
       prAutomation: () => live.prAutomation && live.prTurnAllowed?.() === true,
       setCiWatch:
         live.kit.profile === 'code'
@@ -1133,10 +1154,14 @@ export class SessionHub {
       browser: this.opts.browser ? (command, signal) => this.opts.browser!(live.id, command, signal) : undefined,
       setMode: (mode) => this.applyMode(live.id, mode),
       runSubagent: (run) => this.runSubagent(live, run),
-      present: (files) => {
-        for (const file of files) this.rememberOutput(live, file);
-        this.emit({ type: 'session_outputs', sessionId: live.id, files });
-      },
+      // Chat cannot write files, so it has no deliverables to declare.
+      present:
+        hub.meta(live.id).kind === 'chat'
+          ? undefined
+          : (files) => {
+              for (const file of files) this.rememberOutput(live, file.path);
+              this.emit({ type: 'session_outputs', sessionId: live.id, files });
+            },
       rename: (title) => void this.update(live.id, { title }),
       createSession: (task) => this.launchChild(live.id, task, live.workspaceDefaults),
       peers: {
@@ -2198,29 +2223,40 @@ export class SessionHub {
   // ------------------------------------------------------------ auto mode review
 
   /**
-   * A model's verdict on a command that no rule settles. Null when review is off or the model failed or timed
-   * out, which the kit treats as "ask the user"; the offline demo lets ordinary Code commands through but
-   * keeps Work's destructive-file fallback behind a prompt.
+   * A model's verdict on a call that no rule settles. Null when review is off or the model failed or
+   * timed out, which the kit treats as "ask the user"; the offline demo lets ordinary Code calls through
+   * but keeps Work's destructive-shell fallback behind a prompt.
    */
-  private async reviewCommand(
+  private async reviewCall(
     live: Live,
-    command: string,
+    call: { tool: string; input: unknown },
     cwd: string,
     signal?: AbortSignal,
-  ): Promise<commandReview.CommandVerdict | null> {
+  ): Promise<autoReview.ReviewDecision | null> {
     const settings = this.storedSettings();
     if (!settings.autoReview) return null;
     const session = live.runtime.session;
     const kind = this.meta(live.id).kind;
-    const request = commandReview.latestRequest(session.messages);
-    const cacheKey = commandReview.reviewCacheKey({ command, cwd, kind, request });
-    if (live.reviewedCommands.has(cacheKey)) return { verdict: 'allow' };
+    const request = autoReview.latestRequest(session.messages);
+    const args = JSON.stringify(call.input ?? {});
+    const cacheKey = autoReview.reviewCacheKey({ tool: call.tool, args, cwd, kind, request });
+    if (live.reviewedCalls.has(cacheKey)) return { risk: 'low', verdict: 'allow' };
     const current = session.model ? `${session.model.provider}/${session.model.id}` : this.meta(live.id).model;
-    // The demo provider cannot review. Keep Work's destructive-file fallback safe, while letting
-    // ordinary Code commands exercise the same auto-review path without a network model.
-    if (current?.startsWith('demo/'))
-      return kind === 'work' && isRiskyCommand(command, kind) ? null : { verdict: 'allow' };
-    const model = current ? this.modelFor(settings.autoReviewModel, settings.autoReviewModelId, current) : null;
+    // The demo provider cannot review. Keep Work's destructive-shell fallback safe, while letting
+    // ordinary Code calls exercise the same auto-review path without a network model.
+    if (current?.startsWith('demo/')) {
+      // Only ordinary shell commands go through unreviewed, as they always did offline; anything else
+      // that reached the review still asks the user.
+      if (!SHELL_TOOL_NAMES.has(call.tool)) return null;
+      const command =
+        typeof (call.input as { command?: unknown })?.command === 'string'
+          ? String((call.input as { command?: string }).command)
+          : '';
+      return kind === 'work' && isRiskyCommand(command, kind) ? null : { risk: 'low', verdict: 'allow' };
+    }
+    // The model chosen in Settings → Models, or the session's own one when none was chosen or it is unavailable.
+    const wanted = this.findModel(settings.autoReviewModel);
+    const model = wanted && wanted.provider !== 'demo' && this.isAvailable(wanted) ? wanted : this.findModel(current);
     if (!model || model.provider === 'demo') return null;
     const controller = new AbortController();
     this.namers.add(controller);
@@ -2233,28 +2269,29 @@ export class SessionHub {
         REQUEST_ORIGIN.review,
         model,
         {
-          systemPrompt: commandReview.SYSTEM_PROMPT,
+          systemPrompt: autoReview.REVIEW_POLICY,
           messages: [
             {
               role: 'user',
               timestamp: Date.now(),
-              content: commandReview.reviewRequest({
-                command,
+              content: autoReview.reviewRequest({
+                tool: call.tool,
+                args: call.input,
                 cwd,
                 kind,
                 request,
-                history: commandReview.recentConversation(session.messages),
-                steps: commandReview.recentSteps(session.messages),
+                history: autoReview.recentConversation(session.messages),
+                steps: autoReview.recentSteps(session.messages),
               }),
             },
           ],
         },
-        { signal: controller.signal, maxTokens: commandReview.REVIEW_MAX_TOKENS, sessionId: live.id },
+        { signal: controller.signal, maxTokens: autoReview.REVIEW_MAX_TOKENS, sessionId: live.id },
       );
       if (reply.stopReason === 'error' || reply.stopReason === 'aborted') return null;
-      const verdict = commandReview.parseVerdict(prediction.contentText(reply.content));
-      if (verdict?.verdict === 'allow') live.reviewedCommands.add(cacheKey);
-      return verdict;
+      const decision = autoReview.parseDecision(prediction.contentText(reply.content));
+      if (decision?.verdict === 'allow') live.reviewedCalls.add(cacheKey);
+      return decision;
     } catch {
       return null;
     } finally {
@@ -2558,6 +2595,32 @@ export class SessionHub {
       Object.assign(m, { title: patch.title.trim().slice(0, MAX_SESSION_TITLE), titleLocked: true, autoName: false });
       this.live.get(id)?.runtime.session.setSessionName(m.title);
     }
+    this.save();
+    this.emitMeta(m);
+    return { ...m };
+  }
+
+  /**
+   * The prompt section that teaches the knowledge tools. Only present while the
+   * conversation has at least one base attached, so sessions without one keep a
+   * lean prompt.
+   */
+  knowledgePrompt(m: SessionMeta): string | null {
+    const ids = m.knowledgeBaseIds ?? [];
+    if (ids.length === 0) return null;
+    const names = ids
+      .map((id) => this.knowledge.get(id))
+      .filter((base): base is NonNullable<typeof base> => Boolean(base))
+      .map((base) => base.name);
+    if (names.length === 0) return null;
+    return tr('ag.knowledgePrompt', { bases: names.join(', ') });
+  }
+
+  /** Attach knowledge bases to a conversation (or clear them with an empty list). */
+  setKnowledge(id: string, ids: string[]): SessionMeta {
+    const m = this.meta(id);
+    const known = ids.filter((kb) => this.knowledge.get(kb) !== undefined);
+    m.knowledgeBaseIds = known.length > 0 ? [...new Set(known)] : undefined;
     this.save();
     this.emitMeta(m);
     return { ...m };

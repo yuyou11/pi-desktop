@@ -124,26 +124,20 @@ export const settings = defineMessages({
   },
   'settings.autoReview': { en: 'Auto mode review', zh: '自动模式审查' },
   'settings.autoReview.sub': {
-    en: 'A model authorizes commands in Auto mode; high-risk ones still ask you.',
-    zh: '自动模式下由模型授权命令；高危命令仍询问你。',
+    en: 'A model authorizes calls in Auto mode; high-risk ones still ask you. Pick the model under Models → Model uses.',
+    zh: '自动模式下由模型授权调用；高危调用仍询问你。模型在「模型管理 → 模型用途」里选择。',
   },
   'settings.autoReview.tip': {
-    en: 'Applies to shell commands that no rule settles: read-only commands run directly, risky ones (push, delete…) always ask. The model sees the command, the folder and your latest request, and answers allow or ask; it never runs anything. With review off, or if it fails or times out, you are asked. The offline demo model does not review.',
-    zh: '只审查规则无法判定的 shell 命令：只读命令直接执行，高风险命令（推送、删除等）始终询问。模型看到命令、所在文件夹和你的最近一条请求，只回答放行或询问，不会执行任何操作。关闭审查，或审查失败、超时时，改为询问你。离线 Demo 模型不参与审查。',
+    en: 'Applies to every call no rule settles: shell commands, edits outside the project, and unknown or destructive tools. Read-only calls run directly. The reviewer sees the call, the folder, your latest request and the steps so far, classifies its risk and answers allow or deny; it never runs anything. A denial, a failure or a timeout asks you. The offline demo model does not review.',
+    zh: '审查规则无法判定的每个调用：shell 命令、项目外的编辑、未知或破坏性工具；只读调用直接执行。审查模型看到调用、所在文件夹、你的最近一条请求和已完成的步骤，判断风险等级后回答放行或拒绝，不会执行任何操作。拒绝、失败或超时时改为询问你。离线 Demo 模型不参与审查。',
   },
-  'settings.autoReview.enable': { en: 'Review commands', zh: '审查命令' },
-  'settings.autoReview.model': { en: 'Model', zh: '使用的模型' },
-  'settings.autoReview.model.tip': {
-    en: 'Follow session = the model of the session; Auto = the cheapest small model of its provider; an unavailable model falls back to auto. Thinking is always off.',
-    zh: '跟随会话 = 当前会话用的模型；自动 = 同 provider 里最便宜的小模型；模型不可用时回退到自动。审查始终关闭思考。',
-  },
+  'settings.autoReview.enable': { en: 'Review calls', zh: '审查调用' },
   'settings.autoReview.timeout': { en: 'Timeout', zh: '超时时间' },
   'settings.autoReview.timeout.tip': {
     en: 'When the review takes longer, you are asked instead.',
     zh: '审查超过这个时间，改为询问你。',
   },
   'settings.secondsUnit': { en: 'sec', zh: '秒' },
-  'settings.autoReview.pickerLabel': { en: 'Model used to review', zh: '审查使用的模型' },
   'settings.sessions': { en: 'Sessions', zh: '会话' },
   'settings.sessionPeerHints': { en: 'Discover related sessions', zh: '发现相关会话' },
   'settings.sessionPeerHints.tip': {

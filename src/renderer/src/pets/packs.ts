@@ -38,6 +38,12 @@ export interface PetPack {
   canvas: { w: number; h: number };
   /** The point of the canvas that stays put: horizontal centre of the body, and the baseline it stands on. */
   anchor: { x: number; baseline: number };
+  /**
+   * Where the visible body sits in the pack canvas. A strip is exported cell by cell, and a cell's
+   * bottom is not always the feet: a pack that lets the body breathe downward keeps a row of empty
+   * space under them, which is exactly how far the cell bottom sits below the baseline.
+   */
+  contentBox?: { x: number; y: number; w: number; h: number };
   animations: Record<string, PetAnim>;
   /** Where the visible body sits in the pack canvas, in canvas units; `byAnim` overrides it per strip. */
   hitBoxes?: {

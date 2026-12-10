@@ -96,6 +96,8 @@ export const thread = defineMessages({
   'foot.copied': { en: 'Copied', zh: '已复制' },
   'foot.fork': { en: 'Fork session', zh: '分叉会话' },
   'thread.filesChanged': { en: '{n} files changed', zh: '已变更 {n} 个文件' },
+  'thread.deliverables': { en: 'Deliverables', zh: '成果' },
+  'thread.showInFolder': { en: 'Show in folder', zh: '打开所在文件夹' },
   'thread.filesShowAll': { en: 'Show all', zh: '显示全部' },
   'thread.filesCollapse': { en: 'Show less', zh: '收起' },
 

@@ -55,6 +55,7 @@
 | 💬 **Chat** | 没有项目的只读对话：选「新对话」直接聊，能读文件、搜网页，但不会改动电脑，也没有右侧工作区；DeepSeek 导出的历史也落在这里。 |
 | 💻 **Code** | 在项目的独立 git worktree 里写代码，配有 diff、PR / CI 状态、终端和预览。 |
 | 🗂️ **Work** | 从 Chat 侧的「新任务」进入：在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi Desktop 生成的文件和任务上下文。 |
+| 📚 **知识库** | 把本地文件夹建成可检索的知识库：在左下角 Pi Desktop 菜单进入管理页添加文件夹、建立索引；对话输入框旁可加入一个或多个知识库，模型会用 `pidesk_kb_search` 检索并给出 文件:行号。 |
 
 ## 功能一览
 
@@ -113,6 +114,15 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 | `~/.pi-desktop/.worktree/` | Code 会话 git worktree 的默认根目录；可在设置 → 项目与文件夹 → Worktree 位置改成任意本地文件夹，只影响之后新建的会话 |
 | `~/.pi/agent/` | pi 自己的配置：`auth.json`、`models.json`、`sessions/`、扩展 / 技能 / 提示模板、MCP。路径由 pi SDK 决定（`PI_CODING_AGENT_DIR` 可覆盖），Pi Desktop 只在原处读写，不搬家 |
 | Electron 的 Chromium 数据 | 仍在系统默认位置（macOS 为 `~/Library/Application Support/Pi Desktop`），和上面的应用配置无关 |
+
+## 知识库
+
+知识库是本地文件夹的混合检索索引（BM25 + 向量），完全离线，索引与向量都存在 `~/.pi-desktop/knowledge/`。
+
+- **管理**：左下角 Pi Desktop 菜单 →「知识库」→「添加文件夹…」，然后「建立索引」。重建索引会重新扫描整个文件夹；源文件保持原位，删除知识库不会删除文件夹。
+- **在对话中使用**：输入框右下角的书本按钮选择要加入本次对话的知识库（可多选，也可选「不使用知识库」）。选择写在会话元数据里，立刻对下一轮生效。
+- **模型**：安装包不带嵌入模型。首次建立索引或点「下载模型」时，从 `hf-mirror.com`（失败回退 `huggingface.co`）下载 `Qwen3-Embedding-0.6B` 的 q8 ONNX（约 614 MB），落到 `~/.pi-desktop/knowledge/models/`；4 路 HTTP Range 并行下载，管理页实时显示进度、速度与连接数，支持断点续传。
+- **提示词**：只有对话里加入了知识库，才会在当轮注入知识库工具说明（`pidesk_kb_search` / `pidesk_kb_list`），未加入时不占用提示词与工具。模型未就绪或下载失败时，检索自动退化为关键词（BM25），不会中断对话。
 
 ## 架构
 

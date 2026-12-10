@@ -122,8 +122,11 @@ export function checkScope(
     readOnly = true;
     title = texts.read;
   } else if (tool === PRESENT_FILES_TOOL) {
-    targets = Array.isArray(input.paths)
-      ? input.paths.filter((p): p is string => typeof p === 'string' && !!p).map((p) => path.resolve(base, p))
+    targets = Array.isArray(input.files)
+      ? input.files
+          .map((file) => (typeof file === 'object' && file !== null ? (file as { path?: unknown }).path : undefined))
+          .filter((p): p is string => typeof p === 'string' && !!p)
+          .map((p) => path.resolve(base, p))
       : [];
     readOnly = true;
     title = texts.read;

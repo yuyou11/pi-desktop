@@ -18,6 +18,7 @@ import { decodePeerMessage, peerMessageBody, queuedPeerMessages, SEND_MESSAGE_TO
 import { TASK_NOTIFICATION_TYPE, taskNotification, taskNotificationText } from '@shared/task-message';
 import { TODO_ENTRY_TYPE, TODO_STATUSES } from '@shared/todo-message';
 import { decodePrEvent } from '@shared/pr-event';
+import { isPresentedFile, type PresentedFile } from '@shared/presented';
 import { typedText } from '@shared/skill-message';
 import { CODEMODE_TOOL, hasScriptToolRow } from '@shared/script-tools';
 import { desktopActivityDetails } from '@shared/desktop-activity';
@@ -164,6 +165,18 @@ function currentGroup(s: SessionView, view: ViewMode) {
   return push<ItemOf<'group'>>(s, { kind: 'group', key: newKey(), thoughts: [], tools: [], open: verbose(view) }, view);
 }
 
+/**
+ * The group a new thought belongs to. Reasoning that resumes after tool calls starts a new block, so the
+ * transcript reads in the order things happened: thinking, the calls it led to, then the next thinking.
+ * A background task that is still running keeps the settled group open; only the fold is skipped.
+ */
+function thinkingGroup(s: SessionView, view: ViewMode) {
+  const last = s.items.at(-1);
+  if (last?.kind !== 'group' || !last.tools.length) return currentGroup(s, view);
+  if (!verbose(view) && !last.tools.some((tool) => tool.status === 'running')) last.open = false;
+  return push<ItemOf<'group'>>(s, { kind: 'group', key: newKey(), thoughts: [], tools: [], open: verbose(view) }, view);
+}
+
 function finishThought(step: ThinkStep) {
   step.done = true;
   step.elapsedMs = Math.max(0, Date.now() - step.t0);
@@ -177,21 +190,37 @@ export function startChangeTurn(s: SessionView) {
   s.turnChanges = [];
 }
 
-function recordOutput(s: SessionView, path: string, kind: 'write' | 'edit', t = Date.now()) {
+function recordOutput(
+  s: SessionView,
+  path: string,
+  kind: 'write' | 'edit',
+  t = Date.now(),
+  extra?: { description?: string; presented?: boolean },
+) {
   const update = (list: SessionView['outputs'] | SessionView['turnOutputs']) => {
     const prev = list.find((o) => o.path === path);
-    if (prev) prev.t = t;
-    else list.push({ path, kind, t });
+    if (prev) {
+      prev.t = t;
+      if (extra?.description) prev.description = extra.description;
+      if (extra?.presented) prev.presented = true;
+    } else list.push({ path, kind, t, ...extra });
   };
   update(s.outputs);
   update(s.turnOutputs);
 }
 
-/** Result files the model listed join the session's outputs, as write and edit calls do. */
-export function addOutputs(s: SessionView, files: string[]) {
+/** Result files the model declared join the session's outputs, as write and edit calls do. */
+export function addOutputs(s: SessionView, files: readonly (string | PresentedFile)[]) {
   for (const file of files) {
-    if (typeof file !== 'string') continue;
-    recordOutput(s, relPath(s.meta.cwd, file), 'write');
+    if (typeof file === 'string') {
+      recordOutput(s, relPath(s.meta.cwd, file), 'write');
+      continue;
+    }
+    if (!isPresentedFile(file)) continue;
+    recordOutput(s, relPath(s.meta.cwd, file.path), 'write', Date.now(), {
+      description: file.description?.trim() || undefined,
+      presented: true,
+    });
   }
 }
 
@@ -447,7 +476,7 @@ export function toolEnd(
     for (const call of nestedCalls(ev.result?.details?.calls)) {
       if (bareName(call.name) !== 'present_files' || call.status !== 'ok') continue;
       try {
-        addOutputs(s, JSON.parse(call.args).paths ?? []);
+        addOutputs(s, JSON.parse(call.args).files ?? []);
       } catch {
         /* the host shortened the arguments */
       }
@@ -541,7 +570,7 @@ function assistantDelta(s: SessionView, ame: any, view: ViewMode) {
     return g?.kind === 'group' ? g.thoughts[c.thinkIndex] : undefined;
   };
   const addThought = () => {
-    const g = currentGroup(s, view);
+    const g = thinkingGroup(s, view);
     g.thoughts.push({ text: '', done: false, t0: Date.now() });
     c.thinkGroup = g.key;
     c.thinkIndex = g.thoughts.length - 1;
@@ -1061,7 +1090,7 @@ function appendMessages(s: SessionView, messages: AgentMessage[], view: ViewMode
       for (const output of m.nestedFileOutputs ?? []) recordNestedOutput(s, output);
       for (const b of Array.isArray(m.content) ? m.content : []) {
         if (b.type === 'thinking' && b.thinking) {
-          currentGroup(s, view).thoughts.push({ text: b.thinking, done: true, t0: 0 });
+          thinkingGroup(s, view).thoughts.push({ text: b.thinking, done: true, t0: 0 });
         } else if (b.type === 'text' && b.text)
           s.items.push({ kind: 'text', key: newKey(), text: b.text, live: false });
         else if (b.type === 'toolCall') {

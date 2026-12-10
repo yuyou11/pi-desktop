@@ -10,11 +10,13 @@ import type { BrowserTaskCommand, BrowserTaskDecision, BrowserTaskView } from '.
 import type { ShortcutOverrides } from './shortcuts';
 import type { PrBarSettings } from './pr-bar-settings';
 import type { Attachment, DecodedUserContent, PromptSubmission } from './attachments';
+import type { PresentedFile } from './presented';
 import type { DeepSeekExportSummary, DeepSeekImportRequest } from './deepseek';
 import type { Forge } from './forge';
 import type { PeerMessage } from './peer-message';
 import type { PetDef } from './pets';
 import type { PersonaCard, PersonaDraft } from './personas';
+import type { KnowledgeBase, KnowledgeModelStatus, KnowledgeProgress } from './knowledge';
 import type { ChannelsConfig, ChannelsState, WeixinLogin, WeixinStatus } from './channels';
 import type { SoundEvent } from './sounds';
 import type { ArtifactMeta } from './artifacts';
@@ -169,6 +171,8 @@ export interface SessionMeta {
   pr: PrSummary | null;
   /** The persona card this session speaks as, if any. The card is read fresh every turn. */
   personaId?: string | null;
+  /** Knowledge bases the user attached to this conversation; absent means none. */
+  knowledgeBaseIds?: string[];
   prBinding?: PrBinding;
   /** The branch Pi created, even if the user later switches branches. */
   ownedPrBranch?: string;
@@ -927,6 +931,7 @@ export const HOST_RESOURCES = [
   'browserTasks',
   'channels',
   'personas',
+  'knowledge',
 ] as const;
 export type HostResource = (typeof HOST_RESOURCES)[number];
 
@@ -940,6 +945,8 @@ export type HostEvent =
   /** The repository's remotes were fetched: the bar's behind counts may have changed. */
   | { type: 'git_fetched'; sessionId: string }
   | { type: 'meta'; sessionId: string; meta: SessionMeta }
+  /** Live progress of a knowledge-base index run or the shared model download. */
+  | { type: 'knowledge'; update: KnowledgeProgress }
   /** A model-requested child launch. Only a view still showing the source should follow it. */
   | ({ type: 'session_launch'; sessionId: string; launchId: string } & (
       | { phase: 'starting'; kind: SessionKind; prompt: string }
@@ -968,8 +975,8 @@ export type HostEvent =
   /** Out-of-band login progress: browser URL, device code, status text. */
   | { type: 'auth_event'; loginId: string; provider: string; event: AuthEvent }
   | { type: 'editor_text'; sessionId: string; text: string }
-  /** The model listed result files (absolute paths) for the Files panel. */
-  | { type: 'session_outputs'; sessionId: string; files: string[] }
+  /** The model declared deliverables; the card at the end of the reply lists them. */
+  | { type: 'session_outputs'; sessionId: string; files: PresentedFile[] }
   | { type: 'extension_error'; sessionId: string; error: string }
   /** A desktop plugin said something: its pages and the windows react (see `PluginEvent`). */
   | { type: 'plugin'; pluginId: string; event: PluginEvent }
@@ -1218,12 +1225,10 @@ export interface Settings {
   workIdeasModelId: string | null;
   /** Give working sessions request-time hints about other sessions in the same project. */
   sessionPeerHints: boolean;
-  /** Auto mode: a model reviews each command that no rule settles before it runs; off runs such commands unreviewed. */
+  /** Auto mode: a model reviews each call that no rule settles before it runs; off runs such calls unreviewed. */
   autoReview: boolean;
-  /** session: the session's own model; auto: cheapest model of its provider; fixed: `autoReviewModelId`. */
-  autoReviewModel: WorkIdeasModelMode;
-  /** provider/model id used by `autoReviewModel: 'fixed'`; unavailable ids fall back to auto. */
-  autoReviewModelId: string | null;
+  /** `provider/model` the review asks; null follows the session's own model. */
+  autoReviewModel: string | null;
   /** Seconds the review may take before the user is asked instead. */
   autoReviewTimeout: number;
   /**
@@ -1355,6 +1360,8 @@ export interface Api {
   /** Download the newest installer and start it (Windows quits the app for it); progress arrives as `update:progress`. */
   'update:install'(): void;
   'app:revealPath'(target: string, reveal?: boolean): void;
+  /** Open a local path named in a reply: its folder, or the system's open-with dialog. */
+  'app:openLocalPath'(path: string, mode: 'folder' | 'with'): void;
   /** Native folder picker (the only way the renderer can name an arbitrary folder). */
   'app:pickFolder'(title?: string): string | null;
 
@@ -1677,6 +1684,20 @@ export interface Api {
   'personas:list'(): PersonaCard[];
   'personas:save'(draft: PersonaDraft): PersonaCard;
   'personas:remove'(id: string): void;
+
+  // ---- knowledge bases (local folders the model may search)
+  'knowledge:list'(): KnowledgeBase[];
+  'knowledge:create'(path: string): KnowledgeBase;
+  'knowledge:update'(id: string, patch: { name?: string }): KnowledgeBase;
+  'knowledge:remove'(id: string): void;
+  /** Starts a background rebuild; progress arrives as `knowledge` host events. */
+  'knowledge:index'(id: string): void;
+  'knowledge:cancelIndex'(id: string): void;
+  'knowledge:modelStatus'(): KnowledgeModelStatus;
+  /** Starts the shared model download; progress arrives as `knowledge` host events. */
+  'knowledge:downloadModel'(): void;
+  /** Attach (or clear) the knowledge bases this conversation may search. */
+  'sessions:setKnowledge'(id: string, ids: string[]): SessionMeta;
   /** Cover image of a card as a data URL, or null when it has none. */
   'personas:cover'(id: string): string | null;
 }
@@ -1833,6 +1854,15 @@ export const HOST_CHANNELS = [
   'personas:list',
   'personas:save',
   'personas:remove',
+  'knowledge:list',
+  'knowledge:create',
+  'knowledge:update',
+  'knowledge:remove',
+  'knowledge:index',
+  'knowledge:cancelIndex',
+  'knowledge:modelStatus',
+  'knowledge:downloadModel',
+  'sessions:setKnowledge',
   'personas:cover',
 ] as const satisfies readonly ApiChannel[];
 
@@ -1844,6 +1874,7 @@ export const MAIN_CHANNELS = [
   'update:check',
   'update:install',
   'app:revealPath',
+  'app:openLocalPath',
   'app:pickFolder',
   'settings:open',
   'settings:get',

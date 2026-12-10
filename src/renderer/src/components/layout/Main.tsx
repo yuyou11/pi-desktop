@@ -70,6 +70,7 @@ import { ScheduledPage } from '@/scheduled/ScheduledPage';
 import { ActivityPage } from '@/activity/ActivityPage';
 import { ArchivedPage } from '@/archived/ArchivedPage';
 import { PersonasPage } from '@/personas/PersonasPage';
+import { KnowledgePage } from '@/knowledge/KnowledgePage';
 import { ArtifactsPage } from '@/artifacts/ArtifactsPage';
 import { RecentArtifacts } from '@/artifacts/RecentArtifacts';
 import { ProjectsPage } from '@/projects/ProjectsPage';
@@ -640,6 +641,7 @@ export function Main() {
   const artifacts = useApp((st) => st.artifacts);
   const projects = useApp((st) => st.workProjects);
   const personasPage = useApp((st) => st.personasPage);
+  const knowledgePage = useApp((st) => st.knowledgePage);
   const pluginPage = useApp((st) => st.pluginPage);
   const plugins = useApp((st) => st.plugins);
   // The plugin page's title is the plugin's own (its manifest names it); the others have a fixed one.
@@ -661,7 +663,9 @@ export function Main() {
               ? t('page.projects')
               : personasPage
                 ? t('page.personas')
-                : pluginPage
+                : knowledgePage
+                  ? t('page.knowledge')
+                  : pluginPage
                   ? pluginTitle
                   : undefined;
   const page = customize ? (
@@ -678,6 +682,8 @@ export function Main() {
     <ProjectsPage />
   ) : personasPage ? (
     <PersonasPage />
+  ) : knowledgePage ? (
+    <KnowledgePage />
   ) : pluginPage ? (
     <PluginPage />
   ) : null;

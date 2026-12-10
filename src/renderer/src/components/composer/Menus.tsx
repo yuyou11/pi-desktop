@@ -436,12 +436,11 @@ export function ContextRing({
   const ring = (
     <span
       className={cn(
-        'flex size-7 items-center justify-center rounded-md text-muted-foreground',
+        'flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground tabular-nums',
         sid && 'hover:bg-accent',
-        busy && 'animate-pulse',
       )}
     >
-      <svg viewBox="0 0 20 20" className="size-[17px]">
+      <svg viewBox="0 0 20 20" className={cn('size-[17px] shrink-0', busy && 'animate-pulse')}>
         <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="1.6" />
         <circle
           cx="10"
@@ -455,6 +454,8 @@ export function ContextRing({
           transform="rotate(-90 10 10)"
         />
       </svg>
+      {/* The share of the window already used, right of the ring; the reserved width keeps the model button still. */}
+      {pct != null && <span className="min-w-8 text-left">{Math.round(p)}%</span>}
     </span>
   );
   if (!sid)
@@ -472,7 +473,9 @@ export function ContextRing({
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <button aria-label={t('menu.contextUsage')}>{ring}</button>
+            <button aria-label={pct == null ? t('menu.contextUsage') : t('menu.contextUsed', { pct: Math.round(p) })}>
+              {ring}
+            </button>
           </PopoverTrigger>
         </TooltipTrigger>
         <TooltipContent side="top" align="end" className="max-w-[320px] whitespace-pre-line">

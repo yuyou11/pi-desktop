@@ -45,6 +45,7 @@ import { subscribeResource } from '@/store/resources';
 import { EndpointDialog } from './EndpointDialog';
 import { ModelVisibilityDialog } from './ModelVisibilityDialog';
 import { LoginDialog, type AuthUiState } from './LoginDialog';
+import { ModelPicker } from './ModelPicker';
 import { API_LABELS, agoLabel, modelMetaLine } from './model-format';
 
 const Heading = ({ title, sub }: { title: string; sub: string }) => (
@@ -97,7 +98,15 @@ function endpointBadges(endpoint: EndpointInfo) {
   );
 }
 
-export function ModelsSection() {
+export function ModelsSection({
+  settings,
+  onChange,
+}: {
+  /** Only the fields this page writes; the rest of the settings may still be loading. */
+  settings: { autoReviewModel?: string | null };
+  /** Persists one preference; the review model lives here with the other model choices. */
+  onChange: (values: { autoReviewModel: string | null }) => void;
+}) {
   const t = useT();
   const [catalog, setCatalog] = useState<ModelCatalogInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -513,6 +522,26 @@ export function ModelsSection() {
             </button>
           </div>
         )}
+      </Panel>
+
+      <div className="mt-6 mb-2">
+        <h3 className="text-sm font-semibold">{t('models.purposes')}</h3>
+        <p className="text-xs text-muted-foreground">{t('models.purposes.sub')}</p>
+      </div>
+      <Panel>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium">{t('models.reviewModel')}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t('models.reviewModel.hint')}</p>
+          </div>
+          <ModelPicker
+            value={settings.autoReviewModel ?? null}
+            onChange={(id) => onChange({ autoReviewModel: id })}
+            emptyLabel={t('models.followSession')}
+            label={t('models.reviewModel')}
+            className="w-64 shrink-0"
+          />
+        </div>
       </Panel>
 
       <div className="mt-6 mb-2 flex items-end justify-between">

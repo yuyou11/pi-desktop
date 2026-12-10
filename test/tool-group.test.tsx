@@ -105,7 +105,44 @@ it('keeps the preview on the latest ten rows as new tools arrive', () => {
   expect(screen.getByRole('button', { name: 'Show more (1)' })).toBeTruthy();
 });
 
-it('appends streamed thoughts to one disclosure and keeps its manual fold state', () => {
+it('starts a new group when reasoning resumes after tool calls', () => {
+  const session = emptySession(meta);
+  applyThoughtEvent(session, 'thinking_start');
+  applyThoughtEvent(session, 'thinking_delta', 'Plan the change');
+  applyThoughtEvent(session, 'thinking_end', 'Plan the change');
+  addRead(session, 1);
+  applyThoughtEvent(session, 'thinking_start');
+  applyThoughtEvent(session, 'thinking_delta', 'Now verify it');
+  applyThoughtEvent(session, 'thinking_end', 'Now verify it');
+  addRead(session, 2);
+
+  const groups = session.items.filter((item) => item.kind === 'group');
+  expect(groups.map((group) => [group.thoughts.length, group.tools.length])).toEqual([
+    [1, 1],
+    [1, 1],
+  ]);
+});
+
+it('keeps the thinking label still while a running tool shimmers', () => {
+  const session = emptySession(meta);
+  applyThoughtEvent(session, 'thinking_start');
+  applyThoughtEvent(session, 'thinking_delta', 'Plan the change');
+  applyPiEvent(
+    session,
+    { type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'file-1.txt' } },
+    'normal',
+  );
+  renderGroups(session, 'normal');
+
+  // The shimmer is applied by CSS from `data-status=running`, so the attribute is what the row must not have.
+  const lines = [...document.querySelectorAll('[data-slot="trace-line"]')];
+  expect(lines).toHaveLength(2);
+  expect(lines[0].querySelector('[data-slot="trace-title"]')?.textContent).toBe('Thinking…');
+  expect(lines[0].getAttribute('data-status')).toBeNull();
+  expect(lines[1].getAttribute('data-status')).toBe('running');
+});
+
+it('starts a new thought disclosure when reasoning resumes after tool calls', () => {
   const clock = vi.spyOn(Date, 'now');
   const thought = (type: Parameters<typeof applyThoughtEvent>[1], content?: string) =>
     act(() => updateSession(meta.id, (session) => applyThoughtEvent(session, type, content)));
@@ -113,9 +150,8 @@ it('appends streamed thoughts to one disclosure and keeps its manual fold state'
   clock.mockReturnValue(1_000);
   thought('thinking_start');
   thought('thinking_delta', 'Find the file');
-  const trigger = screen.getByRole('button', { name: 'Thinking…', expanded: true });
+  const first = screen.getByRole('button', { name: 'Thinking…', expanded: true });
   expect(screen.getByText('Find the file')).toBeTruthy();
-  fireEvent.click(trigger);
   clock.mockReturnValue(3_000);
   thought('thinking_end', 'Find the file');
   act(() => updateSession(meta.id, (session) => addRead(session, 1)));
@@ -123,17 +159,15 @@ it('appends streamed thoughts to one disclosure and keeps its manual fold state'
   clock.mockReturnValue(20_000);
   thought('thinking_start');
   thought('thinking_delta', 'Review the result');
-  expect(screen.getByRole('button', { name: 'Thinking…', expanded: false })).toBe(trigger);
-  fireEvent.click(trigger);
+  const triggers = screen.getAllByRole('button', { name: /^(?:Thought|Thinking)/ });
+  expect(triggers).toHaveLength(2);
+  expect(triggers[1]).not.toBe(first);
+  expect(screen.getByRole('button', { name: 'Thinking…', expanded: true })).toBe(triggers[1]);
   clock.mockReturnValue(23_000);
   thought('thinking_end', 'Review the result');
 
-  expect(screen.getAllByRole('button', { name: /^Thought/ })).toEqual([trigger]);
-  expect(screen.getByRole('button', { name: 'Thought · Review the result', expanded: true })).toBe(trigger);
-  expect(thoughtParagraphs(trigger)).toEqual(['Find the file', 'Review the result']);
-  const scope = disclosureContent(trigger);
-  expect(scope.getByText('2s').nextElementSibling?.textContent).toBe('Find the file');
-  expect(scope.getByText('3s').nextElementSibling?.textContent).toBe('Review the result');
+  expect(screen.getByRole('button', { name: 'Thought · Review the result', expanded: true })).toBe(triggers[1]);
+  expect(thoughtParagraphs(triggers[1])).toEqual(['Review the result']);
 });
 
 it('keeps the thinking row in the normal view, collapsed until clicked, and streams its text', () => {
@@ -263,7 +297,8 @@ it('replays one disclosure per tool group without combining thoughts across repl
   renderGroups(session, 'verbose');
   const triggers = screen.getAllByRole('button', { name: /^Thought/, expanded: true });
   expect(triggers.map(thoughtParagraphs)).toEqual([
-    ['Find the file', 'Review the result'],
+    ['Find the file'],
+    ['Review the result'],
     ['Double-check the result'],
     ['Find the other file'],
   ]);

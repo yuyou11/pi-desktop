@@ -213,6 +213,19 @@ function detect() {
   return (cache = { at: Date.now(), entries, found });
 }
 
+/**
+ * Ask the system how to open a file: the real "Open with" dialog on Windows (the shell's own picker), and
+ * the default application elsewhere, where no such dialog is scriptable.
+ */
+export async function openWithSystem(file: string): Promise<void> {
+  if (process.platform === 'win32') {
+    spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', file], { detached: true, stdio: 'ignore' }).unref();
+    return;
+  }
+  const error = await shell.openPath(file);
+  if (error) throw new Error(error);
+}
+
 /** Targets that can actually be opened on this machine, in menu order, with the app's own icon where it can be read. */
 export function openTargets(): Promise<OpenTargetEntry[]> {
   return detect().entries;

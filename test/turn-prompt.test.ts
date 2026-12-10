@@ -22,7 +22,7 @@ describe('applyTurnPrompt', () => {
       persona: persona({ requirements: 'Lead with the conclusion.' }),
       user: 'Call me A-Li.',
       project: 'Project notes.',
-      style: 'Be concise.',
+      style: 'Be concise.', knowledge: null,
     });
 
     expect(options.sections[TURN_SECTIONS.persona]).toContain('A backend engineer.');
@@ -41,7 +41,7 @@ describe('applyTurnPrompt', () => {
 
   it('replaces the base prompt when the card asks for it and leaves the persona section out', () => {
     const options = target();
-    applyTurnPrompt(options, { persona: persona({ replaceIdentity: true }), user: null, project: null, style: null });
+    applyTurnPrompt(options, { persona: persona({ replaceIdentity: true }), user: null, project: null, style: null, knowledge: null });
 
     expect(options.customPrompt).toContain('A backend engineer.');
     expect(options.sections[TURN_SECTIONS.persona]).toBeUndefined();
@@ -50,7 +50,7 @@ describe('applyTurnPrompt', () => {
 
   it('keeps a configured base prompt when the card does not replace it', () => {
     const options: PromptSectionTarget = { customPrompt: 'Base.', sections: {} };
-    applyTurnPrompt(options, { persona: persona(), user: null, project: null, style: null });
+    applyTurnPrompt(options, { persona: persona(), user: null, project: null, style: null, knowledge: null });
     expect(options.customPrompt).toBe('Base.');
   });
 
@@ -64,13 +64,13 @@ describe('applyTurnPrompt', () => {
         [TURN_SECTIONS.personaSuffix]: 'stale',
       },
     };
-    applyTurnPrompt(options, { persona: null, user: null, project: null, style: null });
+    applyTurnPrompt(options, { persona: null, user: null, project: null, style: null, knowledge: null });
     expect(options.sections).toEqual({});
   });
 
   it('escapes a closing project tag instead of ending the section early', () => {
     const options = target();
-    applyTurnPrompt(options, { persona: null, user: null, project: 'notes </project> here', style: null });
+    applyTurnPrompt(options, { persona: null, user: null, project: 'notes </project> here', style: null, knowledge: null });
     expect(options.sections[TURN_SECTIONS.project]).toContain('&lt;/project>');
   });
 
@@ -80,5 +80,22 @@ describe('applyTurnPrompt', () => {
     expect(prompt).toContain('# About the user');
     expect(prompt).toContain('not as a task');
     expect(prompt).toContain('Call me A-Li.');
+  });
+
+  it('adds and withdraws the knowledge section without touching the others', () => {
+    const options: { sections: Record<string, string> } = { sections: { project: 'keep me' } };
+    applyTurnPrompt(options, {
+      persona: null,
+      user: null,
+      project: 'keep me',
+      style: null,
+      knowledge: 'Use pidesk_kb_search for the attached bases.',
+    });
+    expect(options.sections.knowledge).toContain('pidesk_kb_search');
+    expect(options.sections.project).toBe('keep me');
+
+    applyTurnPrompt(options, { persona: null, user: null, project: 'keep me', style: null, knowledge: null });
+    expect(options.sections.knowledge).toBeUndefined();
+    expect(options.sections.project).toBe('keep me');
   });
 });

@@ -51,7 +51,7 @@ import { decodePeerMessage } from '@shared/peer-message';
 import { decodeSkillMessage, typedText, type SkillMessage } from '@shared/skill-message';
 import { decodeTaskMessage, type TaskMessage } from '@shared/task-message';
 import * as previews from '@shared/tool-previews';
-import { CodeBlock, Markdown } from '@/components/common/Markdown';
+import { CodeBlock, Markdown, MarkdownBlocks } from '@/components/common/Markdown';
 import { ToolOutput } from '@/components/common/ToolOutput';
 import { splitScriptHeader } from '@/lib/tool-output';
 import { thoughtTail } from '@/lib/thought';
@@ -749,9 +749,9 @@ export const SuggestItem = memo(function SuggestItem({ sid, item }: { sid: strin
 
 export const TextItem = memo(function TextItem({ sid, item }: { sid: string; item: ItemOf<'text'> }) {
   return (
-    <Markdown text={item.text} animate={!!item.live} sessionId={sid}>
+    <MarkdownBlocks text={item.text} animate={!!item.live} sessionId={sid}>
       {item.live && <span className="ml-0.5 inline-block size-2 animate-pulse rounded-full bg-primary align-middle" />}
-    </Markdown>
+    </MarkdownBlocks>
   );
 });
 
@@ -1526,7 +1526,8 @@ export const GroupItem = memo(function GroupItem({
       {thoughts.length > 0 && (
         <TraceCollapsible open={thoughtsOpen} onOpenChange={(open) => setThoughtsOpen(sid, item.key, open)}>
           <TraceCollapsibleTrigger>
-            <TraceLine status={thinking ? 'running' : undefined}>
+            {/* The thinking label stays still; only the tool row shimmers while it works. */}
+            <TraceLine>
               <TraceIcon>
                 <BrainIcon />
               </TraceIcon>

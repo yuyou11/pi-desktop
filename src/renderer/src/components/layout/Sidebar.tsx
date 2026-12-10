@@ -9,6 +9,7 @@ import {
   FolderIcon,
   FolderOpenIcon,
   CodeXmlIcon,
+  BookOpenIcon,
   FlameIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
@@ -76,6 +77,7 @@ import {
   showArchived,
   showArtifacts,
   showCustomize,
+  showKnowledge,
   showPersonas,
   showPluginPage,
   showProjects,
@@ -1112,6 +1114,10 @@ function UserMenu() {
         <DropdownMenuItem onSelect={showActivity}>
           <FlameIcon />
           {t('sidebar.activity')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={showKnowledge}>
+          <BookOpenIcon />
+          {t('sidebar.knowledge')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => call('settings:open', 'models')}>
           <BrainIcon />

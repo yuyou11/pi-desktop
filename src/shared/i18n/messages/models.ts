@@ -27,6 +27,17 @@ export const models = defineMessages({
     en: 'Accounts, keys and custom endpoints are shared with the pi CLI: credentials live in auth.json, endpoints in models.json.',
     zh: '账号、密钥、自定义端点和 pi CLI 共用：凭证写在 auth.json，端点在 models.json。',
   },
+  'models.purposes': { en: 'Model uses', zh: '模型用途' },
+  'models.purposes.sub': {
+    en: 'Models the app picks for a single background job, separate from the one a session talks to.',
+    zh: '后台小任务单独使用的模型，与会话对话用的模型分开。',
+  },
+  'models.reviewModel': { en: 'Auto review', zh: '自动审查' },
+  'models.reviewModel.hint': {
+    en: 'Checks calls in Auto mode that no rule settles: allow runs them, a denial still asks you.',
+    zh: '审查 Auto 模式下规则无法判定的调用：放行直接执行，拒绝仍会询问你。',
+  },
+  'models.followSession': { en: 'Follow the session', zh: '跟随会话' },
   'models.loading': { en: 'Loading providers and models.dev metadata…', zh: '正在加载 provider 和 models.dev 元数据…' },
   'models.subscription': { en: 'Subscription account', zh: '订阅账号' },
   'models.accountLogin': { en: 'Account login', zh: '账号登录' },

@@ -11,6 +11,7 @@ export const TURN_SECTIONS = {
   user: 'user_profile',
   project: 'project',
   style: 'output_style',
+  knowledge: 'knowledge',
 } as const;
 
 /** The subset of pi's mutable prompt options this module touches. */
@@ -28,6 +29,8 @@ export interface TurnPromptExtras {
   project: string | null;
   /** The selected output style's prompt, or null for the default style. */
   style: string | null;
+  /** The knowledge-base instructions while this conversation has a base attached. */
+  knowledge: string | null;
 }
 
 /** A closing tag in the content would end the section wrapping it, so escape it. */
@@ -56,6 +59,7 @@ export function applyTurnPrompt(target: PromptSectionTarget, extras: TurnPromptE
   setSection(target, TURN_SECTIONS.user, extras.user);
   setSection(target, TURN_SECTIONS.project, extras.project);
   setSection(target, TURN_SECTIONS.style, extras.style);
+  setSection(target, TURN_SECTIONS.knowledge, extras.knowledge);
 
   if (persona?.suffix) target.sections[TURN_SECTIONS.personaSuffix] = persona.suffix;
 }

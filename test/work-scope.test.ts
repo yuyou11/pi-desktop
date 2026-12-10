@@ -56,12 +56,15 @@ describe('Work scope', () => {
   });
 
   it('requires approval before presenting a file outside the work scope', () => {
-    expect(check('pidesk_present_files', { paths: ['report.md'] }).kind).toBe('inside');
-    expect(check('pidesk_present_files', { paths: [path.join(code, 'main.ts')] }).kind).toBe('inside');
-    expect(check('pidesk_present_files', { paths: [path.join(other, 'notes.md')] }).kind).toBe('ask');
+    expect(check('pidesk_present_files', { files: [{ path: 'report.md' }] }).kind).toBe('inside');
+    expect(check('pidesk_present_files', { files: [{ path: path.join(code, 'main.ts') }] }).kind).toBe('inside');
+    expect(check('pidesk_present_files', { files: [{ path: path.join(other, 'notes.md') }] }).kind).toBe('ask');
     expect(
-      check('pidesk_present_files', { paths: [path.join(other, 'notes.md')] }, { allowed: [`${SCOPE_KEY}${other}`] })
-        .kind,
+      check(
+        'pidesk_present_files',
+        { files: [{ path: path.join(other, 'notes.md') }] },
+        { allowed: [`${SCOPE_KEY}${other}`] },
+      ).kind,
     ).toBe('granted');
   });
 

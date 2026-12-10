@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { CHAT_TOOL_NAMES, createDesktopKit, type KitHost, isPrAutomationCommand } from '../src/agent/desktop-kit';
+import { CHAT_TOOL_NAMES, createDesktopKit, isReadOnlyCommand, isPrAutomationCommand, type KitHost } from '../src/agent/desktop-kit';
 import { SCOPE_KEY } from '../src/agent/work-scope';
 import { tr } from '../src/shared/i18n/runtime';
 import { PLAN_CHOICES, type UiResponse } from '../src/shared/protocol';
@@ -355,15 +355,18 @@ describe('Subagent permission inheritance', () => {
   );
 });
 
-describe('Auto mode review prompts', () => {
+describe('Auto mode review', () => {
   const command = 'git push --force origin main';
 
-  it('passes the command summary without changing the decision', async () => {
-    const summary = 'Force-pushes the local main branch to origin.';
-    const loaded = load({ review: async () => ({ verdict: 'ask', summary }) }, { response: { value: 'Deny' } });
+  it('turns a denial into a permission card that keeps the reason', async () => {
+    const reason = 'Force-pushes the local main branch to origin.';
+    const loaded = load(
+      { review: async () => ({ risk: 'medium', verdict: 'deny', reason }) },
+      { response: { value: 'Deny' } },
+    );
     await expect(loaded.call({ command })).resolves.toMatchObject({ block: true });
     expect(loaded.requests).toEqual([
-      { kind: 'permission', toolCallId: 'call-1', title: `Run ${command}`, commandSummary: summary },
+      { kind: 'permission', toolCallId: 'call-1', title: `Run ${command}`, commandSummary: reason },
     ]);
   });
 
@@ -371,6 +374,35 @@ describe('Auto mode review prompts', () => {
     const loaded = load({ review: async () => null }, { response: { value: 'Deny' } });
     await expect(loaded.call({ command })).resolves.toMatchObject({ block: true });
     expect(loaded.requests).toEqual([{ kind: 'permission', toolCallId: 'call-1', title: `Run ${command}` }]);
+  });
+
+  it('reviews a tool call the rules leave to the user, not just shell commands', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const loaded = load({ review }, { tools: [{ name: 'publish', annotations: { destructiveHint: true } }] });
+    await expect(loaded.call({ target: 'registry' }, 'publish')).resolves.toBeUndefined();
+    expect(review).toHaveBeenCalledExactlyOnceWith(
+      { tool: 'publish', input: { target: 'registry' } },
+      expect.anything(),
+      undefined,
+    );
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('reviews an edit outside the project before asking', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'medium', verdict: 'deny', reason: 'Writes outside /repo.' }));
+    const loaded = load({ review }, { response: { value: 'Deny' } });
+    await expect(loaded.call({ path: resolve(process.cwd(), '..', 'elsewhere.txt') }, 'write')).resolves.toMatchObject({
+      block: true,
+    });
+    expect(review).toHaveBeenCalledOnce();
+    expect(loaded.requests).toHaveLength(1);
+  });
+
+  it('does not review read-only tools', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const loaded = load({ review });
+    await expect(loaded.call({ path: '/repo/a.ts' }, 'read')).resolves.toBeUndefined();
+    expect(review).not.toHaveBeenCalled();
   });
 });
 
@@ -385,7 +417,7 @@ describe('PR automation command gate', () => {
   });
 
   it('sends non-read-only auto commands to the model review', async () => {
-    const review = vi.fn<Review>(async () => ({ verdict: 'allow' }));
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
     const loaded = load({ review });
     await loaded.call({ command: 'git push --set-upstream origin HEAD' });
     expect(review).toHaveBeenCalledOnce();
@@ -393,7 +425,7 @@ describe('PR automation command gate', () => {
   });
 
   it('keeps the deterministic read-only pre-check ahead of review', async () => {
-    const review = vi.fn<Review>(async () => ({ verdict: 'allow' }));
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
     const loaded = load({ review });
     await loaded.call({ command: 'git status --short' });
     expect(review).not.toHaveBeenCalled();
@@ -402,7 +434,7 @@ describe('PR automation command gate', () => {
 
   it('lets PR watcher git/forge commands through in every permission mode', async () => {
     for (const mode of ['auto', 'default', 'acceptEdits', 'plan'] as const) {
-      const review = vi.fn<Review>(async () => ({ verdict: 'ask' }));
+      const review = vi.fn<Review>(async () => ({ risk: 'medium', verdict: 'deny' }));
       const loaded = load({ review, prAutomation: () => true });
       loaded.state.mode = mode;
       await expect(
@@ -447,5 +479,52 @@ describe('Chat sessions', () => {
       'codemode',
     ])
       expect(CHAT_TOOL_NAMES).not.toContain(name);
+  });
+});
+
+describe('Read-only command classification', () => {
+  it.each([
+    'git status',
+    'git log --oneline -5',
+    'git branch -a',
+    'git branch --show-current',
+    'git remote -v',
+    'git remote show origin',
+    'git branch --contains HEAD',
+    'git branch --merged main',
+    'less -N notes.md',
+    'find . -name "*.ts" -type f',
+    'sort -r notes.md',
+    'uniq -c notes.md',
+    'tree -L 2',
+    'date',
+    'rg -n "token" src',
+    'sed -n "1,5p" notes.md',
+    'cat notes.md | grep token',
+  ])('accepts %s', (cmd) => {
+    expect(isReadOnlyCommand(cmd)).toBe(true);
+  });
+
+  it.each([
+    'find . -delete',
+    'find . -exec rm -rf {} \\;',
+    'find . -fprint out.txt',
+    'git branch -D feature',
+    'git branch -m main other',
+    'git remote add evil https://example.com/repo.git',
+    'git remote remove origin',
+    'git branch feature',
+    'git branch --track feature origin/main',
+    'less -o log.txt notes.md',
+    'git log --output=out.txt',
+    'git diff --output out.txt',
+    'sort -o sorted.txt notes.md',
+    'tree -o tree.txt',
+    'date -s "2026-01-01"',
+    'rg --pre "rm -rf ." pattern',
+    'sed -i.bak "s/a/b/" notes.md',
+    'uniq input.txt output.txt',
+  ])('rejects %s', (cmd) => {
+    expect(isReadOnlyCommand(cmd)).toBe(false);
   });
 });

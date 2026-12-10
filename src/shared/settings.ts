@@ -34,8 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   workIdeasModelId: null,
   sessionPeerHints: true,
   autoReview: true,
-  autoReviewModel: 'session',
-  autoReviewModelId: null,
+  autoReviewModel: null,
   autoReviewTimeout: AUTO_REVIEW_DEFAULT_TIMEOUT,
   hiddenModels: [],
   defaultMode: 'code',
@@ -55,3 +54,20 @@ export const DEFAULT_SETTINGS: Settings = {
   aiSettings: true,
   aiProject: true,
 };
+
+/**
+ * Stored settings over the defaults, with values an older version wrote brought up to date.
+ * `autoReviewModel` was a `session | auto | fixed` mode beside `autoReviewModelId`; the review now
+ * asks one chosen model, so an older file maps onto it instead of falling back to the session's.
+ */
+export function normalizeSettings(raw: Partial<Settings> & Record<string, unknown>): Settings {
+  const next: Settings = { ...DEFAULT_SETTINGS, ...raw };
+  const stored = raw.autoReviewModel;
+  next.autoReviewModel =
+    typeof stored === 'string' && stored.includes('/')
+      ? stored
+      : stored === 'fixed' && typeof raw.autoReviewModelId === 'string'
+        ? raw.autoReviewModelId
+        : null;
+  return next;
+}

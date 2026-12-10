@@ -10,6 +10,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Toaster } from '@/components/ui/sonner';
 import { TOOLTIP_DEFAULT_DELAY, TooltipProvider } from '@/components/ui/tooltip';
 import { bridge } from '@/lib/api';
+import { BOOT_SPLASH_MAX_MS, liftBootSplash } from '@/lib/splash';
 import { useShortcuts } from '@/lib/use-shortcuts';
 import { useTheme } from '@/lib/theme';
 import { bootstrap, fail, handleHostEvent, loadPlugins, openSession, toggleSidebar } from '@/store/actions';
@@ -35,8 +36,16 @@ export function App() {
     const offFocus = bridge.on('session:focus', (id) => void openSession(id));
     const offSide = watchSideWindows();
     const offRefresh = watchCodeSession();
-    bootstrap().catch(fail);
+    // The splash waits for the first screen's data, but not forever if a call never answers.
+    const holdSplash = window.setTimeout(liftBootSplash, BOOT_SPLASH_MAX_MS);
+    bootstrap()
+      .catch(fail)
+      .finally(() => {
+        window.clearTimeout(holdSplash);
+        liftBootSplash();
+      });
     return () => {
+      window.clearTimeout(holdSplash);
       offRefresh();
       offSide();
       offFocus();

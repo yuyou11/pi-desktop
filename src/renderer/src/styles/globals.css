@@ -712,6 +712,15 @@
   color: transparent;
   animation: shimmer 1.8s linear infinite;
 }
+/* `motion-reduce:shimmer-none` on trace titles: the moving gradient must stop for users who asked for
+   less motion, and the text must go back to a readable solid color. */
+@utility shimmer-none {
+  animation: none;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: inherit;
+}
 @keyframes spark-spin {
   to {
     transform: rotate(360deg);
@@ -729,17 +738,17 @@
 }
 
 /* ---------------------------------------------------------------- markdown */
-/* Streamed text rises into place. The words are inline spans, which ignore transform, so it moves with `top`. */
-@keyframes sd-rise {
+/* Streamed text appears left to right: each new character drifts in from its left and fades up, so a
+   chunk reads as being written along the line. The characters are inline spans, which ignore transform,
+   so they move with `left`. */
+@keyframes sd-write {
   from {
     opacity: 0;
-    top: 0.5em;
-    filter: blur(3px);
+    left: -0.18em;
   }
   to {
     opacity: 1;
-    top: 0;
-    filter: blur(0);
+    left: 0;
   }
 }
 [data-sd-animate] {
@@ -748,6 +757,12 @@
 .prose-chat {
   line-height: calc(1.65 * var(--density-line-scale));
   overflow-wrap: anywhere;
+}
+/* Display math can be wider than the column; scroll it instead of stretching the transcript. */
+.prose-chat .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.2em;
 }
 .prose-chat > * + * {
   margin-top: 0.7em;

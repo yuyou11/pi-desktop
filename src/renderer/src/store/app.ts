@@ -17,6 +17,7 @@ import type {
 } from '@shared/protocol';
 import type { RemoteActive } from '@shared/remote';
 import type { PersonaCard } from '@shared/personas';
+import type { KnowledgeBase, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
 import type { ScheduledTask } from '@shared/schedule';
 import { bridge } from '@/lib/api';
 import type { ViewMode } from '@/lib/constants';
@@ -145,6 +146,13 @@ export interface AppState {
   workProjects: boolean;
   /** The Personas page (persona cards a session can adopt) replaces the conversation area while it is open. */
   personasPage: boolean;
+  /** The knowledge-base manager replaces the conversation area while it is open. */
+  knowledgePage: boolean;
+  knowledge: {
+    bases: KnowledgeBase[];
+    model: KnowledgeModelStatus | null;
+    progress: KnowledgeProgress | null;
+  };
   /** Persona cards, with their fields; covers are fetched per card. */
   personas: PersonaCard[];
   /** A desktop plugin's page replaces the conversation area: `<pluginId>:<pageId>`. */
@@ -195,6 +203,8 @@ export const useApp = create<AppState>()(
     artifacts: false,
     workProjects: false,
     personasPage: false,
+    knowledgePage: false,
+    knowledge: { bases: [], model: null, progress: null },
     personas: [],
     pluginPage: null,
     plugins: [],

@@ -19,6 +19,7 @@ import { cacheHitRate } from '@shared/usage';
 import { revealItem } from '@/lib/quote-links';
 import { positiveLine } from '@shared/tool-previews';
 import { decodePeerMessage } from '@shared/peer-message';
+import type { KnowledgeBase, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
 import { encodeTaskMessage } from '@shared/task-message';
 import { typedText } from '@shared/skill-message';
 import { call, canTerminal, errText, modKey } from '@/lib/api';
@@ -241,6 +242,19 @@ function flushEvents() {
         }
         continue;
       }
+      if (ev.type === 'knowledge') {
+        const update = ev.update as KnowledgeProgress;
+        st.knowledge.progress = update;
+        if (update.kind === 'download' && update.total > 0 && update.done >= update.total) {
+          st.knowledge.model = {
+            ...(st.knowledge.model ?? { dir: '', missing: [], downloading: false }),
+            ready: true,
+            downloading: false,
+            bytes: update.total,
+          };
+        }
+        continue;
+      }
       let s = st.sessions[ev.sessionId];
       if (ev.type === 'meta') {
         if (s) s.meta = ev.meta;
@@ -402,6 +416,7 @@ export async function bootstrap() {
     const f = st.prefs.workFolder;
     if (f === undefined || (f && !folders.some((x) => x.path === f))) st.prefs.workFolder = folders[0]?.path ?? null;
   });
+  void loadKnowledge();
   // Reopen where the user left off instead of the new-session page.
   const last = read<string | null>('pd_last_session', null);
   const lastSession = last ? getApp().sessions[last] : undefined;
@@ -551,6 +566,7 @@ const noPage = (st: AppState) => {
   st.artifacts = false;
   st.workProjects = false;
   st.personasPage = false;
+  st.knowledgePage = false;
   st.pluginPage = null;
 };
 
@@ -611,6 +627,92 @@ export function showPersonas() {
     st.menu = null;
   });
   void loadPersonas();
+}
+
+/** The knowledge bases and their shared embedding model; the host owns both. */
+export function showKnowledge() {
+  setApp((st) => {
+    noPage(st);
+    st.knowledgePage = true;
+    st.menu = null;
+  });
+  void loadKnowledge();
+}
+
+subscribeResource('knowledge', () => void loadKnowledge());
+
+/** Leave the manager page and go back to the conversation (or welcome) underneath. */
+export function closeKnowledge() {
+  setApp((st) => {
+    st.knowledgePage = false;
+  });
+}
+
+export async function loadKnowledge() {
+  try {
+    const [bases, model] = await Promise.all([
+      call('knowledge:list'),
+      call('knowledge:modelStatus'),
+    ]);
+    if (!Array.isArray(bases)) return;
+    setApp((st) => {
+      st.knowledge.bases = bases as KnowledgeBase[];
+      st.knowledge.model = model as KnowledgeModelStatus;
+    });
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function addKnowledgeBase() {
+  const path = await call('app:pickFolder', t('kb.pickFolderTitle'));
+  if (!path) return;
+  try {
+    await call('knowledge:create', path);
+    await loadKnowledge();
+    toast.success(t('kb.added', { name: path.split('/').pop() ?? path }));
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function indexKnowledgeBase(id: string) {
+  try {
+    await call('knowledge:index', id);
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function removeKnowledgeBase(id: string) {
+  try {
+    await call('knowledge:remove', id);
+    await loadKnowledge();
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function downloadKnowledgeModel() {
+  try {
+    await call('knowledge:downloadModel');
+  } catch (err) {
+    toast.error(t('kb.downloadFailed', { message: errText(err) }));
+  }
+}
+
+/** Attach the given bases to the open conversation (empty list = none). */
+export function setSessionKnowledge(ids: string[]) {
+  const id = getApp().current;
+  if (!id) return;
+  void call('sessions:setKnowledge', id, ids)
+    .then((meta) => {
+      setApp((st) => {
+        const s = st.sessions[id];
+        if (s) s.meta = meta;
+      });
+    })
+    .catch((err: unknown) => toast.error(errText(err)));
 }
 
 export async function loadPersonas() {
@@ -1833,6 +1935,15 @@ let fileRequest = 0;
  * Images show as images; `fallbackImage` (what a read tool returned) covers files outside the session.
  * The file takes a tab of the Files card: the preview tab if nobody pinned it, else a new one (`pin` keeps it).
  */
+/** A local path the user clicked: its folder, or the system's open-with on Ctrl/Cmd+click. */
+export async function openLocalPath(path: string, how: 'folder' | 'with') {
+  try {
+    await call('app:openLocalPath', path, how);
+  } catch {
+    toast.error(t('md.openPathFailed', { path }));
+  }
+}
+
 export async function openFileRef(path: string, line?: number, fallbackImage?: string, pin = false) {
   const s = currentSession();
   if (!s) return;
