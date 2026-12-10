@@ -14,8 +14,6 @@ playwright-report/
 
 # macOS
 .DS_Store
-# intermediate iconset from `make icon` (build/icon.png + icon.icns are tracked)
-build/*.iconset/
 coverage/
 
 # built by `npm run build:plugin`
