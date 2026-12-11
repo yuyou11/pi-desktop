@@ -18,6 +18,9 @@ function applyFont(name: string, font: string | null | undefined, system: string
 
 /** Settings own the theme; the main process resolves "system" for us. */
 export function applyTheme(settings: Partial<SettingsPayload> | undefined) {
+  // theme-boot.js sets these two inline for the splash; the stylesheet owns them from here on.
+  document.documentElement.style.removeProperty('--background');
+  document.documentElement.style.removeProperty('--primary');
   applyFont('--app-font-sans', settings?.uiFont, '--system-font-sans');
   applyFont('--app-font-mono', settings?.codeFont, '--system-font-mono');
   const dark = (settings?.resolvedTheme ?? 'light') === 'dark';

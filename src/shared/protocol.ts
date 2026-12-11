@@ -1147,6 +1147,32 @@ export const PALETTE_BG: Record<Palette, { light: string; dark: string }> = {
   green: { light: '#f2f7f2', dark: '#17201b' },
   vscode: { light: '#ffffff', dark: '#1e1e1e' },
 };
+/**
+ * The page background and accent of each palette, mirroring `--background` / `--primary` in
+ * `styles/globals.css`. The splash paints before that stylesheet arrives, so this is the only
+ * way it can use the right colors on the first frame.
+ */
+export const PALETTE_THEME: Record<
+  Palette,
+  { light: { background: string; primary: string }; dark: { background: string; primary: string } }
+> = {
+  default: {
+    light: { background: '#f4f3ee', primary: '#c96442' },
+    dark: { background: '#262624', primary: '#d97757' },
+  },
+  blue: {
+    light: { background: '#f2f5fa', primary: '#2563eb' },
+    dark: { background: '#161c26', primary: '#60a5fa' },
+  },
+  green: {
+    light: { background: '#f2f7f2', primary: '#2f7d4f' },
+    dark: { background: '#17201b', primary: '#6cc08b' },
+  },
+  vscode: {
+    light: { background: '#ffffff', primary: '#007acc' },
+    dark: { background: '#1e1e1e', primary: '#0e639c' },
+  },
+};
 /** The visual density used by the interface's shared spacing and type tokens. */
 export const UI_DENSITIES = ['compact', 'comfortable'] as const;
 export type UiDensity = (typeof UI_DENSITIES)[number];
@@ -1294,6 +1320,8 @@ export interface AppInfo {
 }
 export interface BootPayload {
   settings: SettingsPayload;
+  /** First-paint colors, so the splash does not flash the default accent before the CSS arrives. */
+  theme?: { dark: boolean; palette: Palette; background: string; primary: string };
   info: Pick<AppInfo, 'platform' | 'version' | 'demo' | 'agentDir'>;
   /** The remote host this window is driving, if any (the whole app switches, so it is known at boot). */
   remote: RemoteActive | null;

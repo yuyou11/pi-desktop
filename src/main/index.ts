@@ -44,6 +44,7 @@ import {
   type WindowTarget,
   type WorktreeInfo,
   PALETTE_BG,
+  PALETTE_THEME,
   UI_FONT_SIZE_DEFAULT,
   UI_FONT_SIZE_MAX,
   UI_FONT_SIZE_MIN,
@@ -1473,8 +1474,12 @@ function registerIpc() {
   // Read synchronously by the preload: every window boots with the right theme,
   // sidebar state and default mode instead of flashing a fallback first.
   ipcMain.on('app:boot', (e) => {
+    const settings = settingsPayload();
+    const palette = settings.palette ?? 'default';
+    const dark = settings.resolvedTheme === 'dark';
     e.returnValue = {
-      settings: settingsPayload(),
+      settings,
+      theme: { dark, palette, ...PALETTE_THEME[palette][dark ? 'dark' : 'light'] },
       info: { platform: process.platform, version: app.getVersion(), demo: DEMO, agentDir: piAgentDir() },
       remote: activeRemote?.info ?? null,
     } satisfies BootPayload;
