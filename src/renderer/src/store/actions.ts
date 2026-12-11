@@ -3,6 +3,7 @@
 import { toast } from 'sonner';
 import { buildMessage, decodeUserContent, type Attachment } from '@shared/attachments';
 import type {
+  AgentMessage,
   HostEvent,
   OutputStyle,
   PermissionMode,
@@ -25,7 +26,9 @@ import { typedText } from '@shared/skill-message';
 import { call, canTerminal, errText, modKey } from '@/lib/api';
 import { resolveCodeProject } from '@/lib/code-project';
 import { bashCommand } from '@/lib/bash';
-import { t } from '@/lib/i18n';
+import { getLocale, t } from '@/lib/i18n';
+import { markdownSnapshotKey, putMarkdownSnapshot } from '@/lib/markdown-snapshot';
+import { readMarkdownSnapshots } from '@/lib/markdown-snapshot-store';
 import type { BrowserTaskView } from '@shared/browser-task';
 import { workspaceHttpUrl, workspaceWebPartition } from '@shared/workspace-web';
 import { cuePet } from '@/lib/pet-cue';
@@ -804,6 +807,11 @@ export async function openSession(id: string, fresh = false) {
   }
   try {
     const r = await call('sessions:open', id);
+    if (!fresh)
+      await Promise.race([
+        preloadMarkdownSnapshots(id, r.messages),
+        new Promise((resolve) => setTimeout(resolve, 250)),
+      ]);
     setApp((st) => {
       const x = st.sessions[id];
       if (!x) return;
@@ -868,6 +876,25 @@ async function loadCommands(id: string) {
  * Settings, a level picked in its terminal), so the few facts beside the transcript are read again. The
  * transcript itself is not re-sent: it only changes through events, which arrive on their own.
  */
+/**
+ * Rendered HTML a previous run saved for these replies, loaded before the transcript mounts so its
+ * first render can use it. The lookup is bounded: a slow profile must not hold the session open.
+ */
+async function preloadMarkdownSnapshots(id: string, messages: AgentMessage[]) {
+  if (typeof document === 'undefined') return;
+  const texts: string[] = [];
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue;
+    for (const block of message.content)
+      if (block.type === 'text' && block.text && block.text.length >= 600) texts.push(block.text);
+  }
+  if (!texts.length) return;
+  const keys = texts
+    .map((text) => markdownSnapshotKey(text, id, getLocale()))
+    .filter((key): key is string => key !== null);
+  for (const [key, html] of await readMarkdownSnapshots(keys)) putMarkdownSnapshot(key, html);
+}
+
 async function revalidateSession(id: string) {
   const state = await call('sessions:state', id).catch(() => null);
   if (!state) return;

@@ -894,6 +894,11 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 5rem;
 }
+/* A windowed transcript measures the rows in its buffer: content-visibility would report their
+   intrinsic size instead of their real height. */
+[data-transcript-windowed] .transcript-item {
+  content-visibility: visible;
+}
 .code-row {
   display: grid;
   grid-template-columns: 3.4em 1.2em minmax(0, 1fr);

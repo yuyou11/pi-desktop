@@ -1,5 +1,5 @@
-import { useT } from '@/lib/i18n';
-import { memo, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocale, useT } from '@/lib/i18n';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import type { PluggableList } from 'unified';
 import rehypeKatex from 'rehype-katex';
@@ -14,6 +14,8 @@ import { call } from '@/lib/api';
 import { highlight, langOfFence } from '@/lib/highlight';
 import { PATH_SCHEME, remarkLocalPaths } from '@/lib/local-path-links';
 import { splitMarkdown } from '@/lib/markdown-blocks';
+import { getMarkdownSnapshot, markdownSnapshotKey, putMarkdownSnapshot } from '@/lib/markdown-snapshot';
+import { writeMarkdownSnapshots } from '@/lib/markdown-snapshot-store';
 import { remarkMathExtras } from '@/lib/remark-math-extras';
 import { remarkTrimAutolinks } from '@/lib/remark-autolink';
 import { useStreamedText } from '@/lib/use-streamed-text';
@@ -101,7 +103,10 @@ export function CodeBlock({
     });
   };
   return (
-    <div className={cn('bg-code', flush ? 'border-t first:border-t-0' : 'my-2 overflow-hidden rounded-lg border')}>
+    <div
+      data-md-code
+      className={cn('bg-code', flush ? 'border-t first:border-t-0' : 'my-2 overflow-hidden rounded-lg border')}
+    >
       <div
         className={cn('flex items-center justify-between px-3 py-1 text-xs text-muted-foreground', open && 'border-b')}
       >
@@ -121,11 +126,12 @@ export function CodeBlock({
         <div className="flex items-center gap-1">
           {extra}
           <button
+            data-md-copy
             onClick={copy}
             className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent hover:text-foreground"
           >
             {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-            {t(copied ? 'md.copied' : 'md.copy')}
+            <span data-md-copy-label>{t(copied ? 'md.copied' : 'md.copy')}</span>
           </button>
         </div>
       </div>
@@ -175,6 +181,7 @@ function markdownLink(sid?: string): Components['a'] {
         <button
           type="button"
           title={t('md.openPathTip')}
+          data-md-path={target}
           className="text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
           onClick={(event) => void openLocalPath(target, event.ctrlKey || event.metaKey ? 'with' : 'folder')}
         >
@@ -194,6 +201,7 @@ function markdownLink(sid?: string): Components['a'] {
       return (
         <button
           type="button"
+          data-md-file={ref}
           className="text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
           onClick={() => void openFileRef(ref.slice(0, at), Number(ref.slice(at + 1)))}
         >
@@ -280,6 +288,46 @@ function rehypeMathTag() {
   return (tree: any) => mark(tree);
 }
 
+/**
+ * A settled message keeps the HTML it rendered. The key covers content, renderer revision, theme,
+ * fonts and locale; streaming text never reads or writes a snapshot.
+ */
+function useMarkdownSnapshot(text: string, animate: boolean | undefined, sessionId?: string, cacheable = true) {
+  const locale = useLocale();
+  const key = useMemo(
+    () => (animate || !cacheable ? null : markdownSnapshotKey(text, sessionId, locale)),
+    [text, animate, sessionId, locale, cacheable],
+  );
+  const html = useMemo(() => getMarkdownSnapshot(key), [key]);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!key || html !== null) return;
+    const el = ref.current;
+    if (!el) return;
+    let cancelled = false;
+    const capture = () => {
+      // Images, diagrams and other live widgets are not self-contained: replaying their markup would
+      // bring back dead object URLs or an empty diagram frame.
+      if (cancelled || !el.isConnected) return;
+      if (el.querySelector('img,[data-md-uncacheable]')) return;
+      if (/!\[[^\]]*\]\(|```mermaid/.test(text)) return;
+      const html = el.innerHTML;
+      putMarkdownSnapshot(key, html);
+      writeMarkdownSnapshots([{ key, html }]);
+    };
+    const handle =
+      typeof window.requestIdleCallback === 'function'
+        ? window.requestIdleCallback(capture, { timeout: 800 })
+        : window.setTimeout(capture, 120);
+    return () => {
+      cancelled = true;
+      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
+    };
+  }, [key, html, text]);
+  return { key, html, ref };
+}
+
 interface MarkdownProps {
   text: string;
   className?: string;
@@ -336,8 +384,11 @@ function useMarkdownComponents(sessionId?: string) {
 /** `animate`: fade in newly arrived text (the reply is still streaming). */
 export const Markdown = memo(function Markdown({ text, className, children, animate, sessionId }: MarkdownProps) {
   const markdownComponents = useMarkdownComponents(sessionId);
+  const { html, ref } = useMarkdownSnapshot(text, animate, sessionId, !children);
+  if (html !== null)
+    return <div className={cn('prose-chat', className)} data-md-snapshot dangerouslySetInnerHTML={{ __html: html }} />;
   return (
-    <div className={cn('prose-chat', className)}>
+    <div ref={ref} className={cn('prose-chat', className)}>
       <MarkdownBody text={text} components={markdownComponents} animate={animate} />
       {children}
     </div>
@@ -356,11 +407,14 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
   sessionId,
 }: MarkdownProps) {
   const markdownComponents = useMarkdownComponents(sessionId);
+  const { html, ref } = useMarkdownSnapshot(text, animate, sessionId, !children);
   const shown = useStreamedText(text, !!animate);
   const blocks = useMemo(() => splitMarkdown(shown), [shown]);
   const last = blocks.length - 1;
+  if (html !== null)
+    return <div className={cn('prose-chat', className)} data-md-snapshot dangerouslySetInnerHTML={{ __html: html }} />;
   return (
-    <div className={cn('prose-chat', className)}>
+    <div ref={ref} className={cn('prose-chat', className)}>
       {blocks.map((block, i) => (
         <MarkdownBody key={i} text={block} components={markdownComponents} animate={!!animate && i === last} />
       ))}

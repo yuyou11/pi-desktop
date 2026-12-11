@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { CheckIcon, ChevronDownIcon, CircleAlertIcon, FilePenIcon, FilePlus2Icon, PinIcon } from 'lucide-react';
 import { changedFileSummaries } from '@/lib/changed-files';
 import { findRange, markQuoted, quoteLinks, revealItem, type QuotePin } from '@/lib/quote-links';
@@ -8,10 +8,21 @@ import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { PET_PERCH } from '@/components/composer/Clawd';
 import { runningTasks } from '@/components/workspace/Panels';
-import { openDiffRef, togglePanel } from '@/store/actions';
+import { openConversationLink, openDiffRef, openFileRef, openLocalPath, togglePanel } from '@/store/actions';
+import { copyText } from '@/components/common/Copy';
+import { workspaceHttpUrl } from '@shared/workspace-web';
+import { toast } from 'sonner';
 import { useApp } from '@/store/app';
 import { hasUserScrollIntent } from '@/lib/scrollbars';
 import { collapsedItems } from '@/store/transcript';
+import {
+  TRANSCRIPT_WINDOW_AFTER,
+  rowHeights,
+  rowOffsets,
+  rowHeight,
+  rememberRowHeight,
+  visibleRange,
+} from '@/lib/transcript-window';
 import { rememberScroll, savedScroll, type ScrollSpot } from '@/store/scroll';
 import type { Item, ItemOf, SessionView } from '@/store/types';
 import { Deliverables } from './Deliverables';
@@ -315,6 +326,54 @@ const nearBottom = (el: HTMLElement) => gapToBottom(el) < STICK_PX;
 /** How long a reopened conversation keeps pulling itself back to where it was while its content settles. */
 const RESTORE_MS = 1500;
 
+/**
+ * A long conversation mounts its newest rows first, so opening it paints the answer the reader is
+ * looking at instead of blocking on the whole history. The rest mounts in idle slices, above the view.
+ * Below the threshold one commit is cheap and the transcript looks exactly like it always did.
+ *
+ * Weight matters as much as length: a short conversation full of formulas and code costs more to
+ * mount than a long one of one-line replies, so the first window follows a character budget too.
+ */
+export const TRANSCRIPT_HYDRATE_AFTER = 40;
+export const TRANSCRIPT_HYDRATE_CHARS = 24_000;
+export const TRANSCRIPT_FIRST_MIN_ROWS = 3;
+export const TRANSCRIPT_FIRST_MAX_ROWS = 20;
+/** Roughly two screens of text: enough to fill the viewport before the rest arrives. */
+const TRANSCRIPT_FIRST_CHARS = 4_000;
+/** Upper bound of mounted rows for one frame; the range update settles the real window next frame. */
+const TRANSCRIPT_WINDOW_MAX_ROWS = 60;
+export const TRANSCRIPT_HYDRATE_CHUNK = 6;
+/** A busy window must still finish hydrating: the idle callback fires anyway after this. */
+const HYDRATE_TIMEOUT_MS = 250;
+
+/** How much text a row holds, for the window budget (tool rows are cheap and count as nothing). */
+function rowChars(item: Item): number {
+  if ('text' in item && typeof item.text === 'string') return item.text.length;
+  if ('md' in item && typeof item.md === 'string') return item.md.length;
+  if ('summary' in item && typeof item.summary === 'string') return item.summary.length;
+  return 0;
+}
+
+/** The first window: at least a few rows, and no more than about two screens of text. */
+export function firstWindowStart(items: Item[]): number {
+  let chars = 0;
+  let count = 0;
+  for (let i = items.length - 1; i >= 0 && count < TRANSCRIPT_FIRST_MAX_ROWS; i -= 1) {
+    chars += rowChars(items[i]);
+    count += 1;
+    if (chars >= TRANSCRIPT_FIRST_CHARS && count >= TRANSCRIPT_FIRST_MIN_ROWS) break;
+  }
+  return Math.max(0, items.length - count);
+}
+
+/** The row crossing the viewport's top edge: the one a prepended chunk must not move. */
+function firstVisibleRow(scroller: HTMLElement): HTMLElement | null {
+  const top = scroller.getBoundingClientRect().top;
+  for (const row of scroller.querySelectorAll<HTMLElement>('[data-item-key]'))
+    if (row.getBoundingClientRect().bottom > top + 1) return row;
+  return null;
+}
+
 /** The conversation, kept pinned to the bottom while the user is near it. */
 export function Transcript({ s }: { s: SessionView }) {
   const t = useT();
@@ -338,6 +397,146 @@ export function Transcript({ s }: { s: SessionView }) {
   const collapse = useMemo(() => collapsedItems(items), [items]);
   const showChangedFiles = !s.running && items.at(-1)?.kind === 'foot';
   const quoted = useRef<{ range: Range; userKey: string }[]>([]);
+  /** Rows the transcript actually shows, in order: collapsed history and the pending question are not rows. */
+  const rows = useMemo(() => {
+    const list: { item: Item; index: number }[] = [];
+    items.forEach((item, index) => {
+      if (isPendingAsk(item) || collapse.hidden.has(item.key)) return;
+      list.push({ item, index });
+    });
+    return list;
+  }, [items, collapse]);
+  const rowByKey = useMemo(() => new Map(rows.map((row) => [row.item.key, row])), [rows]);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  /** Index of the oldest mounted row; rows before it are not in the DOM yet. */
+  const firstShown = useRef(0);
+  const windowDecided = useRef(false);
+  /** A very long conversation unmounts rows that leave the viewport plus a measurement buffer. */
+  const windowing = useRef(false);
+  const [range, setRange] = useState<{ start: number; end: number } | null>(null);
+  const initialRange = useRef<{ start: number; end: number } | null>(null);
+  // Re-render (and re-lay-out the spacers) when a measured row changed height.
+  const [heightEpoch, bumpHeights] = useReducer((n: number) => n + 1, 0);
+  const rangeFrame = useRef(0);
+  /** The first row in view when a chunk was prepended, so the view can stay on it. */
+  const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  /** A reopened conversation waiting for its anchor row to mount so it can be put back exactly. */
+  const pendingAnchor = useRef<{ key: string; offset: number } | null>(null);
+  /** Repaint after a chunk; also re-runs the quote marks once the rows they point at exist. */
+  const [windowEpoch, bumpWindow] = useReducer((n: number) => n + 1, 0);
+  const hasRows = rows.length > 0;
+
+  /** Recompute which rows must be mounted for the current scroll position. */
+  const updateRange = useCallback(() => {
+    if (!windowing.current) return;
+    const el = scroller.current;
+    const list = rowsRef.current;
+    if (!el || !list.length) return;
+    const width = content.current?.clientWidth || el.clientWidth || 760;
+    const heights = rowHeights(
+      list.map((row) => row.item),
+      width,
+    );
+    const offsets = rowOffsets(heights);
+    const viewport = el.clientHeight || window.innerHeight || 800;
+    const top = el.scrollTop;
+    const next = visibleRange(offsets, heights, top, viewport);
+    setRange((prev) => (prev && prev.start === next.start && prev.end === next.end ? prev : next));
+  }, []);
+  const scheduleRangeUpdate = useCallback(() => {
+    if (!windowing.current) return;
+    if (rangeFrame.current) return;
+    rangeFrame.current = requestAnimationFrame(() => {
+      rangeFrame.current = 0;
+      updateRange();
+    });
+  }, [updateRange]);
+  useEffect(() => () => cancelAnimationFrame(rangeFrame.current), []);
+
+  // The transcript is replayed after the session opens, so the mount render has no rows yet. Decide
+  // the first window on the first render that does, before those rows are parsed.
+  if (!windowDecided.current && hasRows) {
+    windowDecided.current = true;
+    const goal = savedScroll(sid);
+    const chars = rows.reduce((n, row) => n + rowChars(row.item), 0);
+    const heavy = rows.length > TRANSCRIPT_HYDRATE_AFTER || chars > TRANSCRIPT_HYDRATE_CHARS;
+    // A middle reopen can be windowed when the spot names the row that was at the viewport's top:
+    // the pixel offset alone is only meaningful once every row above has its real height.
+    const anchorIndex = goal?.key ? rows.findIndex((row) => row.item.key === goal.key) : -1;
+    const reopenAtRow = !!(goal && !goal.stick && anchorIndex >= 0);
+    if (heavy && (goal?.stick || reopenAtRow || !goal)) {
+      if (rows.length > TRANSCRIPT_WINDOW_AFTER) {
+        windowing.current = true;
+        initialRange.current = reopenAtRow
+          ? { start: Math.max(0, anchorIndex - 2), end: Math.min(rows.length, anchorIndex + 20) }
+          : { start: firstWindowStart(rows.map((row) => row.item)), end: rows.length };
+      } else if (!reopenAtRow) {
+        const start = firstWindowStart(rows.map((row) => row.item));
+        if (start > 0) firstShown.current = start;
+      }
+    }
+  }
+  // A replay can shrink the list below a window decided for the previous length; never hide everything.
+  const shownFrom = Math.min(firstShown.current, rows.length);
+  const baseRange = range ?? initialRange.current;
+  // Following the bottom always includes the tail; the cap keeps a burst of streamed rows from
+  // mounting the whole conversation before the next range update.
+  const activeRange = baseRange
+    ? (() => {
+        const end = stick.current ? rows.length : Math.min(baseRange.end, rows.length);
+        const start = stick.current
+          ? Math.max(Math.min(baseRange.start, end), Math.max(0, end - TRANSCRIPT_WINDOW_MAX_ROWS))
+          : Math.min(baseRange.start, end);
+        return { start, end };
+      })()
+    : null;
+  const contentWidth = content.current?.clientWidth || 760;
+
+  // Fill the history above the first window while the window is idle. Each slice is small enough to
+  // stay under a frame budget, so typing, scrolling and the streaming answer never wait for it.
+  useEffect(() => {
+    if (firstShown.current === 0 || windowing.current) return;
+    let cancelled = false;
+    let handle: number | undefined;
+    const schedule = () => {
+      if (cancelled) return;
+      if (typeof window.requestIdleCallback === 'function')
+        handle = window.requestIdleCallback(step, { timeout: HYDRATE_TIMEOUT_MS });
+      else handle = window.setTimeout(step, 16);
+    };
+    const step = () => {
+      if (cancelled || firstShown.current === 0) return;
+      const el = scroller.current;
+      if (el && !stick.current) {
+        const row = firstVisibleRow(el);
+        if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+      }
+      firstShown.current = Math.max(0, firstShown.current - TRANSCRIPT_HYDRATE_CHUNK);
+      bumpWindow();
+      if (firstShown.current > 0) schedule();
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (handle === undefined) return;
+      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
+    };
+  }, [hasRows]);
+
+  // Prepend rows; hold the row the reader is on still. (While following the bottom, the effect below
+  // pins the view to the newest row instead.)
+  useLayoutEffect(() => {
+    const held = anchor.current;
+    if (!held) return;
+    anchor.current = null;
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTop += held.row.getBoundingClientRect().top - held.top;
+    rememberPosition(el);
+  });
 
   // The exact text that was replied to stays faintly marked.
   useLayoutEffect(() => {
@@ -357,7 +556,7 @@ export function Transcript({ s }: { s: SessionView }) {
       quoted.current = [];
       unmark();
     };
-  }, [links, s.items]);
+  }, [links, s.items, windowEpoch, range, heightEpoch]);
 
   /** The reply that quoted the text under the pointer, if it is on a marked passage. */
   const replyAt = (x: number, y: number) => {
@@ -370,6 +569,58 @@ export function Transcript({ s }: { s: SessionView }) {
     const userKey = replyAt(e.clientX, e.clientY);
     if (userKey) revealItem(userKey);
   };
+  /**
+   * A cached row is plain HTML, so its buttons and links have no React handlers: copy, file/path
+   * links and conversation links are served here instead. Live rows keep their own handlers.
+   */
+  const copyTimers = useRef(new WeakMap<HTMLElement, number>());
+  const onCachedClick = (event: React.MouseEvent): boolean => {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('[data-md-snapshot]')) return false;
+    const copy = target.closest<HTMLElement>('[data-md-copy]');
+    if (copy) {
+      const code = copy.closest('[data-md-code]')?.querySelector('pre code')?.textContent ?? '';
+      if (!code) return false;
+      event.preventDefault();
+      void copyText(code).then((ok) => {
+        const label = copy.querySelector<HTMLElement>('[data-md-copy-label]');
+        if (!ok || !label) return;
+        const original = label.dataset.mdLabel ?? label.textContent ?? '';
+        label.dataset.mdLabel = original;
+        label.textContent = t('md.copied');
+        window.clearTimeout(copyTimers.current.get(copy));
+        copyTimers.current.set(
+          copy,
+          window.setTimeout(() => void (label.textContent = original), 1200),
+        );
+      });
+      return true;
+    }
+    const file = target.closest<HTMLElement>('[data-md-file]');
+    if (file?.dataset.mdFile) {
+      event.preventDefault();
+      const ref = file.dataset.mdFile;
+      const at = ref.lastIndexOf(':');
+      void openFileRef(ref.slice(0, at), Number(ref.slice(at + 1)));
+      return true;
+    }
+    const path = target.closest<HTMLElement>('[data-md-path]');
+    if (path?.dataset.mdPath) {
+      event.preventDefault();
+      void openLocalPath(path.dataset.mdPath, event.ctrlKey || event.metaKey ? 'with' : 'folder');
+      return true;
+    }
+    const link = target.closest<HTMLAnchorElement>('a[href]');
+    const url = link && workspaceHttpUrl(link.getAttribute('href') ?? '');
+    if (url) {
+      event.preventDefault();
+      void openConversationLink(url, sid, event.ctrlKey || event.metaKey).catch(() =>
+        toast.error(t('md.openLinkFailed')),
+      );
+      return true;
+    }
+    return false;
+  };
   const hovering = useRef(false);
   const onQuoteHover = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!quoted.current.length) return;
@@ -380,6 +631,21 @@ export function Transcript({ s }: { s: SessionView }) {
     }
   };
 
+  /** Where the view is: the pixel offset plus the row at its top, which a windowed reopen can recover. */
+  const spotAt = useCallback((el: HTMLElement): ScrollSpot => {
+    const elTop = el.getBoundingClientRect().top;
+    const row = firstVisibleRow(el);
+    const rect = row?.getBoundingClientRect();
+    // Only a row that actually covers the viewport's top edge anchors the spot. Right after a jump
+    // the mounted window can still be stale, and a row far below the viewport would save a bogus key.
+    const anchored = !!row?.dataset.itemKey && !!rect && rect.top <= elTop + 1 && rect.bottom > elTop + 1;
+    return {
+      top: el.scrollTop,
+      stick: stick.current,
+      ...(anchored ? { key: row!.dataset.itemKey, offset: rect!.top - elTop } : {}),
+    };
+  }, []);
+
   const endRestore = () => {
     const el = scroller.current;
     if (!restoring.current || !el) return;
@@ -387,7 +653,7 @@ export function Transcript({ s }: { s: SessionView }) {
     const follow = gapToBottom(el) < FOLLOW_PX;
     stick.current = follow;
     setAtBottom(follow || nearBottom(el));
-    rememberScroll(sid, { top: el.scrollTop, stick: follow });
+    if (!pendingAnchor.current) rememberScroll(sid, { ...spotAt(el), stick: follow });
   };
 
   const rememberPosition = (el: HTMLElement) => {
@@ -406,9 +672,17 @@ export function Transcript({ s }: { s: SessionView }) {
     if (!el) return;
     const goal = savedScroll(sid) ?? { top: 0, stick: true };
     restoring.current = goal;
-    el.scrollTop = goal.stick ? el.scrollHeight : goal.top;
-    // A spot at the very bottom counts as "following", exactly like a real scroll would.
-    stick.current = goal.stick || gapToBottom(el) < FOLLOW_PX;
+    if (!goal.stick && goal.key) {
+      // Wait for the anchor row to mount: rows above only have estimates, so the saved pixel
+      // offset is not where it was until this row is laid out exactly.
+      pendingAnchor.current = { key: goal.key, offset: goal.offset ?? 0 };
+      el.scrollTop = 0;
+      stick.current = false;
+    } else {
+      el.scrollTop = goal.stick ? el.scrollHeight : goal.top;
+      // A spot at the very bottom counts as "following", exactly like a real scroll would.
+      stick.current = goal.stick || gapToBottom(el) < FOLLOW_PX;
+    }
     setAtBottom(stick.current || nearBottom(el));
     rememberPosition(el);
     handledScrollRequest.current = s.scrollRequest;
@@ -427,14 +701,20 @@ export function Transcript({ s }: { s: SessionView }) {
     if (!el || !body) return;
     const observer = new ResizeObserver(() => {
       const goal = restoring.current;
-      if (goal) el.scrollTop = goal.stick ? el.scrollHeight : goal.top;
+      if (goal?.stick) el.scrollTop = el.scrollHeight;
+      else if (goal?.key) {
+        const node = body.querySelector<HTMLElement>(`[data-item-key="${CSS.escape(goal.key)}"]`);
+        if (node)
+          el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - (goal.offset ?? 0);
+      } else if (goal) el.scrollTop = goal.top;
       else if (stick.current && !jumping.current) scrollToBottom(el);
       rememberPosition(el);
+      scheduleRangeUpdate();
     });
     observer.observe(el);
     observer.observe(body);
     return () => observer.disconnect();
-  }, []);
+  }, [scheduleRangeUpdate]);
 
   // Sending a message returns to the bottom, wherever the view was left. The request is kept on
   // the session instead of inferred from the last item: a fast response can append an assistant
@@ -459,9 +739,65 @@ export function Transcript({ s }: { s: SessionView }) {
     if (el && stick.current) scrollToBottom(el);
   });
 
+  // Measure the mounted rows. A row that grew above the viewport must not push the reader down, so
+  // its height delta is added to the scroll offset; rows mounted in the buffer below are measured
+  // before they become visible.
+  useLayoutEffect(() => {
+    if (!windowing.current) return;
+    const el = scroller.current;
+    const body = content.current;
+    if (!el || !body) return;
+    const width = body.clientWidth || 760;
+    const viewTop = el.getBoundingClientRect().top;
+    let changed = false;
+    for (const node of body.querySelectorAll<HTMLElement>('[data-item-key]')) {
+      const row = rowByKey.get(node.dataset.itemKey ?? '');
+      if (!row) continue;
+      const measured = node.getBoundingClientRect().height;
+      const previous = rowHeight(row.item, width);
+      if (Math.abs(measured - previous) < 0.5) continue;
+      rememberRowHeight(row.item, width, measured);
+      changed = true;
+      if (node.getBoundingClientRect().top < viewTop) el.scrollTop += measured - previous;
+    }
+    if (changed) bumpHeights();
+    // The window is current after this commit: remember the row at the viewport's top edge, not the
+    // stale one a jump may have left behind.
+    if (!restoring.current && !jumping.current) {
+      const spot = spotAt(el);
+      rememberScroll(sid, spot);
+    }
+    scheduleRangeUpdate();
+  }, [rows, rowByKey, range, heightEpoch, scheduleRangeUpdate, sid, spotAt]);
+
+  // Put a windowed middle reopen back on its row, not on an estimated pixel offset.
+  useLayoutEffect(() => {
+    const pending = pendingAnchor.current;
+    if (!pending) return;
+    const el = scroller.current;
+    const body = content.current;
+    if (!el || !body) return;
+    const node = body.querySelector<HTMLElement>(`[data-item-key="${CSS.escape(pending.key)}"]`);
+    if (!node) {
+      // The row was edited or compacted away: fall back to the saved pixel offset.
+      if (rowByKey.has(pending.key)) return;
+      pendingAnchor.current = null;
+      el.scrollTop = Math.min(restoring.current?.top ?? 0, el.scrollHeight);
+      scheduleRangeUpdate();
+      return;
+    }
+    pendingAnchor.current = null;
+    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - pending.offset;
+    rememberPosition(el);
+    rememberScroll(sid, { ...spotAt(el), stick: false });
+    scheduleRangeUpdate();
+  }, [rows, rowByKey, range, heightEpoch, sid, spotAt, scheduleRangeUpdate]);
+
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
+    // The window follows the real offset even while a restore or a smooth jump is in flight.
+    scheduleRangeUpdate();
     const movedUp = el.scrollTop < last.current.top && el.scrollHeight >= last.current.height;
     const userScroll = hasUserScrollIntent(el);
     const gap = gapToBottom(el);
@@ -473,7 +809,7 @@ export function Transcript({ s }: { s: SessionView }) {
     else if (stick.current && !userScroll) scrollToBottom(el);
     const showLatest = stick.current || nearBottom(el);
     setAtBottom((was) => (was === showLatest ? was : showLatest));
-    rememberScroll(sid, { top: el.scrollTop, stick: stick.current });
+    rememberScroll(sid, spotAt(el));
   };
 
   const onWheel = (e: React.WheelEvent) => {
@@ -507,19 +843,42 @@ export function Transcript({ s }: { s: SessionView }) {
         onWheel={onWheel}
         onPointerDown={endRestore}
         onTouchStart={endRestore}
-        onClick={onQuoteClick}
+        onClick={(event) => {
+          if (!onCachedClick(event)) onQuoteClick(event);
+        }}
         onMouseMove={onQuoteHover}
         className="h-full overflow-y-auto"
+        data-transcript-windowed={windowing.current ? '' : undefined}
+        style={windowing.current ? { overflowAnchor: 'none' } : undefined}
       >
         <div ref={content} className="mx-auto flex w-full max-w-[786px] flex-col gap-4 px-6 pt-6 pb-4">
-          {items.map((item, i) =>
-            isPendingAsk(item) || collapse.hidden.has(item.key) ? null : (
-              <div key={item.key} data-item-key={item.key} className="transcript-item">
-                {renderItem(s.meta.id, item, items, i, view, links.targets.get(item.key), collapse.before)}
-                <QuotePins pins={links.pins.get(item.key)} />
+          {rows.map((row, i) => {
+            if (!windowing.current && i < shownFrom) return null;
+            const mounted = !windowing.current || !activeRange || (i >= activeRange.start && i < activeRange.end);
+            if (!mounted)
+              return (
+                <div
+                  key={row.item.key}
+                  data-row-spacer=""
+                  aria-hidden
+                  style={{ height: rowHeight(row.item, contentWidth) }}
+                />
+              );
+            return (
+              <div key={row.item.key} data-item-key={row.item.key} className="transcript-item">
+                {renderItem(
+                  s.meta.id,
+                  row.item,
+                  items,
+                  row.index,
+                  view,
+                  links.targets.get(row.item.key),
+                  collapse.before,
+                )}
+                <QuotePins pins={links.pins.get(row.item.key)} />
               </div>
-            ),
-          )}
+            );
+          })}
           {s.queuedPeers.map((peer, i) => (
             <PeerMessageCard
               key={`${peer.fromId}:${i}`}
