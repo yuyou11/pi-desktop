@@ -736,6 +736,29 @@
 .spark.spin {
   animation: spark-spin 1.6s linear infinite;
 }
+/* The pane placeholder while the other side mounts: the boot splash's star, at its size. */
+.switch-spark {
+  width: 92px;
+  height: 92px;
+  opacity: 0.8;
+  animation: switch-spark-pulse 1.6s ease-in-out infinite;
+}
+@keyframes switch-spark-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch-spark {
+    animation: none;
+  }
+}
 
 /* ---------------------------------------------------------------- markdown */
 /* Streamed text appears left to right: each new character drifts in from its left and fades up, so a

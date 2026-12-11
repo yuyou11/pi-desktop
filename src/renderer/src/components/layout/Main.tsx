@@ -632,6 +632,37 @@ export function Main() {
   const t = useT();
   const s = useCurrent();
   const view = useApp((st) => st.view);
+  /**
+   * Switching sides repaints the sidebar at once and leaves this pane behind a placeholder for a
+   * couple of frames: mounting the other conversation (or unmounting the previous one) is the slow
+   * part, and without the pause the whole window would stall before even the tab changed.
+   */
+  const [shownView, setShownView] = useState(view);
+  const switching = view !== shownView;
+  const targetHeavy = !!s && (s.loaded || s.items.length > 0);
+  const wasHeavy = useRef(false);
+  useEffect(() => {
+    if (!switching) wasHeavy.current = targetHeavy;
+  }, [switching, targetHeavy]);
+  const heavySwitch = switching && (targetHeavy || wasHeavy.current);
+  /** The pane of the view being left, kept mounted under the placeholder so its unmount cannot
+   *  delay the sidebar's repaint; it is replaced in the frame that mounts the new one. */
+  const heldPane = useRef<ReactNode>(null);
+  useEffect(() => {
+    if (!switching) return;
+    if (!heavySwitch) {
+      setShownView(view);
+      return;
+    }
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setShownView(view));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [switching, heavySwitch, view]);
   const creating = useApp((st) => st.creating);
   const welcomeKind = useApp((st) => st.welcomeKind);
   const customize = useApp((st) => st.customize);
@@ -687,24 +718,38 @@ export function Main() {
   ) : pluginPage ? (
     <PluginPage />
   ) : null;
+  const pane =
+    page ??
+    (s ? (
+      <Thread key={s.meta.id} s={s} />
+    ) : creating ? (
+      <CreatingThread preview={creating} />
+    ) : view === 'work' ? (
+      welcomeKind === 'work' ? (
+        <WorkWelcome />
+      ) : (
+        <ChatWelcome />
+      )
+    ) : (
+      <CodeWelcome />
+    ));
+  // A stable render remembers its pane; a switch keeps rendering that one until the new pane's
+  // commit, so the sidebar and the star paint before anything is mounted or unmounted.
+  if (!switching) heldPane.current = pane;
   return (
     <main className="flex h-full min-w-0 flex-col bg-background">
       <Header s={page ? undefined : s} title={title} />
-      <div className="flex min-h-0 flex-1 flex-col">
-        {page ??
-          (s ? (
-            <Thread key={s.meta.id} s={s} />
-          ) : creating ? (
-            <CreatingThread preview={creating} />
-          ) : view === 'work' ? (
-            welcomeKind === 'work' ? (
-              <WorkWelcome />
-            ) : (
-              <ChatWelcome />
-            )
-          ) : (
-            <CodeWelcome />
-          ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {heavySwitch ? (
+          <>
+            {heldPane.current}
+            <div aria-hidden className="absolute inset-0 z-10 grid place-items-center bg-background">
+              <span className="spark switch-spark" />
+            </div>
+          </>
+        ) : (
+          pane
+        )}
       </div>
     </main>
   );
