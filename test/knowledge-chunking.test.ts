@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { chunkText, chunkTextAsync, commonRoot, displayPath, extractFile } from '../src/agent/knowledge/chunking';
 
 const dirs: string[] = [];
@@ -63,13 +63,16 @@ describe('chunkText', () => {
 
 describe('source paths', () => {
   it('computes a common root and relative citation paths', () => {
+    // Native separators: the store keeps the OS path a folder picker returned, and posix literals
+    // would only exercise the win32 branch on the platform that lacks it.
+    const root = join(sep, 'work', 'docs');
     const sources = [
-      { path: '/work/docs/guides', kind: 'folder' as const, addedAt: 0 },
-      { path: '/work/docs/readme.md', kind: 'file' as const, addedAt: 0 },
+      { path: join(root, 'guides'), kind: 'folder' as const, addedAt: 0 },
+      { path: join(root, 'readme.md'), kind: 'file' as const, addedAt: 0 },
     ];
-    expect(commonRoot(sources)).toBe('/work/docs');
-    expect(displayPath('/work/docs', '/work/docs/guides/auth.md')).toBe('guides/auth.md');
-    expect(displayPath('/work/docs', '/elsewhere/notes.md')).toBe('notes.md');
+    expect(commonRoot(sources)).toBe(root);
+    expect(displayPath(root, join(root, 'guides', 'auth.md'))).toBe('guides/auth.md');
+    expect(displayPath(root, join(sep, 'elsewhere', 'notes.md'))).toBe('notes.md');
   });
 });
 
