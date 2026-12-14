@@ -69,6 +69,7 @@ import { useLocale, useT } from '@/lib/i18n';
 import { petVoices, previewSound } from '@/lib/sounds';
 import { resolveCodeProject } from '@/lib/code-project';
 import { applyTheme } from '@/lib/theme';
+import { prefersReducedMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { PetSprite } from '@/components/composer/Clawd';
 import { petDisplayScale } from '@/pets/packs';
@@ -515,16 +516,32 @@ export function SettingsApp() {
     const content = main?.firstElementChild;
     const anchor = document.getElementById(groupDomId(jump.group));
     if (!main || !content || !anchor) return;
-    const go = () => anchor.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+    const events = ['wheel', 'touchstart', 'pointerdown'] as const;
+    let stopped = false;
+    let follow: ResizeObserver | undefined;
+    let timer: number | undefined;
+    const go = () => {
+      if (!stopped) anchor.scrollIntoView({ block: 'start', behavior });
+    };
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      follow?.disconnect();
+      if (timer !== undefined) window.clearTimeout(timer);
+      for (const event of events) main.removeEventListener(event, stop);
+    };
     go();
     // Sections below load after the first paint (web search keys, cached lists): while the page keeps
     // growing, follow the anchor — otherwise the viewport stays where the shorter page could scroll to.
-    const follow = new ResizeObserver(go);
+    follow = new ResizeObserver(go);
     follow.observe(content);
-    const stop = setTimeout(() => follow.disconnect(), 1200);
+    timer = window.setTimeout(stop, 1200);
+    // Once the reader touches the page, their position wins over the follow.
+    for (const event of events) main.addEventListener(event, stop, { passive: true });
     return () => {
-      follow.disconnect();
-      clearTimeout(stop);
+      stop();
+      for (const event of events) main.removeEventListener(event, stop);
     };
   }, [jump]);
   const syncActiveGroup = () => {
@@ -1307,7 +1324,12 @@ export function SettingsApp() {
                         onClick={() => toggleFold(s.id)}
                         className="flex size-6 shrink-0 cursor-pointer items-center justify-center text-muted-foreground disabled:invisible"
                       >
-                        <ChevronRightIcon className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
+                        <ChevronRightIcon
+                          className={cn(
+                            'size-3.5 transition-transform motion-reduce:transition-none',
+                            open && 'rotate-90',
+                          )}
+                        />
                       </button>
                       <button
                         type="button"
@@ -1347,7 +1369,10 @@ export function SettingsApp() {
             </ul>
           </nav>
           <main ref={mainRef} onScroll={syncActiveGroup} className="min-w-0 flex-1 overflow-y-auto p-8">
-            <div key={section} className="mx-auto max-w-3xl animate-in duration-200 fade-in-0 slide-in-from-bottom-1">
+            <div
+              key={section}
+              className="mx-auto max-w-3xl duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in"
+            >
               {body}
             </div>
           </main>

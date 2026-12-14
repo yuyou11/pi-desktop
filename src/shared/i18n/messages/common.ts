@@ -1,6 +1,7 @@
 import { defineMessages } from '../define';
 
 export const common = defineMessages({
+  'common.loading': { en: 'Loading…', zh: '加载中…' },
   'kind.code': { en: 'Code', zh: 'Code' },
   'kind.work': { en: 'Work', zh: 'Work' },
   'kind.chat': { en: 'Chat', zh: 'Chat' },

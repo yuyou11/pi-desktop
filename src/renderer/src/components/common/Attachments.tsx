@@ -47,7 +47,13 @@ export function AttachmentTiles({
                 className="flex h-full min-w-0 items-center gap-2"
               >
                 {src ? (
-                  <img src={src} alt={a.name} className="h-full w-14 shrink-0 object-cover" />
+                  <img
+                    src={src}
+                    alt={a.name}
+                    className="h-full w-14 shrink-0 object-cover"
+                    loading="lazy"
+                    decoding="async"
+                  />
                 ) : (
                   <span className="flex h-full w-12 shrink-0 items-center justify-center bg-muted text-muted-foreground">
                     <FileIcon className="size-5" />

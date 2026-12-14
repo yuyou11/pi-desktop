@@ -118,24 +118,48 @@ async function runEnsure(dir: string, opts: EnsureOptions): Promise<ModelStatus>
   const splitThreshold = opts.splitThreshold ?? KB_MULTIPART_MIN_BYTES;
   await mkdir(dir, { recursive: true });
 
+  // One bar for the whole model, not one per file: a small tokenizer file
+  // finishing must not reset the readout to 0 before the weights start.
+  let grandTotal = 0;
+  let completed = 0;
+  for (const file of KB_MODEL_FILES) {
+    const dest = join(dir, file);
+    const present = fileSize(dest);
+    const big = file.endsWith('.onnx');
+    if (present > 0 && (!big || present >= minOnnxBytes)) {
+      grandTotal += present;
+      completed += present;
+      continue;
+    }
+    for (const mirror of mirrors) {
+      const size = await probeSize(`${mirror}/${KB_MODEL_ID}/resolve/main/${file}`, opts.signal);
+      if (size) {
+        grandTotal += size;
+        break;
+      }
+    }
+  }
+
   let speed = 0;
   let lastBytes = 0;
   let lastAt = Date.now();
 
   const report = (file: string, done: number, total: number, phase: DownloadProgress['phase'] = 'downloading') => {
+    const overall = completed + done;
+    const overallTotal = grandTotal || total;
     const now = Date.now();
     const dt = now - lastAt;
     if (dt >= 300) {
-      const instant = ((done - lastBytes) * 1000) / dt;
+      const instant = ((overall - lastBytes) * 1000) / dt;
       // Exponential moving average keeps the readout from jumping around.
       speed = speed === 0 ? instant : speed * 0.7 + instant * 0.3;
-      lastBytes = done;
+      lastBytes = overall;
       lastAt = now;
     }
     opts.onProgress?.({
       file,
-      done,
-      total,
+      done: overall,
+      total: overallTotal,
       bytesPerSecond: Math.max(0, speed),
       connections: phase === 'assembling' ? 0 : connections,
       phase,
@@ -172,6 +196,7 @@ async function runEnsure(dir: string, opts: EnsureOptions): Promise<ModelStatus>
         `model download failed for ${file}: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
       );
     }
+    completed += fileSize(dest);
   }
 
   return modelStatus(dir, minOnnxBytes);

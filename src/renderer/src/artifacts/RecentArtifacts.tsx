@@ -6,7 +6,7 @@ import { useT } from '@/lib/i18n';
 import { ago } from '@/lib/format';
 import { showArtifacts } from '@/store/actions';
 import { subscribeResource } from '@/store/resources';
-import { Thumbnail } from './ArtifactsPage';
+import { Thumbnail } from './Thumbnail';
 
 const RECENT_COUNT = 3;
 

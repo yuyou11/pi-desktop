@@ -1,5 +1,5 @@
+import { useSyncExternalStore } from 'react';
 import { t } from './i18n';
-import { useEffect, useState } from 'react';
 
 const RELATIVE_TIME_REFRESH_MS = 30_000;
 
@@ -19,13 +19,39 @@ export function ago(at: number, long = false) {
   return long ? t(d === 1 ? 'ago.dayOne' : 'ago.dayOther', { n: d }) : t('ago.dayShort', { n: d });
 }
 
+// Every relative timestamp on the page shares one clock: the first subscriber
+// starts the interval, the last one stops it. Publishing pauses while hidden.
+const agoListeners = new Set<() => void>();
+let agoNow = Date.now();
+let agoTimer: number | null = null;
+
+function refreshAgo() {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  agoNow = Date.now();
+  for (const listener of agoListeners) listener();
+}
+
+function subscribeAgo(listener: () => void) {
+  agoListeners.add(listener);
+  if (agoListeners.size === 1) {
+    agoNow = Date.now();
+    agoTimer = window.setInterval(refreshAgo, RELATIVE_TIME_REFRESH_MS);
+  }
+  return () => {
+    agoListeners.delete(listener);
+    if (agoListeners.size > 0) return;
+    if (agoTimer !== null) {
+      window.clearInterval(agoTimer);
+      agoTimer = null;
+    }
+  };
+}
+
+const readAgoNow = () => agoNow;
+
 /** Keep a relative timestamp current while its component stays mounted. */
 export function useAgo(at: number, long = false) {
-  const [, refresh] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => refresh((n) => n + 1), RELATIVE_TIME_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, []);
+  useSyncExternalStore(subscribeAgo, readAgoNow, readAgoNow);
   return ago(at, long);
 }
 

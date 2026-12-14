@@ -10,6 +10,7 @@ import { playSound } from '@/lib/sounds';
 import { SheetPetSprite } from '@/pets/SheetPetSprite';
 import { animDuration, type PetTap, type TapSide } from '@/pets/anim';
 import { petDisplayScale, sheetPack } from '@/pets/packs';
+import { useReducedMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/store/app';
 import type { SessionView } from '@/store/types';
@@ -49,7 +50,6 @@ const EDGE = 16;
 const SPEED = 30; // px per second
 const AIR_SPEED = 48; // px per second while hopping
 const NEAR = 4; // px: closer than this to its goal counts as already there
-const BLOCK_POLL_MS = 250;
 const DRAG_THRESHOLD = 3; // px of pointer travel before a press becomes a drag
 const JOY_MS = 1400; // how long a double-click reaction lasts
 /** After a poke strip ends, how long the pet stays put before it may wander off again. */
@@ -65,6 +65,9 @@ const LEDGE_GAP = 8; // buttons closer than this form one ledge
 /** How far above its floor a held pet has to be before it counts as floating. */
 const FLOAT_EPSILON = 1;
 const MIN_LEDGE = 2; // px: lower than this is no ledge at all
+/** Mark the composer's own wrapper: the pet watches these markers with observers instead of polling the document. */
+export const PET_ZONE_ATTR = 'data-pet-zone';
+export const PET_ZONE = { [PET_ZONE_ATTR]: '' };
 /** Mark an element that floats over the composer so the pet keeps clear of it. */
 export const PET_BLOCK_ATTR = 'data-pet-block';
 /** Mark an element sitting above the composer that the pet can hop onto and walk along (chips, the PR bar). */
@@ -73,9 +76,6 @@ export const PET_GROUND = { [PET_GROUND_ATTR]: '' };
 /** Mark a card docked above the composer: the pet moves up to stand on its top edge instead of covering it. */
 export const PET_PERCH_ATTR = 'data-pet-perch';
 export const PET_PERCH = { [PET_PERCH_ATTR]: '' };
-const PERCH_POLL_MS = 250;
-
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The rightmost spot (left offset) the pet may stand on: the composer's width minus whatever floats over it. */
 function walkMax(track: HTMLElement, edge: number) {
@@ -145,6 +145,7 @@ function usePatrol(
   /** How much taller than the standard pet this skin is drawn; the edge margin grows with it. */
   scale: number,
 ) {
+  const still = useReducedMotion();
   const edge = EDGE * scale;
   const body = useRef<Body>({ x: null, y: 0, vy: 0, air: false, facing: -1 });
   const [gait, setGait] = useState<Gait>({ facing: -1, walking: false, arrived: false });
@@ -160,7 +161,6 @@ function usePatrol(
     if (!enabled || !el || !node || held || paused) return;
     if (pinnedFor.current !== working) pinnedFor.current = null;
     const pinned = pinnedFor.current === working;
-    const still = reducedMotion();
     const b = body.current;
     let goal: number | null = null;
     let onArrive: (() => void) | undefined;
@@ -283,17 +283,64 @@ function usePatrol(
       if (!working && !still) timer = setTimeout(wander, 1500 + Math.random() * 2000);
       wake();
     }
-    const observer = new ResizeObserver(check);
-    observer.observe(el);
-    const poll = setInterval(check, BLOCK_POLL_MS);
+    const zone = el.closest<HTMLElement>(`[${PET_ZONE_ATTR}]`) ?? document.body;
+    const markerSelector = `[${PET_BLOCK_ATTR}],[${PET_GROUND_ATTR}]`;
+    const resize = new ResizeObserver(check);
+    resize.observe(el);
+    // A marker's own size changes reach `check` through the shared ResizeObserver. Position-only moves
+    // come from class/style or marker attribute changes on the marker itself.
+    const targets = new Map<Element, MutationObserver>();
+    const syncTargets = () => {
+      const current = new Set<Element>(zone.querySelectorAll(markerSelector));
+      for (const [target, observer] of targets) {
+        if (current.has(target)) continue;
+        resize.unobserve(target);
+        observer.disconnect();
+        targets.delete(target);
+      }
+      for (const target of current) {
+        if (targets.has(target)) continue;
+        resize.observe(target);
+        const observer = new MutationObserver(check);
+        observer.observe(target, { attributes: true });
+        targets.set(target, observer);
+      }
+    };
+    const markerChanges = new MutationObserver((records) => {
+      let changed = false;
+      for (const record of records) {
+        if (record.type === 'attributes') {
+          changed = true;
+          break;
+        }
+        for (const node of [...record.addedNodes, ...record.removedNodes]) {
+          if (node instanceof Element && (node.matches(markerSelector) || node.querySelector(markerSelector))) {
+            changed = true;
+            break;
+          }
+        }
+        if (changed) break;
+      }
+      if (!changed) return;
+      syncTargets();
+      check();
+    });
+    syncTargets();
+    markerChanges.observe(zone, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [PET_BLOCK_ATTR, PET_GROUND_ATTR],
+    });
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
-      clearInterval(poll);
-      observer.disconnect();
+      markerChanges.disconnect();
+      resize.disconnect();
+      for (const observer of targets.values()) observer.disconnect();
       setGait((p) => ({ ...p, walking: false, arrived: false }));
     };
-  }, [enabled, working, paused, held, track, pos, edge]);
+  }, [enabled, working, paused, held, track, pos, edge, still]);
 
   const grab = () => setHeld(true);
   /** Follow the pointer: `toLeft` and `wantedBottom` are the pet's own coordinates (px, bottom above the composer). */
@@ -569,22 +616,57 @@ export function Clawd({ mood }: { mood: Mood }) {
       const lift = perch && box ? Math.max(0, box.getBoundingClientRect().top - perch.getBoundingClientRect().top) : 0;
       el.style.bottom = lift ? `calc(100% + ${lift}px)` : '';
     };
-    measure();
-    // The card animates its height: follow it every frame instead of waiting for the next poll.
-    const observer = new ResizeObserver(measure);
-    let watched: Element | null = null;
-    const poll = setInterval(() => {
+    const zone = track.current?.closest<HTMLElement>(`[${PET_ZONE_ATTR}]`) ?? document.body;
+    const container = zone === document.body ? zone : (zone.parentElement ?? zone);
+    const resize = new ResizeObserver(measure);
+    const watchedChildren = new Set<Element>();
+    let watchedPerch: Element | null = null;
+    const sync = () => {
       const perch = document.querySelector(`[${PET_PERCH_ATTR}]`);
-      if (perch !== watched) {
-        if (watched) observer.unobserve(watched);
-        if (perch) observer.observe(perch);
-        watched = perch;
+      if (perch !== watchedPerch) {
+        if (watchedPerch) resize.unobserve(watchedPerch);
+        if (perch) resize.observe(perch);
+        watchedPerch = perch;
       }
+      // The wrapper and the slots above it (AskDock, BrowserTaskDock) decide the lift; observe their
+      // size changes instead of measuring on a timer.
+      const next = new Set<Element>(container.children);
+      if (perch) next.add(perch);
+      for (const child of watchedChildren) {
+        if (next.has(child)) continue;
+        resize.unobserve(child);
+        watchedChildren.delete(child);
+      }
+      for (const child of next) {
+        if (watchedChildren.has(child)) continue;
+        resize.observe(child);
+        watchedChildren.add(child);
+      }
+    };
+    measure();
+    sync();
+    // A slot above the composer mounting (the dock card, the docked question) changes the lift even when
+    // the perch itself does not resize.
+    const childChanges = new MutationObserver(() => {
+      sync();
       measure();
-    }, PERCH_POLL_MS);
+    });
+    childChanges.observe(container, { childList: true });
+    // Marker toggles are rare, so observing this one attribute across the document is cheaper than
+    // polling every composer.
+    const perchAttributes = new MutationObserver(() => {
+      sync();
+      measure();
+    });
+    perchAttributes.observe(document.body, {
+      attributes: true,
+      attributeFilter: [PET_PERCH_ATTR],
+      subtree: true,
+    });
     return () => {
-      clearInterval(poll);
-      observer.disconnect();
+      childChanges.disconnect();
+      perchAttributes.disconnect();
+      resize.disconnect();
     };
   }, []);
   if (!enabled) return null;
@@ -679,7 +761,7 @@ export function Clawd({ mood }: { mood: Mood }) {
         }}
       >
         {greeting && (
-          <div className="pointer-events-none absolute bottom-full left-1/2 mb-1 w-max max-w-[220px] -translate-x-1/2 animate-in rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md duration-300 fade-in-0 slide-in-from-bottom-1">
+          <div className="pointer-events-none absolute bottom-full left-1/2 mb-1 w-max max-w-[220px] -translate-x-1/2 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md duration-300 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
             {greeting}
           </div>
         )}

@@ -30,6 +30,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { call, errText } from '@/lib/api';
 import { t, useT } from '@/lib/i18n';
+import { prefersReducedMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { API_LABELS, agoLabel, modelMetaLine } from './model-format';
 
@@ -157,7 +158,11 @@ export function EndpointDialog({
 
   // A model's parameters open below its row, often past the bottom of the dialog: bring them into view.
   useEffect(() => {
-    if (editingModel) editingRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (editingModel)
+      editingRef.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
   }, [editingModel]);
 
   const apiOptions = useMemo(() => {

@@ -7,7 +7,7 @@ import { t as tr, useT } from '@/lib/i18n';
 import { fname } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { openSession } from '@/store/actions';
-import { useApp } from '@/store/app';
+import { useSessionSummaries } from '@/store/app';
 import { subscribeResource } from '@/store/resources';
 import {
   activityLevels,
@@ -98,7 +98,8 @@ function Stat({
 
 export function ActivityPage() {
   const t = useT();
-  const sessions = useApp((s) => s.sessions);
+  const summaries = useSessionSummaries();
+  const sessions = useMemo(() => new Map(summaries.map((s) => [s.meta.id, s])), [summaries]);
   const [log, setLog] = useState<ActivityLog | null>(null);
   const [range, setRange] = useState<(typeof RANGES)[number]['id']>('26');
   const [selected, setSelected] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export function ActivityPage() {
 
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto space-y-4 max-w-4xl animate-in px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1">
+      <div className="mx-auto space-y-4 max-w-4xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
         <div>
           <div className="flex items-center gap-3">
             <Segmented
@@ -246,7 +247,7 @@ export function ActivityPage() {
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {day?.sessions.map((id) => {
-                      const s = sessions[id];
+                      const s = sessions.get(id);
                       return (
                         <button
                           key={id}

@@ -24,7 +24,12 @@ const QUOTE_START = /^ {0,3}>/;
 const INDENTED_CODE = /^(?: {4}|\t)/;
 
 /** Link reference definitions resolve across the whole document, so a split could leave `[label]` unresolved. */
-const LINK_DEFINITION = /^ {0,3}\[[^\]]*\]:/;
+const LINK_DEFINITION = /^ {0,3}\[[^\]]*\]:/m;
+
+/** True when the text defines a link reference, which only the whole document can resolve. */
+export function hasLinkReferenceDefinitions(text: string): boolean {
+  return LINK_DEFINITION.test(text);
+}
 
 const FENCE = /^(`{3,}|~{3,})/;
 
@@ -61,14 +66,12 @@ function groupBlocks(blocks: string[]): string[] {
   return grouped;
 }
 
-/**
- * Split markdown into blocks that can be parsed separately with the same result.
- * Returns `[text]` whenever the text is short or contains something that spans blocks.
- */
-export function splitMarkdown(text: string): string[] {
-  const lines = text.split('\n');
-  if (text.length < MARKDOWN_BLOCK_MIN_CHARS || lines.some((line) => LINK_DEFINITION.test(line))) return [text];
+/** A live reply that defines link references cannot be split, so it updates at a slower pace. */
+export const MARKDOWN_LINK_DEFINITION_RENDER_MS = 500;
 
+/** Split at the safe boundaries in `text`; the whole-document fallbacks are handled by callers. */
+function splitBlocks(text: string): string[] {
+  const lines = text.split('\n');
   const blocks: string[] = [];
   let block: string[] = [];
   let fence: string | null = null;
@@ -117,4 +120,52 @@ export function splitMarkdown(text: string): string[] {
   }
   flush();
   return groupBlocks(blocks);
+}
+
+/**
+ * Split markdown into blocks that can be parsed separately with the same result.
+ * Returns `[text]` whenever the text is short or contains something that spans blocks.
+ */
+export function splitMarkdown(text: string): string[] {
+  if (text.length < MARKDOWN_BLOCK_MIN_CHARS || hasLinkReferenceDefinitions(text)) return [text];
+  return splitBlocks(text);
+}
+
+export interface MarkdownBlockState {
+  /** The text the blocks were split from. */
+  text: string;
+  blocks: string[];
+  /** False while the text is still rendered as one block (short text or link references). */
+  split: boolean;
+}
+
+/**
+ * Split a reply that only ever grows at the end: the blocks before the last one are safe
+ * boundaries that appending text cannot change, so they are kept as they are and only the last
+ * block is split again with the new tail. Replaced text falls back to a full split.
+ */
+export function splitMarkdownIncremental(text: string, previous?: MarkdownBlockState): MarkdownBlockState {
+  if (previous?.text === text) return previous;
+  if (text.length < MARKDOWN_BLOCK_MIN_CHARS || hasLinkReferenceDefinitions(text))
+    return { text, blocks: [text], split: false };
+  if (!previous?.split || !text.startsWith(previous.text)) return { text, blocks: splitBlocks(text), split: true };
+  const last = previous.blocks[previous.blocks.length - 1];
+  const start = last ? previous.text.lastIndexOf(last) : -1;
+  if (start < 0) return { text, blocks: splitBlocks(text), split: true };
+  const tail = previous.text.slice(start) + text.slice(previous.text.length);
+  return { text, blocks: [...previous.blocks.slice(0, -1), ...splitBlocks(tail)], split: true };
+}
+
+/**
+ * True when a code node's markdown source is a fenced block without its closing fence.
+ * Indented code (which has no fence) returns false; the caller checks that nothing follows the node.
+ */
+export function isUnclosedFence(source: string): boolean {
+  const lines = source.split('\n');
+  const opening = FENCE.exec(stripQuotes(lines[0] ?? '').trimStart());
+  if (!opening) return false;
+  for (let i = 1; i < lines.length; i += 1) {
+    if (closesFence(stripQuotes(lines[i]).trimStart(), opening[1])) return false;
+  }
+  return true;
 }

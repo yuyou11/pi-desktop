@@ -1,12 +1,47 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
-import type { KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
-import { KB_MODEL_ID, KB_VECTOR_DIM, kbModelDir } from './constants';
-import { indexKnowledgeBase, type IndexResult } from './indexer';
+import { mkdirSync, rmSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
+import { join, relative, resolve, sep, isAbsolute } from 'node:path';
+import type {
+  KnowledgeBase,
+  KnowledgeBaseDetail,
+  KnowledgeDirectory,
+  KnowledgeDraft,
+  KnowledgeImport,
+  KnowledgeModelStatus,
+  KnowledgePatch,
+  KnowledgeProgress,
+  KnowledgeSearchRequest,
+  KnowledgeSource,
+} from '@shared/knowledge';
+import { KNOWLEDGE_TOP_K } from '@shared/knowledge';
+import { createEmbedder, type Embedder } from './embed-client';
+import {
+  KB_CHUNKS_FILE,
+  KB_META_FILE,
+  KB_MODEL_ID,
+  KB_PROGRESS_INTERVAL_MS,
+  KB_VECTOR_DIM,
+  KB_VECTORS_FILE,
+  kbModelDir,
+  kbRawDir,
+} from './constants';
+import { importInto, planImport, uniqueName } from './import';
+import { indexKnowledgeBase, type IndexOptions, type IndexResult } from './indexer';
 import { ensureModel, modelStatus } from './model';
-import { searchKnowledge, type KnowledgeHit, invalidateKbCache } from './search';
-import { newKnowledgeBase, readKbData, readRegistry, writeRegistry, type KnowledgeBase } from './store';
+import { invalidateKbCache, searchKnowledge, type KnowledgeHit } from './search';
+import {
+  kbDir,
+  kbFiles,
+  newKnowledgeBase,
+  writeKbData,
+  normalizeSettings,
+  readKbData,
+  readKbMeta,
+  readRegistry,
+  writeRegistry,
+  type KnowledgeBase as StoredBase,
+} from './store';
 
 export interface KnowledgeEvents {
   progress(update: KnowledgeProgress): void;
@@ -15,90 +50,329 @@ export interface KnowledgeEvents {
 }
 
 /**
- * Owns the knowledge-base registry and the (single at a time) indexing job.
- * Every mutation persists the registry before emitting `changed`, so views that
- * re-read on the signal always see the written state.
+ * Owns the knowledge-base registry, the shared embedding process and the
+ * indexing / importing jobs. Every mutation persists the registry before
+ * emitting `changed`, so views that re-read on the signal always see the
+ * written state.
+ *
+ * A base's sources are copies under its own `raw/` folder (Cherry Studio's
+ * layout), not references to the user's folders: importing never moves or
+ * edits the originals, and deleting a base removes only those copies.
  */
 export class KnowledgeManager {
-  private bases: KnowledgeBase[];
+  private bases: StoredBase[];
   private jobs = new Map<string, AbortController>();
+  private importing = new Set<string>();
+  private searches = new Map<string, AbortController>();
+  private progressSlots = new Map<
+    string,
+    { latest: KnowledgeProgress; timer: ReturnType<typeof setTimeout> | null; lastSentAt: number }
+  >();
+  private importQueue: Promise<unknown> = Promise.resolve();
+  private downloading: Promise<KnowledgeModelStatus> | null = null;
+  private readonly embedder: Embedder;
 
   constructor(
     private readonly dataDir: string,
     private readonly events: KnowledgeEvents,
   ) {
     this.bases = readRegistry(dataDir);
+    this.embedder = createEmbedder(dataDir);
+  }
+
+  /**
+   * Copy a registry written by the in-place version (one external folder, or
+   * absolute source paths) into the managed `raw/` layout. Runs before the
+   * host answers its first call, so no view ever sees the old shape.
+   */
+  async init(): Promise<void> {
+    let changed = false;
+    for (const base of this.bases) {
+      const legacy = (base as { legacy?: boolean }).legacy === true;
+      const absolute = base.sources.some((source) => isAbsolute(source.path));
+      if (!legacy && !absolute) continue;
+      changed = true;
+      const sources: KnowledgeSource[] = [];
+      const failed: string[] = [];
+      for (const source of base.sources) {
+        if (!isAbsolute(source.path)) {
+          sources.push(source);
+          continue;
+        }
+        try {
+          const plan = await planImport({ path: source.path, kind: source.kind });
+          const name = await uniqueName(kbRawDir(this.dataDir, base.id), plan.name);
+          sources.push(await importInto(kbRawDir(this.dataDir, base.id), plan, name));
+        } catch (err) {
+          failed.push(`${source.path}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      base.sources = sources;
+      delete (base as { legacy?: boolean }).legacy;
+      delete (base as { path?: string }).path;
+      base.fileCount = 0;
+      base.chunkCount = 0;
+      base.lastIndexedAt = null;
+      base.model = null;
+      base.dim = null;
+      base.updatedAt = Date.now();
+      base.error = failed.length
+        ? `Could not import ${failed.join('; ')}. Add the sources again.`
+        : sources.length > 0
+          ? 'Sources moved into the knowledge base; rebuild the index.'
+          : 'No sources left; add files or a folder again.';
+      // Index files from the old layout point outside raw/ and must not be searched.
+      rmSync(join(kbDir(this.dataDir, base.id), KB_CHUNKS_FILE), { force: true });
+      rmSync(join(kbDir(this.dataDir, base.id), KB_VECTORS_FILE), { force: true });
+      rmSync(join(kbDir(this.dataDir, base.id), KB_META_FILE), { force: true });
+      invalidateKbCache(base.id);
+    }
+    if (changed) this.persist();
   }
 
   list(): KnowledgeBase[] {
-    return this.bases.map((base) => ({ ...base, indexing: this.jobs.has(base.id) }));
+    return this.bases.map((base) => ({
+      ...base,
+      sources: [...base.sources],
+      indexing: this.jobs.has(base.id) || this.importing.has(base.id),
+    }));
   }
 
   get(id: string): KnowledgeBase | undefined {
     const base = this.bases.find((b) => b.id === id);
-    return base ? { ...base, indexing: this.jobs.has(base.id) } : undefined;
+    return base
+      ? { ...base, sources: [...base.sources], indexing: this.jobs.has(base.id) || this.importing.has(base.id) }
+      : undefined;
   }
 
   isIndexing(id: string): boolean {
-    return this.jobs.has(id);
+    return this.jobs.has(id) || this.importing.has(id);
   }
 
-  create(path: string, name?: string): KnowledgeBase {
-    const target = resolve(path);
-    if (!existsSync(target) || !statSync(target).isDirectory()) {
-      throw new Error(`Not a folder: ${target}`);
-    }
-    if (this.bases.some((b) => b.path === target)) {
-      throw new Error(`Already a knowledge base: ${target}`);
-    }
-    const base = newKnowledgeBase(`kb_${randomUUID().slice(0, 8)}`, name?.trim() || basename(target), target);
+  /** One directory of imported files, with the index stats known for files. */
+  async browse(id: string, dir = ''): Promise<KnowledgeDirectory> {
+    this.require(id);
+    const clean = dir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const raw = kbRawDir(this.dataDir, id);
+    const target = safeJoin(raw, clean);
+    const info = await stat(target).catch(() => null);
+    if (!info?.isDirectory()) throw new Error(`Unknown folder: ${clean}`);
+    const meta = await readKbMeta(this.dataDir, id);
+    const indexed = new Map((meta?.files ?? []).map((file) => [file.source, file]));
+    const dirents = await readdir(target, { withFileTypes: true });
+    const entries = await Promise.all(
+      dirents
+        .filter((entry) => !entry.name.startsWith('.'))
+        .map(async (entry) => {
+          const rel = clean ? `${clean}/${entry.name}` : entry.name;
+          if (entry.isDirectory()) return { name: entry.name, path: rel, kind: 'folder' as const };
+          if (!entry.isFile()) return null;
+          const record = indexed.get(join(target, entry.name));
+          const size =
+            record?.size ??
+            (await stat(join(target, entry.name))
+              .then((s) => s.size)
+              .catch(() => 0));
+          return {
+            name: entry.name,
+            path: rel,
+            kind: 'file' as const,
+            size,
+            chunks: record?.chunks ?? 0,
+            error: record?.error,
+          };
+        }),
+    );
+    const parent = clean ? clean.split('/').slice(0, -1).join('/') : null;
+    return {
+      path: clean,
+      parent,
+      entries: entries
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+        .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'folder' ? -1 : 1)),
+    };
+  }
+
+  /** A base's detail: its files come from the last completed index. */
+  async detail(id: string): Promise<KnowledgeBaseDetail> {
+    const base = this.get(id);
+    if (!base) throw new Error(`Unknown knowledge base: ${id}`);
+    return { base, files: kbFiles(await readKbMeta(this.dataDir, id)) };
+  }
+
+  async create(draft: KnowledgeDraft): Promise<KnowledgeBase> {
+    const name = draft.name.trim();
+    if (!name) throw new Error('Name cannot be empty');
+    const base = newKnowledgeBase(`kb_${randomUUID().slice(0, 8)}`, name, []);
     this.bases.push(base);
+    mkdirSync(kbRawDir(this.dataDir, base.id), { recursive: true });
     this.persist();
-    return { ...base };
+    if (draft.imports?.length) await this.addSources(base.id, draft.imports);
+    return this.get(base.id)!;
   }
 
-  update(id: string, patch: { name?: string }): KnowledgeBase {
+  async update(id: string, patch: KnowledgePatch): Promise<KnowledgeBase> {
     const base = this.require(id);
     if (patch.name !== undefined) {
       const name = patch.name.trim();
       if (!name) throw new Error('Name cannot be empty');
       base.name = name;
     }
+    if (patch.settings) {
+      const before = base.settings;
+      base.settings = normalizeSettings({ ...base.settings, ...patch.settings });
+      if (
+        base.lastIndexedAt &&
+        (before.chunkSize !== base.settings.chunkSize || before.chunkOverlap !== base.settings.chunkOverlap)
+      ) {
+        base.error = 'Chunking changed; rebuild the index.';
+      }
+    }
     base.updatedAt = Date.now();
     this.persist();
-    return { ...base };
+    return this.get(id)!;
+  }
+
+  /** Copy files / folders into the base; the originals are left untouched. */
+  async addSources(id: string, imports: KnowledgeImport[]): Promise<KnowledgeBase> {
+    this.require(id);
+    if (this.jobs.has(id)) throw new Error('Indexing is running; wait for it to finish');
+    const run = async () => {
+      const base = this.require(id);
+      const raw = kbRawDir(this.dataDir, base.id);
+      for (const input of imports) {
+        const origin = resolve(input.path);
+        const existing = base.sources.find((source) => source.origin === origin);
+        const plan = await planImport(input);
+        // Picking the same external path again refreshes its copy instead of
+        // creating a duplicate.
+        const name = existing?.path ?? (await uniqueName(raw, plan.name));
+        const source = await importInto(
+          raw,
+          plan,
+          name,
+          (progress) =>
+            this.emitProgress({
+              kbId: id,
+              kind: 'import',
+              phase: 'copying',
+              done: progress.done,
+              total: progress.total,
+              file: progress.file,
+            }),
+          Boolean(existing),
+        );
+        if (existing) existing.addedAt = Date.now();
+        else base.sources.push(source);
+        base.updatedAt = Date.now();
+        if (plan.truncated) base.error = 'File cap reached; only the first files were imported.';
+        else if (base.lastIndexedAt) base.error = 'Sources changed; rebuild the index.';
+        this.persist();
+      }
+      return this.get(id)!;
+    };
+    this.importing.add(id);
+    // The list/detail views show the import as soon as it starts, not only when
+    // the first copied file has finished.
+    this.events.changed();
+    const next = this.importQueue.then(run, run);
+    this.importQueue = next.catch(() => undefined);
+    try {
+      return await next;
+    } finally {
+      this.importing.delete(id);
+      this.events.changed();
+    }
+  }
+
+  /** Remove one imported file or folder, its copy and its indexed chunks. */
+  async removeSource(id: string, path: string): Promise<KnowledgeBase> {
+    const base = this.require(id);
+    if (this.jobs.has(id) || this.importing.has(id)) throw new Error('Indexing or importing is running');
+    const source = base.sources.find((item) => item.path === path);
+    if (!source) throw new Error('Source is not part of this knowledge base');
+    const target = safeJoin(kbRawDir(this.dataDir, id), source.path);
+    rmSync(target, { recursive: true, force: true });
+    base.sources = base.sources.filter((item) => item !== source);
+    base.excluded = base.excluded.filter((item) => !isInside(target, item));
+    await this.dropIndexed(id, (chunk) => isInside(target, chunk.source));
+    base.updatedAt = Date.now();
+    this.persist();
+    return this.get(id)!;
+  }
+
+  /** Remove one copied file without dropping the folder that contains it. */
+  async removeFile(id: string, path: string): Promise<KnowledgeBase> {
+    const base = this.require(id);
+    if (this.jobs.has(id) || this.importing.has(id)) throw new Error('Indexing or importing is running');
+    const raw = kbRawDir(this.dataDir, id);
+    const target = isAbsolute(path) ? resolve(path) : safeJoin(raw, path);
+    if (target === resolve(raw)) throw new Error('File is outside this knowledge base');
+    if (!isInside(raw, target)) throw new Error('File is outside this knowledge base');
+    rmSync(target, { force: true });
+    base.sources = base.sources.filter((source) => !(source.kind === 'file' && safeJoin(raw, source.path) === target));
+    if (!base.excluded.includes(target)) base.excluded.push(target);
+    await this.dropIndexed(id, (chunk) => chunk.source === target);
+    base.updatedAt = Date.now();
+    this.persist();
+    return this.get(id)!;
   }
 
   remove(id: string): void {
     this.require(id);
+    if (this.importing.has(id)) throw new Error('Import is still running');
     this.cancel(id);
-    this.bases = this.bases.filter((b) => b.id !== id);
+    this.bases = this.bases.filter((base) => base.id !== id);
     invalidateKbCache(id);
+    rmSync(kbDir(this.dataDir, id), { recursive: true, force: true });
     this.persist();
   }
 
-  /** Start a full rebuild; resolves when the job finishes (the IPC handler does not wait). */
-  async index(id: string, opts: { embed?: (texts: string[]) => Promise<number[][]> } = {}): Promise<IndexResult> {
-    const base = this.require(id);
+  /** Start a rebuild; resolves when the job finishes. */
+  async index(id: string, opts: { force?: boolean; embed?: IndexOptions['embed'] } = {}): Promise<IndexResult> {
     if (this.jobs.has(id)) throw new Error('Indexing already running');
+    // A model already downloading in this process owns the weight files; wait
+    // for it instead of letting the worker download the same files too.
+    if (this.downloading) await this.downloading;
+    // An import that is still copying files would race the walk below.
+    if (this.importing.has(id)) await this.importQueue;
+    const current = this.require(id);
+    const base = {
+      ...current,
+      sources: [...current.sources],
+      excluded: [...current.excluded],
+      settings: { ...current.settings },
+    };
     const controller = new AbortController();
     this.jobs.set(id, controller);
+    this.events.changed();
+
     const emit = (progress: Omit<KnowledgeProgress, 'kbId' | 'kind'>) =>
-      this.events.progress({ kbId: id, kind: 'index', ...progress });
+      this.emitProgress({ kbId: id, kind: 'index', ...progress });
+
+    const embed: IndexOptions['embed'] =
+      opts.embed ??
+      ((texts, onBatch, onDownload) =>
+        this.embedder.documents(texts, {
+          signal: controller.signal,
+          onBatch,
+          onProgress: onDownload,
+        }));
 
     try {
       const result = await indexKnowledgeBase(this.dataDir, base, {
         signal: controller.signal,
-        embed: opts.embed,
-        onProgress: (p) => emit({ phase: p.phase, done: p.done, total: p.total, file: p.file }),
-        onDownload: (p) =>
+        force: opts.force,
+        embed,
+        onProgress: (progress) => emit(progress),
+        onDownload: (progress) =>
           emit({
-            phase: p.phase,
-            done: p.done,
-            total: p.total,
-            file: p.file,
-            bytesPerSecond: p.bytesPerSecond,
-            connections: p.connections,
+            phase: progress.phase === 'assembling' ? 'assembling' : 'downloading',
+            done: progress.done,
+            total: progress.total,
+            file: progress.file,
+            bytesPerSecond: progress.bytesPerSecond,
+            connections: progress.connections,
           }),
       });
       const fresh = this.require(id);
@@ -108,14 +382,22 @@ export class KnowledgeManager {
       fresh.updatedAt = Date.now();
       fresh.model = KB_MODEL_ID;
       fresh.dim = KB_VECTOR_DIM;
-      fresh.error = null;
+      const problems = [
+        ...result.errors.map((error) => `${error.file}: ${error.message}`),
+        ...(result.truncated ? ['File cap reached; only the first files were indexed'] : []),
+        ...result.missing.map((path) => `Missing source: ${path}`),
+      ];
+      fresh.error = problems.length > 0 ? problems.slice(0, 3).join('; ') : null;
       this.persist();
       return result;
     } catch (err) {
-      const fresh = this.require(id);
-      fresh.error = err instanceof Error ? err.message : String(err);
-      fresh.updatedAt = Date.now();
-      this.persist();
+      // A cancelled run leaves the previous index and its stats untouched.
+      if (!controller.signal.aborted) {
+        const fresh = this.require(id);
+        fresh.error = err instanceof Error ? err.message : String(err);
+        fresh.updatedAt = Date.now();
+        this.persist();
+      }
       throw err;
     } finally {
       this.jobs.delete(id);
@@ -124,29 +406,31 @@ export class KnowledgeManager {
   }
 
   cancel(id: string): void {
+    // The job removes itself in its `finally`; deleting it here would let a
+    // second run start before the first one finished unwinding.
     this.jobs.get(id)?.abort();
-    this.jobs.delete(id);
   }
 
   modelStatus(): KnowledgeModelStatus {
     return modelStatus(kbModelDir(this.dataDir));
   }
 
-  /** Download the shared model; progress goes to `onProgress`. */
+  /** Download the shared model; progress goes to `events.progress`. */
   async downloadModel(): Promise<KnowledgeModelStatus> {
+    if (this.jobs.size > 0 || this.importing.size > 0) {
+      throw new Error('Indexing or importing is running; the model downloads with it');
+    }
+    if (this.downloading) return this.downloading;
+    this.downloading = this.runDownload().finally(() => {
+      this.downloading = null;
+    });
+    return this.downloading;
+  }
+
+  private async runDownload(): Promise<KnowledgeModelStatus> {
     const dir = kbModelDir(this.dataDir);
     await ensureModel(dir, {
-      onProgress: (p) =>
-        this.events.progress({
-          kbId: null,
-          kind: 'download',
-          phase: p.phase,
-          done: p.done,
-          total: p.total,
-          file: p.file,
-          bytesPerSecond: p.bytesPerSecond,
-          connections: p.connections,
-        }),
+      onProgress: (progress) => this.emitProgress({ kbId: null, kind: 'download', ...progress }),
     });
     this.events.changed();
     return this.modelStatus();
@@ -155,10 +439,54 @@ export class KnowledgeManager {
   async search(
     ids: string[],
     query: string,
-    opts: { topK?: number; signal?: AbortSignal; embed?: (query: string) => Promise<number[]> } = {},
+    opts: {
+      topK?: number;
+      minScore?: number;
+      signal?: AbortSignal;
+      embed?: (query: string) => Promise<ArrayLike<number>>;
+    } = {},
   ): Promise<KnowledgeHit[]> {
-    const selected = ids.map((id) => this.bases.find((b) => b.id === id)).filter((b): b is KnowledgeBase => Boolean(b));
-    return searchKnowledge(this.dataDir, selected, query, opts);
+    const selected = ids
+      .map((id) => this.bases.find((base) => base.id === id))
+      .filter((base): base is StoredBase => Boolean(base));
+    // A query must never start a 614 MB download behind the user's back: when
+    // the weights are absent, keyword search still answers.
+    const embed =
+      opts.embed ??
+      (this.modelStatus().ready ? (text: string) => this.embedder.query(text, { signal: opts.signal }) : undefined);
+    return searchKnowledge(this.dataDir, selected, query, {
+      topK: opts.topK ?? selected[0]?.settings.topK ?? KNOWLEDGE_TOP_K,
+      minScore: opts.minScore ?? selected[0]?.settings.minScore ?? 0,
+      signal: opts.signal,
+      embed,
+    });
+  }
+
+  /** Search request from the manager page: one call, the bases' own limits. */
+  async searchRequest(request: KnowledgeSearchRequest): Promise<KnowledgeHit[]> {
+    const searchId = request.searchId;
+    if (!searchId) {
+      return this.search(request.ids, request.query, {
+        topK: request.topK,
+        minScore: request.minScore,
+      });
+    }
+    const controller = new AbortController();
+    this.searches.get(searchId)?.abort();
+    this.searches.set(searchId, controller);
+    try {
+      return await this.search(request.ids, request.query, {
+        topK: request.topK,
+        minScore: request.minScore,
+        signal: controller.signal,
+      });
+    } finally {
+      if (this.searches.get(searchId) === controller) this.searches.delete(searchId);
+    }
+  }
+
+  cancelSearch(searchId: string): void {
+    this.searches.get(searchId)?.abort();
   }
 
   /** True when a base has vectors ready to search. */
@@ -166,7 +494,41 @@ export class KnowledgeManager {
     return (await readKbData(this.dataDir, id)) !== null;
   }
 
-  private require(id: string): KnowledgeBase {
+  dispose(): void {
+    for (const controller of this.jobs.values()) controller.abort();
+    this.jobs.clear();
+    for (const controller of this.searches.values()) controller.abort();
+    this.searches.clear();
+    for (const slot of this.progressSlots.values()) if (slot.timer) clearTimeout(slot.timer);
+    this.progressSlots.clear();
+    this.embedder.dispose();
+    invalidateKbCache();
+  }
+
+  /** Remove a source's chunks and vectors from the stored index right away. */
+  private async dropIndexed(id: string, drop: (chunk: { source: string }) => boolean): Promise<void> {
+    const data = await readKbData(this.dataDir, id);
+    if (!data) return;
+    const kept: { chunk: (typeof data.chunks)[number]; offset: number }[] = [];
+    data.chunks.forEach((chunk, index) => {
+      if (!drop(chunk)) kept.push({ chunk, offset: index * data.dim });
+    });
+    if (kept.length === data.chunks.length) return;
+    const vectors = new Float32Array(kept.length * data.dim);
+    kept.forEach((item, index) => {
+      vectors.set(data.vectors.subarray(item.offset, item.offset + data.dim), index * data.dim);
+    });
+    const sources = new Set(kept.map((item) => item.chunk.source));
+    const files = data.files.filter((file) => sources.has(file.source));
+    await writeKbData(this.dataDir, id, { ...data, files, chunks: kept.map((item) => item.chunk), vectors });
+    const base = this.require(id);
+    base.fileCount = files.filter((file) => file.chunks > 0).length;
+    base.chunkCount = kept.length;
+    if (kept.length === 0) base.lastIndexedAt = null;
+    invalidateKbCache(id);
+  }
+
+  private require(id: string): StoredBase {
     const base = this.bases.find((b) => b.id === id);
     if (!base) throw new Error(`Unknown knowledge base: ${id}`);
     return base;
@@ -176,4 +538,49 @@ export class KnowledgeManager {
     writeRegistry(this.dataDir, this.bases);
     this.events.changed();
   }
+
+  /**
+   * Coalesce progress down to one push per interval while keeping the latest
+   * reading; completion (done reaches total) is sent immediately.
+   */
+  private emitProgress(update: KnowledgeProgress): void {
+    const key = `${update.kind}:${update.kbId ?? ''}`;
+    if (update.total > 0 && update.done >= update.total) {
+      const pending = this.progressSlots.get(key);
+      if (pending?.timer) clearTimeout(pending.timer);
+      this.progressSlots.delete(key);
+      this.events.progress(update);
+      return;
+    }
+    const now = Date.now();
+    const slot = this.progressSlots.get(key);
+    if (!slot) {
+      this.events.progress(update);
+      this.progressSlots.set(key, { latest: update, timer: null, lastSentAt: now });
+      return;
+    }
+    slot.latest = update;
+    if (slot.timer) return;
+    const wait = Math.max(0, KB_PROGRESS_INTERVAL_MS - (now - slot.lastSentAt));
+    slot.timer = setTimeout(() => {
+      const current = this.progressSlots.get(key);
+      if (!current) return;
+      current.timer = null;
+      current.lastSentAt = Date.now();
+      this.events.progress(current.latest);
+    }, wait);
+    slot.timer.unref?.();
+  }
+}
+
+/** Join a relative path under `root`, refusing anything that escapes it. */
+function safeJoin(root: string, path: string): string {
+  const target = resolve(root, path);
+  if (!isInside(root, target)) throw new Error('Path is outside the knowledge base');
+  return target;
+}
+
+function isInside(root: string, target: string): boolean {
+  const rel = relative(resolve(root), resolve(target));
+  return rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep) && !isAbsolute(rel));
 }

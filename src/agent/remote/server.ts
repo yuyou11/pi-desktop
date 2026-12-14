@@ -7,6 +7,7 @@ import os from 'node:os';
 import type { HostEvent } from '@shared/protocol';
 import {
   isServedMethod,
+  REMOTE_CLIENT_HEADER,
   REMOTE_API_VERSION,
   REMOTE_HEARTBEAT_MS,
   REMOTE_MAX_BODY_BYTES,
@@ -42,6 +43,28 @@ function tokenMatches(given: string, expected: string) {
 }
 
 const bearer = (req: http.IncomingMessage) => /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]?.trim() ?? '';
+/** A stalled remote client must not buffer an unbounded event stream in main. */
+const MAX_SSE_BUFFER_BYTES = 1024 * 1024;
+/** Session-scoped events only matter to a client that has that session open. */
+const SESSION_SCOPED_EVENTS = new Set<HostEvent['type']>([
+  'pi',
+  'ui_request',
+  'ui_resolved',
+  'setup',
+  'side',
+  'editor_text',
+  'session_outputs',
+]);
+
+interface RemoteStream {
+  res: http.ServerResponse;
+  clientId: string | null;
+}
+
+function clientIdOf(req: http.IncomingMessage): string | null {
+  const raw = req.headers[REMOTE_CLIENT_HEADER];
+  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
 
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -74,7 +97,9 @@ export function remoteUrls(port: number, lan: boolean): string[] {
 
 export class RemoteServer {
   private server: http.Server | null = null;
-  private readonly streams = new Set<http.ServerResponse>();
+  private readonly streams = new Set<RemoteStream>();
+  /** clientId -> sessions that client asked to follow; absent means "everything". */
+  private readonly subscriptions = new Map<string, Set<string>>();
   private heartbeat: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly options: RemoteServerOptions) {}
@@ -115,8 +140,9 @@ export class RemoteServer {
     this.server = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
-    for (const res of this.streams) res.end();
+    for (const { res } of this.streams) res.end();
     this.streams.clear();
+    this.subscriptions.clear();
     this.options.onClients?.(0);
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -127,17 +153,48 @@ export class RemoteServer {
   /** Send one host event to every connected client. */
   publish(event: HostEvent) {
     if (!this.streams.size) return;
-    this.broadcastRaw(`data: ${JSON.stringify(event)}\n\n`);
+    let frame: string | null = null;
+    for (const stream of this.streams) {
+      if (!this.wants(stream, event)) continue;
+      frame ??= `data: ${JSON.stringify(event)}\n\n`;
+      this.write(stream, frame);
+    }
+  }
+
+  /** A subscribed client follows only the sessions it has open; others keep receiving everything. */
+  private wants(stream: RemoteStream, event: HostEvent): boolean {
+    if (!stream.clientId) return true;
+    const watched = this.subscriptions.get(stream.clientId);
+    if (!watched || !SESSION_SCOPED_EVENTS.has(event.type)) return true;
+    const sessionId = (event as { sessionId?: unknown }).sessionId;
+    return typeof sessionId !== 'string' || watched.has(sessionId);
+  }
+
+  private write(stream: RemoteStream, chunk: string) {
+    try {
+      stream.res.write(chunk);
+      if (stream.res.writableLength > MAX_SSE_BUFFER_BYTES) {
+        this.streams.delete(stream);
+        this.options.onClients?.(this.streams.size);
+        this.releaseClient(stream.clientId);
+        stream.res.destroy();
+      }
+    } catch {
+      if (this.streams.delete(stream)) {
+        this.options.onClients?.(this.streams.size);
+        this.releaseClient(stream.clientId);
+      }
+    }
+  }
+
+  private releaseClient(clientId: string | null) {
+    if (!clientId) return;
+    for (const stream of this.streams) if (stream.clientId === clientId) return;
+    this.subscriptions.delete(clientId);
   }
 
   private broadcastRaw(chunk: string) {
-    for (const res of this.streams) {
-      try {
-        res.write(chunk);
-      } catch {
-        this.streams.delete(res);
-      }
-    }
+    for (const stream of this.streams) this.write(stream, chunk);
   }
 
   private json(res: http.ServerResponse, status: number, body: unknown) {
@@ -166,6 +223,7 @@ export class RemoteServer {
       if (!this.authorized(req)) return this.json(res, 401, { ok: false, error: 'Wrong or missing access token.' });
       if (path === REMOTE_PATHS.events && req.method === 'GET') return this.openStream(req, res);
       if (path === REMOTE_PATHS.rpc && req.method === 'POST') return await this.rpc(req, res);
+      if (path === REMOTE_PATHS.subscribe && req.method === 'POST') return await this.subscribe(req, res);
       return this.json(res, 404, { ok: false, error: 'Not found.' });
     } catch (err) {
       if (!res.headersSent) this.json(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -181,11 +239,30 @@ export class RemoteServer {
       'x-accel-buffering': 'no',
     });
     res.write(': connected\n\n');
-    this.streams.add(res);
+    const stream: RemoteStream = { res, clientId: clientIdOf(req) };
+    this.streams.add(stream);
     this.options.onClients?.(this.streams.size);
     req.on('close', () => {
-      if (this.streams.delete(res)) this.options.onClients?.(this.streams.size);
+      if (!this.streams.delete(stream)) return;
+      this.options.onClients?.(this.streams.size);
+      this.releaseClient(stream.clientId);
     });
+  }
+
+  private async subscribe(req: http.IncomingMessage, res: http.ServerResponse) {
+    const clientId = clientIdOf(req);
+    if (!clientId) return this.json(res, 400, { ok: false, error: 'Missing client id.' });
+    let body: { sessions?: unknown };
+    try {
+      body = JSON.parse(await readBody(req)) as { sessions?: unknown };
+    } catch {
+      return this.json(res, 400, { ok: false, error: 'Invalid request.' });
+    }
+    const sessions = Array.isArray(body.sessions)
+      ? body.sessions.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [];
+    this.subscriptions.set(clientId, new Set(sessions));
+    this.json(res, 200, { ok: true });
   }
 
   private async rpc(req: http.IncomingMessage, res: http.ServerResponse) {

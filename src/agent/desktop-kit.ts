@@ -252,6 +252,8 @@ const READ_ONLY_TOOLS = new Set([
   'pidesk_list_sessions',
   'pidesk_read_session',
   'pidesk_search_session',
+  KB_SEARCH_TOOL,
+  KB_LIST_TOOL,
   // Only adds names to the Files panel.
   'pidesk_present_files',
   // Only changes the label shown in the session list.

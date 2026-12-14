@@ -13,7 +13,7 @@ CURRENT_VERSION := $(shell node -p "require('./package.json').version")
 DIST := dist
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev demo test icon win-app win-installer linux-app linux-appimage \
+.PHONY: help install dev demo test icon win-app win-installer linux-app linux-appimage linux-pacman \
 	release clean distclean
 
 help: ## Show this help
@@ -52,6 +52,10 @@ linux-app: ## Build an unpacked Linux x64 app (dist/linux-unpacked)
 linux-appimage: ## Build the Linux x64 AppImage and deb
 	$(NPM) run dist:linux
 	@echo Built $(DIST)/Pi-Desktop-$(CURRENT_VERSION)-linux-*
+
+linux-pacman: ## Build the Arch Linux / CachyOS pacman package (x86_64)
+	$(NPM) run dist:arch
+	@echo Built $(DIST)/pi-desktop-$(CURRENT_VERSION)-1-x86_64.pkg.tar.zst
 
 release: ## Tag HEAD and push; CI publishes (bumps the latest tag by BUMP=patch, or VERSION=x.y.z)
 	@node scripts/release.mjs --version="$(VERSION)" --bump="$(BUMP)" --force="$(FORCE)" --dry-run="$(DRY_RUN)"

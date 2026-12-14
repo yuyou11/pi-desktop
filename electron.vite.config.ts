@@ -34,6 +34,8 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           agent: resolve(__dirname, 'src/agent/index.ts'),
+          // Forked with ELECTRON_RUN_AS_NODE so onnxruntime stays out of the utilityProcess.
+          'knowledge-worker': resolve(__dirname, 'src/agent/knowledge/worker.ts'),
         },
         output: { format: 'es' },
       },

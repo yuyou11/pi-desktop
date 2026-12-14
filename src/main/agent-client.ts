@@ -16,6 +16,7 @@ export class AgentClient {
   private seq = 0;
   private stderr = '';
   private stopping = false;
+  private spawnError: Error | null = null;
 
   constructor(
     private readonly modulePath: string,
@@ -25,11 +26,23 @@ export class AgentClient {
       run(message: Extract<HostToMain, { kind: 'browser-command' }>): Promise<unknown>;
       abort(id: string): void;
     },
+    private readonly forkProcess: typeof utilityProcess.fork = (...args) => utilityProcess.fork(...args),
   ) {}
 
   private spawn() {
-    const child = utilityProcess.fork(this.modulePath, [], { serviceName: 'Pi Agent Host', stdio: 'pipe' });
+    let child: UtilityProcess;
+    try {
+      child = this.forkProcess(this.modulePath, [], { serviceName: 'Pi Agent Host', stdio: 'pipe' });
+    } catch (err) {
+      // fork() may throw synchronously (missing executable, bad options). Keep
+      // start()/call() promise-based so main can still create the window.
+      this.child = null;
+      this.spawnError = err instanceof Error ? err : new Error(String(err));
+      this.ready = Promise.resolve();
+      return;
+    }
     this.child = child;
+    this.spawnError = null;
     this.stderr = '';
     child.stdout?.on('data', (d: Buffer) => process.stdout.write(d));
     child.stderr?.on('data', (d: Buffer) => {
@@ -94,13 +107,15 @@ export class AgentClient {
     });
   }
 
-  start() {
+  async start() {
     if (!this.child) this.spawn();
-    return this.ready!;
+    if (this.spawnError) throw this.spawnError;
+    await this.ready;
   }
 
   async call<T = unknown>(method: HostMethod, ...args: unknown[]): Promise<T> {
     if (!this.child) this.spawn();
+    if (this.spawnError) throw this.spawnError;
     await this.ready;
     return (await this.send(method, args)) as T;
   }

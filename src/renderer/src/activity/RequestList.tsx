@@ -64,28 +64,28 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 /** The session a request was made in: its title, which opens it; a deleted one says so. */
 function SessionLink({ id, className }: { id: string | undefined; className?: string }) {
   const t = useT();
-  const session = useApp((s) => (id ? s.sessions[id] : undefined));
+  const meta = useApp((s) => (id ? s.sessions[id]?.meta : undefined));
   if (!id) return <span className={cn('text-muted-foreground', className)}>—</span>;
-  if (!session)
+  if (!meta)
     return <span className={cn('truncate text-muted-foreground', className)}>{t('activity.deletedSession')}</span>;
   return (
     <span
       role="link"
       tabIndex={0}
-      title={session.meta.title}
+      title={meta.title}
       className={cn('truncate hover:underline', className)}
       onClick={(e) => {
         e.stopPropagation();
-        if (!session.meta.archived) void openSession(id);
+        if (!meta.archived) void openSession(id);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.stopPropagation();
-          if (!session.meta.archived) void openSession(id);
+          if (!meta.archived) void openSession(id);
         }
       }}
     >
-      {session.meta.title}
+      {meta.title}
     </span>
   );
 }
@@ -168,7 +168,9 @@ function RequestRow({
         )}
       >
         <span className="flex items-center gap-1 text-muted-foreground tabular-nums">
-          <ChevronRightIcon className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+          <ChevronRightIcon
+            className={cn('size-3 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-90')}
+          />
           {time(r.at)}
         </span>
         <SessionLink id={r.sessionId} />

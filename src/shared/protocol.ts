@@ -16,7 +16,18 @@ import type { Forge } from './forge';
 import type { PeerMessage } from './peer-message';
 import type { PetDef } from './pets';
 import type { PersonaCard, PersonaDraft } from './personas';
-import type { KnowledgeBase, KnowledgeModelStatus, KnowledgeProgress } from './knowledge';
+import type {
+  KnowledgeBase,
+  KnowledgeBaseDetail,
+  KnowledgeDirectory,
+  KnowledgeDraft,
+  KnowledgeHit,
+  KnowledgeImport,
+  KnowledgeModelStatus,
+  KnowledgePatch,
+  KnowledgeProgress,
+  KnowledgeSearchRequest,
+} from './knowledge';
 import type { ChannelsConfig, ChannelsState, WeixinLogin, WeixinStatus } from './channels';
 import type { SoundEvent } from './sounds';
 import type { ArtifactMeta } from './artifacts';
@@ -944,9 +955,9 @@ export type HostEvent =
   | { type: 'pr'; sessionId: string; status: PrStatus | null }
   /** The repository's remotes were fetched: the bar's behind counts may have changed. */
   | { type: 'git_fetched'; sessionId: string }
-  | { type: 'meta'; sessionId: string; meta: SessionMeta }
   /** Live progress of a knowledge-base index run or the shared model download. */
   | { type: 'knowledge'; update: KnowledgeProgress }
+  | { type: 'meta'; sessionId: string; meta: SessionMeta }
   /** A model-requested child launch. Only a view still showing the source should follow it. */
   | ({ type: 'session_launch'; sessionId: string; launchId: string } & (
       | { phase: 'starting'; kind: SessionKind; prompt: string }
@@ -1392,6 +1403,8 @@ export interface Api {
   'app:openLocalPath'(path: string, mode: 'folder' | 'with'): void;
   /** Native folder picker (the only way the renderer can name an arbitrary folder). */
   'app:pickFolder'(title?: string): string | null;
+  /** Native file picker for knowledge-base sources; empty when cancelled. */
+  'app:pickFiles'(title?: string): string[];
 
   'settings:open'(section?: string): void;
   'settings:get'(): SettingsPayload;
@@ -1713,19 +1726,32 @@ export interface Api {
   'personas:save'(draft: PersonaDraft): PersonaCard;
   'personas:remove'(id: string): void;
 
-  // ---- knowledge bases (local folders the model may search)
+  // ---- knowledge bases (local files and folders the model may search)
   'knowledge:list'(): KnowledgeBase[];
-  'knowledge:create'(path: string): KnowledgeBase;
-  'knowledge:update'(id: string, patch: { name?: string }): KnowledgeBase;
+  'knowledge:detail'(id: string): KnowledgeBaseDetail;
+  /** One directory of the base's imported files ('' is the root). */
+  'knowledge:browse'(id: string, path: string): KnowledgeDirectory;
+  'knowledge:create'(draft: KnowledgeDraft): KnowledgeBase;
+  'knowledge:update'(id: string, patch: KnowledgePatch): KnowledgeBase;
+  /** Add files or folders; the same path is never added twice. */
+  'knowledge:addSources'(id: string, imports: KnowledgeImport[]): KnowledgeBase;
+  'knowledge:removeSource'(id: string, path: string): KnowledgeBase;
+  /** Stop indexing one file, keeping the folder source that contains it. */
+  'knowledge:removeFile'(id: string, path: string): KnowledgeBase;
   'knowledge:remove'(id: string): void;
   /** Starts a background rebuild; progress arrives as `knowledge` host events. */
-  'knowledge:index'(id: string): void;
+  'knowledge:index'(id: string, force?: boolean): void;
   'knowledge:cancelIndex'(id: string): void;
   'knowledge:modelStatus'(): KnowledgeModelStatus;
   /** Starts the shared model download; progress arrives as `knowledge` host events. */
   'knowledge:downloadModel'(): void;
+  /** Retrieve passages from the selected bases (the page's search test and the host tools). */
+  'knowledge:search'(request: KnowledgeSearchRequest): KnowledgeHit[];
+  /** Stop a page's search; the embedding worker cancels what it is doing for it. */
+  'knowledge:cancelSearch'(searchId: string): void;
   /** Attach (or clear) the knowledge bases this conversation may search. */
   'sessions:setKnowledge'(id: string, ids: string[]): SessionMeta;
+
   /** Cover image of a card as a data URL, or null when it has none. */
   'personas:cover'(id: string): string | null;
 }
@@ -1883,13 +1909,20 @@ export const HOST_CHANNELS = [
   'personas:save',
   'personas:remove',
   'knowledge:list',
+  'knowledge:detail',
+  'knowledge:browse',
   'knowledge:create',
   'knowledge:update',
+  'knowledge:addSources',
+  'knowledge:removeSource',
+  'knowledge:removeFile',
   'knowledge:remove',
   'knowledge:index',
   'knowledge:cancelIndex',
   'knowledge:modelStatus',
   'knowledge:downloadModel',
+  'knowledge:search',
+  'knowledge:cancelSearch',
   'sessions:setKnowledge',
   'personas:cover',
 ] as const satisfies readonly ApiChannel[];
@@ -1904,6 +1937,7 @@ export const MAIN_CHANNELS = [
   'app:revealPath',
   'app:openLocalPath',
   'app:pickFolder',
+  'app:pickFiles',
   'settings:open',
   'settings:get',
   'settings:set',

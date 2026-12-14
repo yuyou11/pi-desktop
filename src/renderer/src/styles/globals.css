@@ -761,21 +761,16 @@
 }
 
 /* ---------------------------------------------------------------- markdown */
-/* Streamed text appears left to right: each new character drifts in from its left and fades up, so a
-   chunk reads as being written along the line. The characters are inline spans, which ignore transform,
-   so they move with `left`. */
+/* Streamed text appears left to right: each new token fades in with its share of the stagger. The
+   tokens are inline spans, which ignore transform; moving them with `left` would animate a layout
+   property for every character, so the fade is opacity-only. */
 @keyframes sd-write {
   from {
     opacity: 0;
-    left: -0.18em;
   }
   to {
     opacity: 1;
-    left: 0;
   }
-}
-[data-sd-animate] {
-  position: relative;
 }
 .prose-chat {
   line-height: calc(1.65 * var(--density-line-scale));
@@ -1447,6 +1442,37 @@ button.chip-inline:hover {
   .clawd *,
   .clawd .eyes {
     animation: none !important;
+  }
+}
+
+/* Motion preferences: looping/decorative motion stops, streamed text appears at once, and a flash
+   keeps a static highlight. The animate-spin/pulse utilities are layer-scoped, so these unlayered
+   rules take precedence over them. */
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: inherit;
+  }
+  .spark.spin,
+  .animate-spin,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-ping {
+    animation: none !important;
+  }
+  [data-sd-animate],
+  [data-sd-animate-marker]::marker {
+    animation: none !important;
+  }
+  .transcript-item[data-flash],
+  .pr-thread[data-flash] {
+    animation: none;
+  }
+  .transcript-item[data-flash] {
+    background: color-mix(in srgb, var(--info) 12%, transparent);
   }
 }
 

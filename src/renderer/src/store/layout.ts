@@ -1,6 +1,19 @@
 // The workspace tabs and selection belong to the session.
 import type { Panels, SessionView, SideChatTab, WorkspaceResourceId, WorkspaceTab } from './types';
 
+/** The fields needed to list and order the workspace tabs; the conversation rows are deliberately absent. */
+export type WorkspaceTabsSource = Pick<
+  SessionView,
+  | 'meta'
+  | 'panels'
+  | 'detail'
+  | 'sessionInfoOpen'
+  | 'sideTabs'
+  | 'workspaceResources'
+  | 'workspaceNewOpen'
+  | 'workspaceTabOrder'
+>;
+
 export function isWorkspaceResource(tab: WorkspaceTab | null): tab is WorkspaceResourceId {
   return tab?.startsWith('resource:') ?? false;
 }
@@ -72,7 +85,7 @@ const PANEL_ORDER: readonly (keyof Panels)[] = ['progress', 'tasks', 'diff', 'pr
 const isRegularTab = (tab: unknown): tab is keyof Panels => PANEL_ORDER.some((panel) => panel === tab);
 
 /** Stable rendering order for panel contents, independent of the order of their buttons. */
-export function workspacePanelTabs(s: SessionView, canTerminal: boolean): WorkspaceTab[] {
+export function workspacePanelTabs(s: WorkspaceTabsSource, canTerminal: boolean): WorkspaceTab[] {
   const kind = s.meta.kind;
   // Chat has no workspace at all: it is a conversation, not a place to inspect files, diffs or tasks.
   if (kind === 'chat') return [];
@@ -90,7 +103,7 @@ export function workspacePanelTabs(s: SessionView, canTerminal: boolean): Worksp
   return tabs;
 }
 
-export function openWorkspaceTabs(s: SessionView, canTerminal: boolean): WorkspaceTab[] {
+export function openWorkspaceTabs(s: WorkspaceTabsSource, canTerminal: boolean): WorkspaceTab[] {
   const open = new Set(workspacePanelTabs(s, canTerminal));
   return [...s.workspaceTabOrder.filter((tab) => open.delete(tab)), ...open];
 }

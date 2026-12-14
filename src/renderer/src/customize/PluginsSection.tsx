@@ -367,7 +367,7 @@ export function PluginsSection({ catalog, project, onCatalog }: Props) {
                 onClick={() => setOpen(open === `${p.scope}:${p.source}` ? null : `${p.scope}:${p.source}`)}
               >
                 <ChevronRightIcon
-                  className={`size-4 transition-transform ${open === `${p.scope}:${p.source}` ? 'rotate-90' : ''}`}
+                  className={`size-4 transition-transform motion-reduce:transition-none ${open === `${p.scope}:${p.source}` ? 'rotate-90' : ''}`}
                 />
               </Button>
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/40">

@@ -6,17 +6,17 @@ import { Empty, Heading, Panel } from '@/customize/ui';
 import { ago, fname } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { deleteSession, unarchiveSession } from '@/store/actions';
-import { useApp } from '@/store/app';
+import { useSessionSummaries } from '@/store/app';
 
 export function ArchivedPage() {
   const t = useT();
-  const sessions = useApp((s) => s.sessions);
-  const list = Object.values(sessions)
+  const sessions = useSessionSummaries();
+  const list = sessions
     .filter((s) => s.meta.archived)
     .sort((a, b) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0));
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl animate-in px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1">
+      <div className="mx-auto max-w-3xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
         <Heading title={t('archived.title')} sub={t('archived.sub')} />
         <Panel>
           {list.map((s) => (

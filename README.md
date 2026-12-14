@@ -47,7 +47,7 @@
 | 💬 **Chat** | 没有项目的只读对话：选「新对话」直接聊，能读文件、搜网页，但不会改动电脑，也没有右侧工作区；DeepSeek 导出的历史也落在这里。 |
 | 💻 **Code** | 在项目的独立 git worktree 里写代码，配有 diff、PR / CI 状态、终端和预览。 |
 | 🗂️ **Work** | 从 Chat 侧的「新任务」进入：在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi Desktop 生成的文件和任务上下文。 |
-| 📚 **知识库** | 把本地文件夹建成可检索的知识库：在左下角 Pi Desktop 菜单进入管理页添加文件夹、建立索引；对话输入框旁可加入一个或多个知识库，模型会用 `pidesk_kb_search` 检索并给出 文件:行号。 |
+| 📚 **知识库** | 把本地文件 / 文件夹导入成知识库自己的副本并建索引（Cherry Studio 式托管），模型用 `pidesk_kb_search` 按需检索并引用行号。嵌入模型是本地 Qwen3-Embedding-0.6B（q8，首次使用下载），BM25 + 向量混合检索；说明见 [docs/knowledge.md](docs/knowledge.md)。 |
 
 ## 功能一览
 
@@ -106,14 +106,18 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 | `~/.pi/agent/` | pi 自己的配置：`auth.json`、`models.json`、`sessions/`、扩展 / 技能 / 提示模板、MCP。路径由 pi SDK 决定（`PI_CODING_AGENT_DIR` 可覆盖），Pi Desktop 只在原处读写，不搬家 |
 | Electron 的 Chromium 数据 | 仍在系统默认位置，和上面的应用配置无关 |
 
-## 知识库
+## 本地知识库
 
-知识库是本地文件夹的混合检索索引（BM25 + 向量），完全离线，索引与向量都存在 `~/.pi-desktop/knowledge/`。
+左下角 **Pi Desktop** 菜单 → **知识库** 可以新建知识库、导入文件或文件夹、建立索引，输入框的书本按钮里也能进入管理页并把知识库挂到当前对话。
 
-- **管理**：左下角 Pi Desktop 菜单 →「知识库」→「添加文件夹…」，然后「建立索引」。重建索引会重新扫描整个文件夹；源文件保持原位，删除知识库不会删除文件夹。
-- **在对话中使用**：输入框右下角的书本按钮选择要加入本次对话的知识库（可多选，也可选「不使用知识库」）。选择写在会话元数据里，立刻对下一轮生效。
-- **模型**：安装包不带嵌入模型。首次建立索引或点「下载模型」时，从 `hf-mirror.com`（失败回退 `huggingface.co`）下载 `Qwen3-Embedding-0.6B` 的 q8 ONNX（约 614 MB），落到 `~/.pi-desktop/knowledge/models/`；4 路 HTTP Range 并行下载，管理页实时显示进度、速度与连接数，支持断点续传。
-- **提示词**：只有对话里加入了知识库，才会在当轮注入知识库工具说明（`pidesk_kb_search` / `pidesk_kb_list`），未加入时不占用提示词与工具。模型未就绪或下载失败时，检索自动退化为关键词（BM25），不会中断对话。
+- **托管副本**：导入的文件 / 文件夹复制到 `~/.pi-desktop/knowledge/<id>/raw/`，索引只读副本；原文件不动，删除知识库不会删原文件。同一个外部路径再次导入会替换旧副本，方便刷新改动。
+- **完全本地**：发布包不含嵌入模型；首次使用从 hf-mirror 下载 `Qwen3-Embedding-0.6B-ONNX`（q8，约 614 MB）到 `~/.pi-desktop/knowledge/models/`，采用 4 路 Range 并行下载并显示进度条。检索不需要联网或 API 密钥。
+- **混合检索**：BM25（中文按二元组切词）+ 向量余弦；没有模型时自动退化为关键词检索。
+- **增量索引**：未改动的文件复用上一次的片段和向量；改了分块设置或点“重建索引”才全部重来。
+- **模型工具**：挂载后向该会话注入知识库提示，并注册 `pidesk_kb_search` / `pidesk_kb_list`；检索结果带文件名和行号。
+- **管理页**：支持 PDF / DOCX / HTML / 文本与源码；详情页是按文件夹浏览的文件树，索引时文件夹显示「正在索引中」、文件显示自身百分比，右侧栏做检索测试和分块设置。导入 / 重建在顶部，副本删除会同步清理索引。
+
+旧版本（原地索引）的知识库会在启动时自动把外部来源复制进新的 `raw/` 托管目录，然后需要重建索引；旧索引文件会被丢弃。实现细节和数据布局见 [docs/knowledge.md](docs/knowledge.md)。
 
 ## 架构
 
@@ -142,6 +146,7 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | `src/agent/endpoints.ts` | `models.json` 读写（保留手写字段）、`/models` 发现、本地端点占位密钥 |
 | `src/agent/models-dev.ts` | models.dev 目录（按天缓存）：按模型 ID / canonical ID 匹配上下文、输出上限和价格 |
 | `src/agent/scheduler.ts` / `src/shared/schedule.ts` | 定时任务：任务存储与调度循环（host 内）；计划类型、cron 解析、下次运行时间（host 与界面共用的纯函数） |
+| `src/agent/knowledge/` | 本地知识库：注册表、导入副本（`raw/`）、PDF/DOCX/HTML 抽取、字符分块、JSON + 向量文件存储、BM25 + Qwen3 混合检索、嵌入子进程与 host 工具（见 [docs/knowledge.md](docs/knowledge.md)） |
 | `src/agent/customize.ts` / `src/agent/agents.ts` | Customize 页后端（技能 / MCP / 插件 / 提示模板读写 pi 自己的文件）；子 agent 身份加载 |
 | `src/agent/deepseek.ts` / `src/agent/zip.ts` | DeepSeek 导出包的解析与转换：只读 zip（stored / deflate / ZIP64），按 `current_message_id` 还原对话分支，附件、思考、联网搜索步骤写成普通 pi 会话 |
 | `src/agent/plugins.ts` / `src/agent/plugin-host.ts` | 桌面插件：清单发现与启用/授权登记（`~/.pi-desktop/plugins.json`）；host 入口在 agent 进程里加载并回答页面的调用 |
@@ -457,6 +462,13 @@ chmod +x Pi-Desktop-0.2.0-linux-x86_64.AppImage
 npm ci
 npm run pack:linux     # 解包版：dist/linux-unpacked/pi-desktop
 npm run dist:linux     # 发布包：dist/Pi-Desktop-<版本>-linux-x86_64.AppImage
+```
+
+Arch Linux / CachyOS 可以直接打 pacman 包（无需 AppImage 的 FUSE 依赖）：
+
+```bash
+npm run dist:arch      # dist/pi-desktop-<版本>-1-x86_64.pkg.tar.zst
+sudo pacman -U dist/pi-desktop-<版本>-1-x86_64.pkg.tar.zst
 ```
 
 ### 发布一个版本

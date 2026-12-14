@@ -8,8 +8,10 @@ import {
   estimateRowHeight,
   rememberRowHeight,
   rowHeight,
+  rowHeightCacheSize,
   rowKey,
   rowOffsets,
+  TRANSCRIPT_HEIGHT_CACHE_MAX,
   visibleRange,
 } from '@/lib/transcript-window';
 
@@ -24,6 +26,13 @@ describe('row heights', () => {
     const wide = estimateRowHeight(4000, 1000);
     expect(narrow).toBeGreaterThan(wide);
     expect(wide).toBeGreaterThan(100);
+  });
+
+  it('invalidates a cached text hash when an item is edited in place', () => {
+    const item = text('a', 100);
+    const before = rowKey(item, 760);
+    (item as { text: string }).text = 'y'.repeat(100);
+    expect(rowKey(item, 760)).not.toBe(before);
   });
 
   it('keys a measurement by content, width and font', () => {
@@ -66,5 +75,31 @@ describe('window math', () => {
     const atEnd = visibleRange(offsets, heights, 5000, 800);
     expect(atEnd.start).toBeLessThanOrEqual(heights.length);
     expect(atEnd.end).toBeLessThanOrEqual(heights.length);
+  });
+});
+
+describe('live measurements and cache bounds', () => {
+  it('keys a live row by its item, so growing text overwrites one measurement', () => {
+    const item: Item = { kind: 'text', key: 'live', text: 'a', live: true };
+    const key = rowKey(item, 760);
+    rememberRowHeight(item, 760, 120);
+    expect(rowKey(item, 760)).toBe(key);
+    (item as { text: string; live: boolean }).text = 'abcdef';
+    expect(rowKey(item, 760)).toBe(key);
+    rememberRowHeight(item, 760, 180);
+    expect(rowHeight(item, 760)).toBe(180);
+    expect(rowHeightCacheSize()).toBe(1);
+  });
+
+  it('evicts the oldest measurements after the cap', () => {
+    clearRowHeights();
+    for (let i = 0; i < TRANSCRIPT_HEIGHT_CACHE_MAX + 3; i += 1)
+      rememberRowHeight(text(`row-${i}`, 10 + i), 760, 100 + i);
+    expect(rowHeightCacheSize()).toBe(TRANSCRIPT_HEIGHT_CACHE_MAX);
+    // The third-oldest was evicted; the newest is still present.
+    expect(rowHeight(text('row-0', 10), 760)).toBe(estimateRowHeight(10, 760));
+    expect(rowHeight(text(`row-${TRANSCRIPT_HEIGHT_CACHE_MAX + 2}`, 10 + TRANSCRIPT_HEIGHT_CACHE_MAX + 2), 760)).toBe(
+      100 + TRANSCRIPT_HEIGHT_CACHE_MAX + 2,
+    );
   });
 });

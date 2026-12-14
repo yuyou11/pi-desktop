@@ -145,6 +145,16 @@ const fileEntries = (files: string[]) => {
   return entries;
 };
 
+function userHistory(s: SessionView | null | undefined): string[] {
+  return (
+    s?.items.flatMap((item) => {
+      if (item.kind !== 'user' || !item.delivered || item.failed) return [];
+      const text = item.submission?.text || decodeReferencePrompt(item.text)?.text || item.text;
+      return text ? [text] : [];
+    }) ?? []
+  );
+}
+
 function commandSuggestions(query: string, s: SessionView | null): Suggestion[] {
   const commands = [
     ...desktopCommands(),
@@ -237,9 +247,8 @@ export const ComposerInput = forwardRef<
   const t = useT();
   const key = useDrafts((s) => s.active);
   const draft = useDrafts((s) => (s.active ? s.drafts[s.active] : undefined));
-  const session = useApp((s) => (s.current ? s.sessions[s.current] : undefined));
-  const running = !!session?.running;
-  const files = session?.files ?? null;
+  const running = useApp((s) => !!(s.current && s.sessions[s.current]?.running));
+  const files = useApp((s) => (s.current ? (s.sessions[s.current]?.files ?? null) : null));
   /** A typed @path is only a badge when it names a file the project actually has. */
   const knownPath = useMemo(() => {
     if (!files) return () => false;
@@ -258,15 +267,6 @@ export const ComposerInput = forwardRef<
   const historyDraft = useRef('');
   useImperativeHandle(ref, () => ({ focus: () => input.current?.focus() }));
 
-  const history = useMemo(
-    () =>
-      session?.items.flatMap((item) => {
-        if (item.kind !== 'user' || !item.delivered || item.failed) return [];
-        const text = item.submission?.text || decodeReferencePrompt(item.text)?.text || item.text;
-        return text ? [text] : [];
-      }) ?? [],
-    [session?.items],
-  );
   const resetHistory = () => {
     historyIndex.current = null;
     historyDraft.current = '';
@@ -451,6 +451,7 @@ export const ComposerInput = forwardRef<
         (e.key === 'ArrowUp'
           ? !el.value.includes('\n') || (el.selectionStart === 0 && el.selectionEnd === 0)
           : el.selectionStart === el.value.length && el.selectionEnd === el.value.length);
+      const history = atBoundary ? userHistory(currentSession()) : [];
       if (atBoundary && history.length) {
         e.preventDefault();
         if (e.key === 'ArrowUp') {

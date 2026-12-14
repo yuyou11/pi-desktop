@@ -113,6 +113,24 @@ describe('Scheduler', () => {
     expect(t.runs[0]).toMatchObject({ status: 'started', sessionId: 's1' });
   });
 
+  it('writes and announces only when a tick changes a schedule', async () => {
+    const changes: number[] = [];
+    const s = new Scheduler(
+      new Store(dir),
+      hub,
+      () => changes.push(Date.now()),
+      () => clock,
+    );
+    s.save({ ...draft, schedule: { type: 'daily', time: '09:00' } });
+    changes.length = 0;
+    await s.tick(false);
+    expect(changes).toHaveLength(0);
+
+    clock = at(2026, 10, 27, 9, 1);
+    await s.tick(false);
+    expect(changes).toHaveLength(1);
+  });
+
   it('makes up a missed run once at startup, and drops one older than a week', async () => {
     make().save({ ...draft, schedule: { type: 'daily', time: '09:00' } });
     clock = at(2026, 10, 30, 12, 0);

@@ -107,6 +107,28 @@ export function frameAt(anim: PetAnim, elapsed: number): number {
 /** How long one pass through the strip takes, for callers that need to know when a one-shot ends. */
 export const animDuration = (anim: PetAnim) => anim.frames.reduce((sum, f) => sum + f.ms, 0);
 
+/**
+ * Milliseconds until `frameAt` would return a different frame, or null when a one-shot has finished.
+ * The sprite preview uses this to schedule one timer per frame instead of rendering every animation frame.
+ */
+export function nextFrameIn(anim: PetAnim, elapsed: number): number | null {
+  if (!anim.frames.length) return null;
+  const total = animDuration(anim);
+  let t = Math.max(0, elapsed);
+  if (anim.loop) {
+    if (total <= 0) return null;
+    t %= total;
+  } else if (t >= total) {
+    return null;
+  }
+  let end = 0;
+  for (const frame of anim.frames) {
+    end += frame.ms;
+    if (t < end) return Math.max(0, end - t);
+  }
+  return null;
+}
+
 /** Which cell of the strip a frame index points at. */
 export function cellOf(anim: PetAnim, index: number) {
   return { col: index % anim.cols, row: Math.floor(index / anim.cols) };

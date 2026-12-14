@@ -11,7 +11,7 @@ import {
 import { ago, fname } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { openSession } from '@/store/actions';
-import { setApp, useApp } from '@/store/app';
+import { setApp, useApp, useSessionSummaries } from '@/store/app';
 import { SESSION_GROUPS, sessionGroup, switcherSessions } from '@/store/session-switcher';
 
 export function SessionSwitcher() {
@@ -40,7 +40,7 @@ export function SessionSwitcher() {
 
 function SessionResults({ onSelect }: { onSelect: (id: string) => void }) {
   const t = useT();
-  const sessions = useApp((s) => s.sessions);
+  const sessions = useSessionSummaries();
   const [query, setQuery] = useState('');
   const list = useMemo(() => switcherSessions(sessions, query), [sessions, query]);
   return (

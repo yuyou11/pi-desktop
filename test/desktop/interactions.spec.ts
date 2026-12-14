@@ -530,3 +530,53 @@ test('selecting a reply offers Reply and a side chat that can pop out and pin', 
   await expect(page.getByRole('tabpanel', { name: '为什么这样改？' }).getByText('一句话总结')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('Radix menus and overlays skip their transitions and still unmount under reduced motion', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  // Menu: the environment picker on the welcome composer.
+  const env = page.getByRole('button', { name: 'Local', exact: true });
+  await env.click();
+  const menu = page.locator('[data-slot=dropdown-menu-content]');
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // Closing by clicking outside takes the same fast unmount path.
+  await env.click();
+  await expect(menu).toBeVisible();
+  await page.mouse.click(900, 400);
+  await expect(menu).toHaveCount(0);
+
+  // Popover: thinking effort. Its slider only renders when the model offers more than one level.
+  const effort = page.locator('[data-shortcut=effort]');
+  await effort.click();
+  const popover = page.locator('[data-slot=popover-content]');
+  await expect(popover).toBeVisible();
+  await expect(popover).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+
+  // Dialog: the command palette.
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await page.keyboard.press(`${mod}+K`);
+  const dialog = page.locator('[data-slot=dialog-content]');
+  const overlay = page.locator('[data-slot=dialog-overlay]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS('animation-name', 'none');
+  await expect(overlay).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
+
+  // Tooltip: the composer's attachment button.
+  const attach = page.getByRole('button', { name: 'Add files' }).first();
+  await attach.hover();
+  const tooltip = page.locator('[data-slot=tooltip-content]');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

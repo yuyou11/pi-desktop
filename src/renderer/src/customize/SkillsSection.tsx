@@ -348,7 +348,7 @@ export function SkillsSection({ catalog, project, onCatalog }: Props) {
                       className="group/pkg rounded-xl surface-flat bg-card"
                     >
                       <CollapsibleTrigger className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm">
-                        <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]/pkg:rotate-90" />
+                        <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]/pkg:rotate-90 motion-reduce:transition-none" />
                         <span className="min-w-0 flex-1 truncate font-medium">{origin}</span>
                         <span className="text-xs text-muted-foreground">
                           {t('skills.nSkills', { n: skills.length })}

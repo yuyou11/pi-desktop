@@ -1,12 +1,12 @@
-import type { SessionView } from './types';
+import type { SessionSummary } from './types';
 
 export const SESSION_GROUPS = ['attention', 'recent', 'merged'] as const;
 
-export function isSessionMerged(s: SessionView): boolean {
+export function isSessionMerged(s: SessionSummary): boolean {
   return (s.pr ?? s.meta.pr)?.state === 'merged';
 }
 
-export function sessionGroup(s: SessionView): (typeof SESSION_GROUPS)[number] {
+export function sessionGroup(s: SessionSummary): (typeof SESSION_GROUPS)[number] {
   if (isSessionMerged(s)) return 'merged';
   if (s.waiting || s.unread || s.pr?.ci === 'fail' || s.pr?.review === 'changes' || s.pr?.mergeable === 'conflicting') {
     return 'attention';
@@ -14,9 +14,10 @@ export function sessionGroup(s: SessionView): (typeof SESSION_GROUPS)[number] {
   return 'recent';
 }
 
-export function switcherSessions(sessions: Record<string, SessionView>, query: string) {
+export function switcherSessions(sessions: readonly SessionSummary[] | Record<string, SessionSummary>, query: string) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  return Object.values(sessions)
+  const list: readonly SessionSummary[] = Array.isArray(sessions) ? sessions : Object.values(sessions);
+  return list
     .filter(
       ({ meta }) =>
         !meta.archived &&

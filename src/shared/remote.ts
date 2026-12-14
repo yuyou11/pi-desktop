@@ -17,7 +17,14 @@ export const REMOTE_DEFAULT_PORT = 7431;
 export const REMOTE_PORT_RANGE = { min: 1024, max: 65535 } as const;
 export const isRemotePort = (port: unknown): port is number =>
   Number.isInteger(port) && (port as number) >= REMOTE_PORT_RANGE.min && (port as number) <= REMOTE_PORT_RANGE.max;
-export const REMOTE_PATHS = { ping: '/v1/ping', rpc: '/v1/rpc', events: '/v1/events' } as const;
+export const REMOTE_PATHS = {
+  ping: '/v1/ping',
+  rpc: '/v1/rpc',
+  events: '/v1/events',
+  subscribe: '/v1/subscribe',
+} as const;
+/** Identifies one client's RPC calls and event stream so the server can filter events by its open sessions. */
+export const REMOTE_CLIENT_HEADER = 'x-pi-client';
 /** An SSE comment line keeps idle proxies and NATs from closing the stream. */
 export const REMOTE_HEARTBEAT_MS = 15_000;
 /** A silent stream for this long means the link is dead even though the socket looks open. */

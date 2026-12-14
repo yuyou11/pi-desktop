@@ -23,6 +23,13 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@napi-rs/canvas": "^0.1.80",
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^2.4.5",
+    "turndown": "^7.2.4"
+  },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",

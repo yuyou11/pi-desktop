@@ -584,7 +584,7 @@ export function ModelsSection({
                   className="group size-8 shrink-0"
                   aria-label={t('models.modelList')}
                 >
-                  <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+                  <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
                 </Button>
               </CollapsibleTrigger>
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setEditor({ endpoint })}>

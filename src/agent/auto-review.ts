@@ -1,12 +1,16 @@
 // Auto mode's review: before a call that no rule settles runs, a model reads it and says whether it
 // could do real harm, given what the user asked and what the assistant has done so far. The policy and
 // the closed risk/decision protocol follow DeepSeek Harness's experimental auto-review. One tool-less
-// request outside the conversation, with thinking off; it never runs anything. A verdict of "allow"
-// runs the call, while a denial, a malformed answer or any failure still asks the user.
+// request outside the conversation, with thinking off where the model allows it; it never runs
+// anything. A verdict of "allow" runs the call, while a denial, a malformed answer or any failure
+// still asks the user.
 import type { SessionKind } from '@shared/protocol';
 import { contentText } from './suggest';
 
-export const REVIEW_MAX_TOKENS = 200;
+// The reply itself is one short JSON object, but the budget also has to pay for thinking: a reasoning
+// model whose catalog cannot turn thinking off spends 150–250 tokens reasoning about a borderline call
+// before it writes anything, and a reply cut at the cap parses as no verdict at all (so the user is asked).
+export const REVIEW_MAX_TOKENS = 1024;
 
 /** The risk classes the reviewer may answer with; a denial always carries one of the last two. */
 export const REVIEW_RISKS = ['low', 'medium', 'high'] as const;

@@ -121,7 +121,7 @@ function Book({ persona, onEdit }: { persona: PersonaCard; onEdit: () => void })
             className="group flex flex-col items-stretch gap-2 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={label}
           >
-            <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-md border border-border/70 bg-muted shadow-[0_12px_24px_-16px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:-translate-y-1 group-hover:shadow-[0_18px_28px_-16px_rgba(0,0,0,0.6)]">
+            <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-md border border-border/70 bg-muted shadow-[0_12px_24px_-16px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:-translate-y-1 group-hover:shadow-[0_18px_28px_-16px_rgba(0,0,0,0.6)] motion-reduce:transition-none">
               <PersonaCover persona={persona} />
               {/* The spine: a darker strip on the left edge, so the tile reads as a book. */}
               <span className="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-black/15" />
@@ -369,7 +369,7 @@ export function PersonasPage() {
   }, []);
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl animate-in px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1">
+      <div className="mx-auto max-w-5xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
         <div className="mb-6 flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold">{t('personas.title')}</h2>

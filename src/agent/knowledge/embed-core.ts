@@ -1,10 +1,10 @@
-import { env, AutoModel, AutoTokenizer } from '@huggingface/transformers';
 import {
   KB_DTYPE,
   KB_EMBED_BATCH,
   KB_MAX_TOKENS,
   KB_MODEL_ID,
   KB_QUERY_INSTRUCTION,
+  KB_VECTOR_DIM,
   kbModelCacheRoot,
   kbModelDir,
 } from './constants';
@@ -31,11 +31,15 @@ export function withQueryInstruction(query: string): string {
 export interface EmbedOptions {
   onProgress?: (progress: DownloadProgress) => void;
   signal?: AbortSignal;
+  onBatch?: (done: number, total: number) => void;
 }
 
 /** Load the runtime, downloading the weights first when they are missing. */
 async function getEmbedder(dataDir: string, opts: EmbedOptions = {}) {
   if (model && loadedFor === dataDir) return { tokenizer, model };
+  // Lazy: the remote plugin must load on hosts that never installed the model
+  // runtime, and only a knowledge lookup should pay for importing onnxruntime.
+  const { env, AutoModel, AutoTokenizer } = await import('@huggingface/transformers');
   env.cacheDir = kbModelCacheRoot(dataDir);
   await ensureModel(kbModelDir(dataDir), { onProgress: opts.onProgress, signal: opts.signal });
   [tokenizer, model] = await Promise.all([
@@ -69,15 +73,11 @@ function poolLastToken(
   return out;
 }
 
-/** Embed document chunks (no instruction). */
-export async function embedDocuments(
-  dataDir: string,
-  texts: string[],
-  opts: EmbedOptions & { onBatch?: (done: number, total: number) => void } = {},
-): Promise<number[][]> {
-  if (texts.length === 0) return [];
+/** Embed document chunks (no instruction), flattened row-major. */
+export async function embedDocuments(dataDir: string, texts: string[], opts: EmbedOptions = {}): Promise<Float32Array> {
+  if (texts.length === 0) return new Float32Array(0);
   const runtime = await getEmbedder(dataDir, opts);
-  const results: number[][] = Array.from({ length: texts.length });
+  const results = new Float32Array(texts.length * KB_VECTOR_DIM);
   for (let start = 0; start < texts.length; start += KB_EMBED_BATCH) {
     if (opts.signal?.aborted) throw new Error('aborted');
     const batch = texts.slice(start, start + KB_EMBED_BATCH);
@@ -85,9 +85,8 @@ export async function embedDocuments(
     const { last_hidden_state } = await runtime.model(inputs);
     const pooled = poolLastToken(last_hidden_state, inputs.attention_mask);
     const stride = pooled.length / batch.length;
-    for (let i = 0; i < batch.length; i += 1) {
-      results[start + i] = Array.from(pooled.subarray(i * stride, (i + 1) * stride));
-    }
+    if (stride !== KB_VECTOR_DIM) throw new Error(`Embedding has ${stride} dimensions, expected ${KB_VECTOR_DIM}`);
+    results.set(pooled, start * KB_VECTOR_DIM);
     opts.onBatch?.(Math.min(start + batch.length, texts.length), texts.length);
     await yieldToLoop();
   }
@@ -95,12 +94,11 @@ export async function embedDocuments(
 }
 
 /** Embed a search query with the instruction prefix. */
-export async function embedQuery(dataDir: string, query: string, opts: EmbedOptions = {}): Promise<number[]> {
-  const [vector] = await embedDocuments(dataDir, [withQueryInstruction(query)], opts);
-  return vector;
+export async function embedQuery(dataDir: string, query: string, opts: EmbedOptions = {}): Promise<Float32Array> {
+  return embedDocuments(dataDir, [withQueryInstruction(query)], opts);
 }
 
-/** True once both tokenizer and weights are present (no download). */
+/** True once both tokenizer and weights are loaded (no download). */
 export function isEmbedderLoaded(): boolean {
   return model !== null;
 }

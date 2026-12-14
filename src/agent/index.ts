@@ -89,7 +89,21 @@ const handlers: Record<HostMethod, Handler> = {
         send({ kind: 'event', event });
       },
     });
-    await hub.init();
+    try {
+      await hub.init();
+    } catch (err) {
+      // A half-initialized host must not linger with a permanently rejected
+      // ready promise. Clean up and exit so the next main-process call retries.
+      const failed = hub;
+      hub = null;
+      scheduler?.stop();
+      scheduler = null;
+      await channels?.shutdown().catch(() => undefined);
+      channels = null;
+      await failed?.shutdown().catch(() => undefined);
+      setTimeout(() => process.exit(1), 0);
+      throw err;
+    }
     // The scheduler writes the task list; the pages showing it read it again (see HOST_RESOURCES).
     scheduler = new Scheduler(new Store(dataDir), hub, () =>
       send({ kind: 'event', event: { type: 'changed', resource: 'tasks' } }),

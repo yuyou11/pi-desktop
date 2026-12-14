@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   ChevronDownIcon,
   CircleAlertIcon,
@@ -18,7 +18,6 @@ import { CodeComposer, WorkComposer } from '@/components/composer/Composers';
 import { copyText } from '@/components/common/Copy';
 import { InlineEdit } from '@/components/common/InlineEdit';
 import { AskDock, Transcript } from '@/components/thread/Transcript';
-import { Workspace } from '@/components/workspace/Workspace';
 import { BrowserTaskDock, useBrowserTaskApproval } from '@/components/workspace/BrowserTaskPane';
 import { IconBtn } from '@/components/workspace/PanelToolbar';
 import {
@@ -36,6 +35,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useDefaultLayout } from 'react-resizable-panels';
+import { useShallow } from 'zustand/react/shallow';
 import { call, canTerminal, isMac } from '@/lib/api';
 import { useShortcutHint } from '@/lib/shortcut-keys';
 import { workIdeas, OUTPUT_STYLE_INFO, VIEW_MODES, type ViewMode } from '@/lib/constants';
@@ -43,6 +43,7 @@ import { useT } from '@/lib/i18n';
 import { fname } from '@/lib/format';
 import { OpenInSubmenu } from '@/components/common/OpenInMenu';
 import { WindowControls } from '@/components/common/WindowControls';
+import { prefersReducedMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import {
   archiveSession,
@@ -59,27 +60,54 @@ import {
   toggleWorkspaceVisibility,
   welcomeDraftKey,
 } from '@/store/actions';
-import { updateSession, useApp, useCurrent, type AppState } from '@/store/app';
+import { updateSession, useApp, useCurrentSessionId, type AppState } from '@/store/app';
 import { drafts, useDrafts } from '@/store/drafts';
-import { openWorkspaceTabs } from '@/store/layout';
+import { openWorkspaceTabs, type WorkspaceTabsSource } from '@/store/layout';
 import { hasThinking } from '@/store/transcript';
-import type { SessionView } from '@/store/types';
-import { MAX_SESSION_TITLE, type OutputStyle, type WorkIdea } from '@shared/protocol';
-import { CustomizePage } from '@/customize/CustomizePage';
-import { ScheduledPage } from '@/scheduled/ScheduledPage';
-import { ActivityPage } from '@/activity/ActivityPage';
-import { ArchivedPage } from '@/archived/ArchivedPage';
-import { PersonasPage } from '@/personas/PersonasPage';
-import { KnowledgePage } from '@/knowledge/KnowledgePage';
-import { ArtifactsPage } from '@/artifacts/ArtifactsPage';
+import type { ItemOf, SessionView, WorkspaceTab } from '@/store/types';
+import { MAX_SESSION_TITLE, type OutputStyle, type SessionMeta, type WorkIdea } from '@shared/protocol';
 import { RecentArtifacts } from '@/artifacts/RecentArtifacts';
-import { ProjectsPage } from '@/projects/ProjectsPage';
-import { PluginPage } from '@/plugin/PluginPage';
 import { SidebarToggle } from './Sidebar';
 import { Inbox } from './Inbox';
 import { SessionOverview } from '@/components/workspace/SessionOverview';
 
 const WORKSPACE_PANEL_ID = 'tools';
+
+// The conversation must not pull the diff viewer, its worker, or every secondary page into the
+// first bundle. Workspace is the important one: opening a restored session can request it right away.
+const loadWorkspace = () =>
+  import('@/components/workspace/Workspace').then((module) => ({ default: module.Workspace }));
+const Workspace = lazy(loadWorkspace);
+const preloadWorkspace = () => void loadWorkspace().catch(() => {});
+const CustomizePage = lazy(() => import('@/customize/CustomizePage').then((m) => ({ default: m.CustomizePage })));
+const ScheduledPage = lazy(() => import('@/scheduled/ScheduledPage').then((m) => ({ default: m.ScheduledPage })));
+const ActivityPage = lazy(() => import('@/activity/ActivityPage').then((m) => ({ default: m.ActivityPage })));
+const ArchivedPage = lazy(() => import('@/archived/ArchivedPage').then((m) => ({ default: m.ArchivedPage })));
+const PersonasPage = lazy(() => import('@/personas/PersonasPage').then((m) => ({ default: m.PersonasPage })));
+const KnowledgePage = lazy(() => import('@/knowledge/KnowledgePage').then((m) => ({ default: m.KnowledgePage })));
+const ArtifactsPage = lazy(() => import('@/artifacts/ArtifactsPage').then((m) => ({ default: m.ArtifactsPage })));
+const ProjectsPage = lazy(() => import('@/projects/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const PluginPage = lazy(() => import('@/plugin/PluginPage').then((m) => ({ default: m.PluginPage })));
+
+function PaneLoader() {
+  const t = useT();
+  return (
+    <div role="status" aria-label={t('common.loading')} className="flex min-h-0 flex-1 items-center justify-center">
+      <span className="spark spin" aria-hidden />
+    </div>
+  );
+}
+
+function WorkspaceLoader() {
+  return (
+    <div aria-busy className="flex h-full flex-col gap-2 p-2">
+      <div className="h-9 shrink-0 rounded-md surface-flat bg-chrome" />
+      <div className="min-h-0 flex-1 overflow-hidden rounded-md surface-flat bg-card">
+        <PaneLoader />
+      </div>
+    </div>
+  );
+}
 
 /**
  * Rename, open in an external app, transcript view, output style, export, archive.
@@ -87,11 +115,13 @@ const WORKSPACE_PANEL_ID = 'tools';
  * the pointer (or under the button, for a keyboard activation).
  */
 function SessionMenu({
-  s,
+  sid,
+  meta,
   onRename,
   children,
 }: {
-  s: SessionView;
+  sid: string;
+  meta: SessionMeta;
   onRename: () => void;
   children: (props: { onClick: (e: MouseEvent<HTMLElement>) => void }) => ReactNode;
 }) {
@@ -99,8 +129,9 @@ function SessionMenu({
   const view = useApp((st) => st.prefs.viewMode);
   const personas = useApp((st) => st.personas ?? []);
   const viewHint = useShortcutHint('view');
-  const views = VIEW_MODES.filter((m) => m.id !== 'thinking' || hasThinking(s));
   const [open, setOpen] = useState(false);
+  const hasThoughts = useApp((st) => open && hasThinking(st.sessions[sid]));
+  const views = VIEW_MODES.filter((m) => m.id !== 'thinking' || hasThoughts);
   const [at, setAt] = useState({ x: 0, y: 0 });
   // The picker is a fallback: the host's `personas` signal keeps the list fresh while the menu is open.
   useEffect(() => {
@@ -121,11 +152,11 @@ function SessionMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={0} className="w-60" onCloseAutoFocus={(e) => e.preventDefault()}>
           <DropdownMenuItem onSelect={onRename}>{t('main.rename')}</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void copyText(s.meta.cwd)}>
-            {t(s.meta.worktree ? 'main.copyWorktreePath' : 'main.copyFolderPath')}
+          <DropdownMenuItem onSelect={() => void copyText(meta.cwd)}>
+            {t(meta.worktree ? 'main.copyWorktreePath' : 'main.copyFolderPath')}
           </DropdownMenuItem>
-          <OpenInSubmenu id={s.meta.id} />
-          <DropdownMenuItem onSelect={() => void exportHtml(s.meta.id)}>{t('main.exportHtml')}</DropdownMenuItem>
+          <OpenInSubmenu id={sid} />
+          <DropdownMenuItem onSelect={() => void exportHtml(sid)}>{t('main.exportHtml')}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="flex justify-between text-xs text-muted-foreground">
             {t('main.transcriptView')}
@@ -140,7 +171,7 @@ function SessionMenu({
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">{t('main.outputStyle')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={s.meta.outputStyle} onValueChange={(v) => setOutputStyle(v as OutputStyle)}>
+          <DropdownMenuRadioGroup value={meta.outputStyle} onValueChange={(v) => setOutputStyle(v as OutputStyle)}>
             {OUTPUT_STYLE_INFO.map((o) => (
               <DropdownMenuRadioItem key={o.id} value={o.id} title={o.desc}>
                 {o.name}
@@ -155,8 +186,8 @@ function SessionMenu({
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-56">
               <DropdownMenuRadioGroup
-                value={s.meta.personaId ?? ''}
-                onValueChange={(v) => void setSessionPersona(s.meta.id, v || null)}
+                value={meta.personaId ?? ''}
+                onValueChange={(v) => void setSessionPersona(sid, v || null)}
               >
                 <DropdownMenuRadioItem value="">{t('personas.none')}</DropdownMenuRadioItem>
                 {personas.map((p) => (
@@ -170,8 +201,8 @@ function SessionMenu({
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void archiveSession(s.meta.id)}>{t('main.archive')}</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => void deleteSession(s.meta.id)}>
+          <DropdownMenuItem onSelect={() => void archiveSession(sid)}>{t('main.archive')}</DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={() => void deleteSession(sid)}>
             {t('main.delete')}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -181,27 +212,27 @@ function SessionMenu({
 }
 
 /** The icon in front of the title says where a Code session runs: a worktree or the project folder itself. */
-function SessionIcon({ s }: { s: SessionView }) {
+function SessionIcon({ meta }: { meta: SessionMeta }) {
   const t = useT();
   const cls = 'size-4 shrink-0 text-muted-foreground';
-  if (s.meta.kind === 'chat')
+  if (meta.kind === 'chat')
     return (
       <span className="flex shrink-0 items-center p-1.5">
         <MessageSquareIcon className={cls} />
       </span>
     );
-  if (s.meta.kind === 'work')
+  if (meta.kind === 'work')
     return (
       <span className="flex shrink-0 items-center p-1.5">
         <FolderIcon className={cls} />
       </span>
     );
-  const isWorktree = s.meta.worktree || !!s.meta.external;
+  const isWorktree = meta.worktree || !!meta.external;
   const Icon = isWorktree ? GitForkIcon : LaptopIcon;
   return (
     <span
       className="no-drag flex shrink-0 cursor-default items-center p-1.5 select-none"
-      title={t('main.envTip', { env: t(isWorktree ? 'main.envWorktree' : 'main.envLocal'), path: s.meta.cwd })}
+      title={t('main.envTip', { env: t(isWorktree ? 'main.envWorktree' : 'main.envLocal'), path: meta.cwd })}
     >
       <Icon className={cls} />
     </span>
@@ -209,9 +240,9 @@ function SessionIcon({ s }: { s: SessionView }) {
 }
 
 /** Project and branch of a Code session; the tooltip has the base branch. */
-function SessionBranch({ s }: { s: SessionView }) {
+function SessionBranch({ meta }: { meta: SessionMeta }) {
   const t = useT();
-  const { meta } = s;
+  const prHidden = useApp((st) => st.sessions[meta.id]?.prHidden ?? false);
   return (
     <span
       className="hidden min-w-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground @lg:flex"
@@ -224,7 +255,7 @@ function SessionBranch({ s }: { s: SessionView }) {
           <span className="truncate">{meta.branch}</span>
         </>
       )}
-      {s.prHidden && (
+      {prHidden && (
         <button
           className="no-drag shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground"
           title={t('main.showPrBar')}
@@ -254,15 +285,24 @@ function PersonaBadge({ id }: { id: string }) {
   );
 }
 
-function Header({ s, title }: { s?: SessionView; title?: string }) {
+function Header({ sid, title }: { sid?: string; title?: string }) {
   const t = useT();
   const collapsed = useApp((st) => st.sidebarCollapsed);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const work = s?.meta.kind === 'work';
+  const meta = useApp((st) => (sid ? st.sessions[sid]?.meta : undefined));
+  const workspace = useApp(
+    useShallow((st) => {
+      const session = sid ? st.sessions[sid] : undefined;
+      if (!session) return { hasTabs: false, visible: false };
+      const hasTabs = openWorkspaceTabs(session, canTerminal).length > 0;
+      return { hasTabs, visible: hasTabs && !session.workspaceHidden };
+    }),
+  );
+  const work = meta?.kind === 'work';
   // Chat has no workspace, so it has no dock to toggle.
-  const chat = s?.meta.kind === 'chat';
-  const hasWorkspaceTabs = !!s && openWorkspaceTabs(s, canTerminal).length > 0;
-  const workspaceVisible = hasWorkspaceTabs && !s?.workspaceHidden;
+  const chat = meta?.kind === 'chat';
+  const hasWorkspaceTabs = workspace.hasTabs;
+  const workspaceVisible = workspace.visible;
   return (
     <header
       className={cn(
@@ -271,34 +311,34 @@ function Header({ s, title }: { s?: SessionView; title?: string }) {
       )}
     >
       {collapsed && <SidebarToggle />}
-      {s ? (
+      {meta && sid ? (
         <>
-          {renamingId === s.meta.id ? (
+          {renamingId === meta.id ? (
             <span className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-sm font-medium">
-              <SessionIcon s={s} />
+              <SessionIcon meta={meta} />
               <InlineEdit
-                value={s.meta.title}
+                value={meta.title}
                 ariaLabel={t('main.rename')}
                 maxLength={MAX_SESSION_TITLE}
                 className="w-56"
                 onCommit={(next) => {
                   setRenamingId(null);
-                  void setSessionTitle(s.meta.id, next);
+                  void setSessionTitle(meta.id, next);
                 }}
                 onCancel={() => setRenamingId(null)}
               />
             </span>
           ) : (
             <span className="flex min-w-0 items-center text-sm font-medium">
-              <SessionIcon s={s} />
+              <SessionIcon meta={meta} />
               <span
                 className="no-drag flex min-w-0 cursor-text items-center rounded-md px-1.5 py-1 hover:bg-accent"
                 title={t('main.rename')}
-                onDoubleClick={() => setRenamingId(s.meta.id)}
+                onDoubleClick={() => setRenamingId(meta.id)}
               >
-                <span className="truncate">{s.meta.title}</span>
+                <span className="truncate">{meta.title}</span>
               </span>
-              <SessionMenu s={s} onRename={() => setRenamingId(s.meta.id)}>
+              <SessionMenu sid={sid} meta={meta} onRename={() => setRenamingId(meta.id)}>
                 {(trigger) => (
                   <button
                     {...trigger}
@@ -313,21 +353,23 @@ function Header({ s, title }: { s?: SessionView; title?: string }) {
           )}
           {work ? (
             <span className="truncate rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-              {s.meta.scratch ? t('main.tempWorkspace') : fname(s.meta.projectPath)}
+              {meta.scratch ? t('main.tempWorkspace') : fname(meta.projectPath)}
             </span>
-          ) : s.meta.kind === 'code' ? (
-            <SessionBranch s={s} />
+          ) : meta.kind === 'code' ? (
+            <SessionBranch meta={meta} />
           ) : null}
-          {s.meta.personaId && <PersonaBadge id={s.meta.personaId} />}
+          {meta.personaId && <PersonaBadge id={meta.personaId} />}
           <span className="flex-1" />
-          <SessionOverview key={s.meta.id} s={s} />
+          <SessionOverview key={meta.id} sid={meta.id} />
           {!chat && (
             <IconBtn
               title={t(workspaceVisible ? 'panel.hideWorkspace' : 'panel.showWorkspace')}
               className="no-drag aria-expanded:bg-accent aria-expanded:text-foreground"
               aria-expanded={workspaceVisible}
               aria-controls={hasWorkspaceTabs ? WORKSPACE_PANEL_ID : undefined}
-              onClick={() => (hasWorkspaceTabs ? toggleWorkspaceVisibility(s.meta.id) : openNewWorkspaceTab(s.meta.id))}
+              onClick={() => (hasWorkspaceTabs ? toggleWorkspaceVisibility(meta.id) : openNewWorkspaceTab(meta.id))}
+              onPointerEnter={preloadWorkspace}
+              onFocus={preloadWorkspace}
             >
               <PanelRightIcon className="size-4" aria-hidden />
             </IconBtn>
@@ -505,8 +547,6 @@ function CreatingThread({ preview }: { preview: NonNullable<AppState['creating']
 /** How long the right dock takes to hand its width to the conversation (and to take it back). */
 const WORKSPACE_ANIM_MS = 220;
 
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /**
  * Open and close the right dock through its width (see the `data-workspace-split` rules in
  * globals.css): the panel's flex-grow animates, so the conversation on its left compresses and expands
@@ -535,7 +575,7 @@ function useDockVisibility(open: boolean) {
     // Already removed from the layout: nothing to animate.
     if (!heldRef.current) return;
     forceClosed(true);
-    if (reducedMotion()) {
+    if (prefersReducedMotion()) {
       heldRef.current = false;
       setHeld(false);
       return;
@@ -567,20 +607,69 @@ function useDockVisibility(open: boolean) {
   return { render: open || held, closed };
 }
 
-function Thread({ s }: { s: SessionView }) {
-  const browserApproval = useBrowserTaskApproval(s.meta.id);
-  const tabs = openWorkspaceTabs(s, canTerminal);
-  const hidden = s.workspaceHidden;
+function useWorkspaceShell(sid: string) {
+  return useApp(
+    useShallow((st) => {
+      const s = st.sessions[sid];
+      if (!s) return undefined;
+      const shell: WorkspaceTabsSource & Pick<SessionView, 'workspaceHidden' | 'workspaceExpanded'> = {
+        meta: s.meta,
+        panels: s.panels,
+        detail: s.detail,
+        sessionInfoOpen: s.sessionInfoOpen,
+        sideTabs: s.sideTabs,
+        workspaceResources: s.workspaceResources,
+        workspaceNewOpen: s.workspaceNewOpen,
+        workspaceTabOrder: s.workspaceTabOrder,
+        workspaceHidden: s.workspaceHidden,
+        workspaceExpanded: s.workspaceExpanded,
+      };
+      return shell;
+    }),
+  );
+}
+
+/** The transcript and its dock subscribe to the live session themselves; the thread shell above them does not. */
+function TranscriptSession({ sid }: { sid: string }) {
+  const s = useApp((st) => st.sessions[sid]);
+  return s ? <Transcript s={s} /> : null;
+}
+
+function AskDockSession({ sid }: { sid: string }) {
+  const item = useApp((st) => {
+    const s = st.sessions[sid];
+    if (!s?.waiting) return undefined;
+    return s.items.find((i): i is ItemOf<'ask'> => i.kind === 'ask' && !i.resolved && !!i.requestId);
+  });
+  return item ? <AskDock sid={sid} item={item} /> : null;
+}
+
+function WorkspaceSession({ sid, tabs }: { sid: string; tabs: WorkspaceTab[] }) {
+  const s = useApp((st) => st.sessions[sid]);
+  if (!s) return null;
+  return (
+    <Suspense fallback={<WorkspaceLoader />}>
+      <Workspace s={s} tabs={tabs} />
+    </Suspense>
+  );
+}
+
+function Thread({ sid }: { sid: string }) {
+  const shell = useWorkspaceShell(sid);
+  const browserApproval = useBrowserTaskApproval(sid);
+  const tabs = shell ? openWorkspaceTabs(shell, canTerminal) : [];
+  const hidden = shell?.workspaceHidden ?? false;
   const dock = useDockVisibility(!hidden && tabs.length > 0);
   // Kept through the close transition, so an expanded workspace fades out instead of jumping into the split.
-  const expanded = dock.render && s.workspaceExpanded;
+  const expanded = dock.render && (shell?.workspaceExpanded ?? false);
   // The conversation/workspace split belongs to the session, so switching back restores it.
-  const { defaultLayout, onLayoutChanged } = useDefaultLayout({ id: `${s.meta.id}:thread` });
+  const { defaultLayout, onLayoutChanged } = useDefaultLayout({ id: `${sid}:thread` });
+  if (!shell) return null;
   const conversation = (
     <div className="relative flex h-full min-w-0 flex-col">
-      <Transcript s={s} />
-      <AskDock s={s} />
-      <BrowserTaskDock sid={s.meta.id} approval={browserApproval} />
+      <TranscriptSession sid={sid} />
+      <AskDockSession sid={sid} />
+      <BrowserTaskDock sid={sid} approval={browserApproval} />
       <CodeComposer />
     </div>
   );
@@ -588,7 +677,7 @@ function Thread({ s }: { s: SessionView }) {
   return (
     <ResizablePanelGroup
       orientation="horizontal"
-      id={`${s.meta.id}:thread`}
+      id={`${sid}:thread`}
       defaultLayout={defaultLayout}
       onLayoutChanged={onLayoutChanged}
       className="relative"
@@ -621,7 +710,7 @@ function Thread({ s }: { s: SessionView }) {
             expanded && 'absolute inset-0 z-20 bg-background',
           )}
         >
-          <Workspace s={s} tabs={tabs} />
+          <WorkspaceSession sid={sid} tabs={tabs} />
         </div>
       </ResizablePanel>
     </ResizablePanelGroup>
@@ -630,7 +719,7 @@ function Thread({ s }: { s: SessionView }) {
 
 export function Main() {
   const t = useT();
-  const s = useCurrent();
+  const sessionId = useCurrentSessionId();
   const view = useApp((st) => st.view);
   /**
    * Switching sides repaints the sidebar at once and leaves this pane behind a placeholder for a
@@ -639,7 +728,10 @@ export function Main() {
    */
   const [shownView, setShownView] = useState(view);
   const switching = view !== shownView;
-  const targetHeavy = !!s && (s.loaded || s.items.length > 0);
+  const targetHeavy = useApp((st) => {
+    const s = st.current ? st.sessions[st.current] : undefined;
+    return !!s && (s.loaded || s.items.length > 0);
+  });
   const wasHeavy = useRef(false);
   useEffect(() => {
     if (!switching) wasHeavy.current = targetHeavy;
@@ -718,27 +810,27 @@ export function Main() {
   ) : pluginPage ? (
     <PluginPage />
   ) : null;
-  const pane =
-    page ??
-    (s ? (
-      <Thread key={s.meta.id} s={s} />
-    ) : creating ? (
-      <CreatingThread preview={creating} />
-    ) : view === 'work' ? (
-      welcomeKind === 'work' ? (
-        <WorkWelcome />
-      ) : (
-        <ChatWelcome />
-      )
+  const pane = page ? (
+    <Suspense fallback={<PaneLoader />}>{page}</Suspense>
+  ) : sessionId ? (
+    <Thread key={sessionId} sid={sessionId} />
+  ) : creating ? (
+    <CreatingThread preview={creating} />
+  ) : view === 'work' ? (
+    welcomeKind === 'work' ? (
+      <WorkWelcome />
     ) : (
-      <CodeWelcome />
-    ));
+      <ChatWelcome />
+    )
+  ) : (
+    <CodeWelcome />
+  );
   // A stable render remembers its pane; a switch keeps rendering that one until the new pane's
   // commit, so the sidebar and the star paint before anything is mounted or unmounted.
   if (!switching) heldPane.current = pane;
   return (
     <main className="flex h-full min-w-0 flex-col bg-background">
-      <Header s={page ? undefined : s} title={title} />
+      <Header sid={page ? undefined : (sessionId ?? undefined)} title={title} />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {heavySwitch ? (
           <>

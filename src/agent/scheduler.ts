@@ -126,12 +126,15 @@ export class Scheduler {
   async runNow(id: string): Promise<SessionMeta> {
     const t = this.find(id);
     if (this.firing.has(id)) throw new Error(tr('ag.taskStarting'));
-    return this.fire(t, false);
+    const meta = await this.fire(t, false);
+    this.commit();
+    return meta;
   }
 
   /** Visible for tests: fire whatever is due at `now()`. `startup` allows one catch-up run per task. */
   async tick(startup: boolean) {
     const now = this.now();
+    let changed = false;
     for (const t of this.tasks) {
       if (!t.enabled || t.nextRunAt === null || t.nextRunAt > now) continue;
       const late = now - t.nextRunAt;
@@ -139,6 +142,7 @@ export class Scheduler {
       const missed = startup && late > TICK_MS * 2;
       if (missed && late > CATCH_UP_MS) {
         this.advance(t, now);
+        changed = true;
         continue;
       }
       if (this.firing.has(t.id)) continue;
@@ -146,16 +150,19 @@ export class Scheduler {
       if (running && this.hub.isRunning(running)) {
         this.record(t, { at: now, status: 'skipped', note: tr('ag.taskStillRunning') });
         this.advance(t, now);
+        changed = true;
         continue;
       }
       try {
         await this.fire(t, true, missed);
+        changed = true;
       } catch (err) {
         this.record(t, { at: now, status: 'skipped', note: err instanceof Error ? err.message : String(err) });
         this.advance(t, now);
+        changed = true;
       }
     }
-    this.commit();
+    if (changed) this.commit();
   }
 
   /** Move to the next occurrence; a finished one-off turns itself off. */
@@ -184,7 +191,6 @@ export class Scheduler {
       this.record(t, { at, sessionId: meta.id, status: 'started', note: catchUp ? tr('ag.taskCatchUp') : undefined });
       t.lastRunAt = at;
       if (scheduled) this.advance(t, at);
-      this.commit();
       // The session is the run: a failure to start the turn shows up in it, not as a lost task.
       void this.hub.prompt(meta.id, { text: t.prompt, attachments: [] }, 'followUp').catch(() => {});
       return meta;

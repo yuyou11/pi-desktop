@@ -8,6 +8,7 @@ import {
   cellOf,
   dragCropUnits,
   frameAt,
+  nextFrameIn,
   poseAnim,
   stripRows,
   type PetPose,
@@ -144,5 +145,23 @@ describe('frameAt', () => {
     expect(cellOf(strip, 1)).toEqual({ col: 1, row: 0 });
     expect(cellOf(strip, 2)).toEqual({ col: 0, row: 1 });
     expect(stripRows({ ...strip, frames: [{ i: 4, ms: 100 }] })).toBe(3);
+  });
+
+  it('reports how long until the next frame instead of needing every animation frame', () => {
+    expect(nextFrameIn(strip, 0)).toBe(100);
+    expect(nextFrameIn(strip, 99)).toBe(1);
+    expect(nextFrameIn(strip, 100)).toBe(100);
+    expect(nextFrameIn(strip, 250)).toBe(50);
+    expect(nextFrameIn(strip, 300)).toBe(100);
+    expect(nextFrameIn(strip, 350)).toBe(50);
+  });
+
+  it('stops scheduling a one-shot after its last frame', () => {
+    const once = { ...strip, loop: false };
+    expect(nextFrameIn(once, 0)).toBe(100);
+    expect(nextFrameIn(once, 250)).toBe(50);
+    expect(nextFrameIn(once, 300)).toBeNull();
+    expect(nextFrameIn(once, 5000)).toBeNull();
+    expect(nextFrameIn({ ...strip, frames: [] }, 0)).toBeNull();
   });
 });

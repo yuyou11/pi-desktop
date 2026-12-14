@@ -159,7 +159,7 @@ let tray: Tray | null = null;
 /** Set once the app is really quitting: a close then goes through instead of hiding to the tray. */
 let quitting = false;
 const browserTasks = new BrowserTasks(
-  () => broadcast('host:event', { type: 'changed', resource: 'browserTasks' }),
+  () => routeHostEvent({ type: 'changed', resource: 'browserTasks' }),
   () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !activeRemote,
 );
 let store: Store;
@@ -230,9 +230,13 @@ function settingsPayload(): SettingsPayload {
 function broadcast<K extends PushChannel>(channel: K, payload: PushEvents[K]) {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
 }
+/** Terminal output is high-frequency and only the main window renders it. */
+function sendToMainWindow<K extends PushChannel>(channel: K, payload: PushEvents[K]) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
 const terminals = new Terminals({
-  data: (id, data) => broadcast('terminal:data', { id, data }),
-  exit: (id, code) => broadcast('terminal:exit', { id, code }),
+  data: (id, data) => sendToMainWindow('terminal:data', { id, data }),
+  exit: (id, code) => sendToMainWindow('terminal:exit', { id, code }),
 });
 /** A worktree root must be one absolute local folder; null/empty restores the default. */
 function normalizeWorktreeDir(value: unknown): string | null {
@@ -893,6 +897,37 @@ function openSide(sessionId: string, chatId: string) {
   broadcast('side:window', { sessionId, chatId, pinned: false, open: true });
 }
 
+/**
+ * Each window hears only the host events it renders: the main window gets the
+ * session stream, side windows get their own session's side chats, and the
+ * settings window gets auth prompts plus resource changes.
+ */
+function routeHostEvent(event: HostEvent) {
+  const send = (w: BrowserWindow | null | undefined) => {
+    if (w && !w.isDestroyed()) w.webContents.send('host:event', event);
+  };
+  if (event.type === 'changed') {
+    send(win);
+    send(settingsWin);
+    return;
+  }
+  if (event.type === 'auth_prompt' || event.type === 'auth_event') {
+    send(settingsWin);
+    return;
+  }
+  if (event.type === 'host_exit') {
+    send(win);
+    for (const { w } of sideWindows.values()) send(w);
+    return;
+  }
+  if (event.type === 'side') {
+    send(win);
+    for (const entry of sideWindows.values()) if (entry.sessionId === event.sessionId) send(entry.w);
+    return;
+  }
+  send(win);
+}
+
 function applyThemeToWindows() {
   const dark = isDark();
   for (const w of [win, settingsWin, ...[...sideWindows.values()].map(({ w }) => w)]) {
@@ -937,14 +972,14 @@ async function connectRemote(id: string): Promise<RemoteActive> {
     onEvent: (event) => {
       if (activeRemote?.client !== client) return;
       // The remote's terminal output reaches the panels the way a local terminal's does.
-      if (event.type === 'terminal_data') broadcast('terminal:data', { id: event.id, data: event.data });
-      else if (event.type === 'terminal_exit') broadcast('terminal:exit', { id: event.id, code: event.code });
-      else broadcast('host:event', event);
+      if (event.type === 'terminal_data') sendToMainWindow('terminal:data', { id: event.id, data: event.data });
+      else if (event.type === 'terminal_exit') sendToMainWindow('terminal:exit', { id: event.id, code: event.code });
+      else routeHostEvent(event);
     },
     onState: (state) => {
       if (activeRemote?.client !== client) return;
       activeRemote.info.state = state;
-      broadcast('host:event', { type: 'remote_link', state });
+      routeHostEvent({ type: 'remote_link', state });
     },
   });
   await client.start();
@@ -1120,6 +1155,12 @@ async function pickFolder(title?: string) {
   const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
   return r.canceled ? null : r.filePaths[0];
 }
+async function pickFiles(title?: string): Promise<string[]> {
+  const parent = BrowserWindow.getFocusedWindow() ?? win;
+  const options: Electron.OpenDialogOptions = { title, properties: ['openFile', 'multiSelections'] };
+  const r = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+  return r.canceled ? [] : r.filePaths;
+}
 const importAttachments = (sources: AttachmentSource[]) =>
   activeRemote
     ? uploadAttachments(activeRemote.client, sources)
@@ -1264,6 +1305,7 @@ const handlers: MainHandlers = {
     if (/^https?:/.test(url)) void shell.openExternal(url);
   },
   'app:pickFolder': (title) => pickFolder(title),
+  'app:pickFiles': (title) => pickFiles(title),
   // Reveal or open a folder the app already knows about; anything else is refused.
   'app:revealPath': (target, reveal) => {
     const abs = knownRoot(target);
@@ -1499,8 +1541,12 @@ function registerIpc() {
     });
   }
   for (const channel of HOST_CHANNELS) {
-    ipcMain.handle(channel, (_e, ...args) => {
-      if (activeRemote) return activeRemote.client.call(channel, ...args);
+    ipcMain.handle(channel, async (_e, ...args) => {
+      if (activeRemote) {
+        // The remote sends session-scoped events only for sessions this desktop has opened.
+        if (channel === 'sessions:open') await activeRemote.client.watch([String(args[0])]);
+        return activeRemote.client.call(channel, ...args);
+      }
       // Shells go first: one sitting in the session's worktree would keep it from being deleted.
       if (channel === 'sessions:remove') {
         terminals.closeSession(String(args[0]));
@@ -1571,7 +1617,7 @@ void app.whenReady().then(async () => {
     (event: HostEvent) => {
       // While a remote host is shown, this machine's own sessions stay out of the windows (but still reach the clients it serves).
       if (event.type === 'host_exit') browserTasks.clear();
-      if (!activeRemote) broadcast('host:event', event);
+      if (!activeRemote) routeHostEvent(event);
       remoteServer?.publish(event);
     },
     { run: ({ sid, id, command }) => browserTasks.run(sid, id, command), abort: (id) => browserTasks.abort(id) },

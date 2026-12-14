@@ -131,7 +131,6 @@ import { validatePromptPayload } from './attachments';
 import { importDeepSeekChats, scanDeepSeekExport } from './deepseek';
 import { KnowledgeManager } from './knowledge/manager';
 import { createKnowledgeExtension } from './knowledge/tools';
-import { KNOWLEDGE_TOP_K } from '@shared/knowledge';
 import toolsPrompt from './tools-prompt.md?raw';
 import workPrompt from './work-prompt.md?raw';
 import chatPrompt from './chat-prompt.md?raw';
@@ -452,7 +451,7 @@ export class SessionHub {
   readonly personas: PersonaBook;
   /** What the user did each day; fed by the handlers, so tasks, peers and PR watches never count. */
   readonly activity: ActivityRecorder;
-  /** Local folders the model may search; the registry and its indexing jobs. */
+  /** Local files and folders the model may search; the registry and its indexing jobs. */
   readonly knowledge: KnowledgeManager;
   /** The user's S3-compatible bucket, for everything the app keeps off this machine. */
   readonly storage: ObjectStorage;
@@ -527,6 +526,9 @@ export class SessionHub {
     // Pi Desktop's own extension folder (distinct from pi's <agentDir>/extensions).
     fs.mkdirSync(appExtensionsDir(this.opts.dataDir), { recursive: true });
     fs.mkdirSync(appAgentsDir(this.opts.dataDir), { recursive: true });
+    // A registry written by the in-place version is copied into the managed
+    // raw/ layout before any view can see it.
+    await this.knowledge.init();
     // Skills that ship with the app, refreshed here so an update reaches every project.
     writeBuiltinSkills(appSkillsDir(this.opts.dataDir));
     this.models = await ModelRuntime.create({
@@ -1073,7 +1075,8 @@ export class SessionHub {
             createKnowledgeExtension({
               list: () => this.knowledge.list(),
               selected: () => this.meta(live.id).knowledgeBaseIds ?? [],
-              search: (ids, query) => this.knowledge.search(ids, query, { topK: KNOWLEDGE_TOP_K }),
+              // The base's own topK applies in chat too, not only in the search test.
+              search: (ids, query, opts) => this.knowledge.search(ids, query, { signal: opts?.signal }),
             }),
           ],
           // Pi Desktop's own extensions; pi's <agentDir>/extensions still load as before.
@@ -2264,7 +2267,8 @@ export class SessionHub {
     signal?.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(stop, clampTimeout(settings.autoReviewTimeout) * 1000);
     try {
-      // No `reasoning` option: the review runs with thinking off.
+      // No `reasoning` option: reasoning stays off where the model allows it, and where the catalog
+      // cannot turn it off (off maps to null) the reply budget above covers the thinking too.
       const reply = await this.complete(
         REQUEST_ORIGIN.review,
         model,
@@ -3640,6 +3644,7 @@ export class SessionHub {
     this.sideRuns.clear();
     for (const c of this.suggesters.values()) c.abort();
     this.suggesters.clear();
+    this.knowledge.dispose();
     await Promise.all([...this.live.keys()].map((id) => this.dispose(id)));
   }
 }

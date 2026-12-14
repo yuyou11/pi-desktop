@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MARKDOWN_BLOCK_MIN_CHARS, splitMarkdown } from '../src/renderer/src/lib/markdown-blocks';
+import {
+  hasLinkReferenceDefinitions,
+  isUnclosedFence,
+  MARKDOWN_BLOCK_MIN_CHARS,
+  splitMarkdown,
+  splitMarkdownIncremental,
+} from '../src/renderer/src/lib/markdown-blocks';
 
 /** Longer than the threshold, so the cases below are about boundaries rather than about the short-text bypass. */
 const para = '这是一个用于测试的段落，用来把文本撑到切块阈值以上。'.repeat(20);
@@ -88,5 +94,50 @@ describe('splitMarkdown', () => {
     const after = splitMarkdown(grown);
     expect(after.slice(0, before.length - 1)).toEqual(before.slice(0, -1));
     expect(after.at(-1)!.startsWith(before.at(-1)!)).toBe(true);
+  });
+});
+
+describe('splitMarkdownIncremental', () => {
+  it('keeps stable blocks and only re-splits the last one as the reply grows', () => {
+    const firstText = joined(para, para, para);
+    const first = splitMarkdownIncremental(firstText);
+    expect(first.blocks).toEqual(splitMarkdown(firstText));
+
+    const grownText = `${firstText}\n\n${para}`;
+    const grown = splitMarkdownIncremental(grownText, first);
+    expect(grown.blocks.slice(0, first.blocks.length - 1)).toEqual(first.blocks.slice(0, -1));
+    expect(grown.blocks).toEqual(splitMarkdown(grownText));
+  });
+
+  it('falls back to a full split when the text is replaced', () => {
+    const first = splitMarkdownIncremental(joined(para, para, para));
+    const replacement = '换掉的内容。'.repeat(100);
+    const replacedText = joined(replacement, replacement, replacement);
+    const replaced = splitMarkdownIncremental(replacedText, first);
+    expect(replaced.split).toBe(true);
+    expect(replaced.blocks).toEqual(splitMarkdown(replacedText));
+  });
+
+  it('keeps link-definition replies in one block', () => {
+    const text = joined(para, para, para, '[ref]: https://example.com');
+    expect(hasLinkReferenceDefinitions(text)).toBe(true);
+    const state = splitMarkdownIncremental(text);
+    expect(state.split).toBe(false);
+    expect(state.blocks).toEqual([text]);
+  });
+
+  it('keeps a growing fence in the last block', () => {
+    const firstText = joined(para, para, '```ts\nconst a = 1;');
+    const first = splitMarkdownIncremental(firstText);
+    const closedText = `${firstText}\nconst b = 2;\n\`\`\`\n\n${para}`;
+    const closed = splitMarkdownIncremental(closedText, first);
+    expect(closed.blocks).toEqual(splitMarkdown(closedText));
+    expect(closed.blocks.slice(0, first.blocks.length - 1)).toEqual(first.blocks.slice(0, -1));
+  });
+
+  it('recognises a fenced block without its closing fence', () => {
+    expect(isUnclosedFence('```ts\nconst a = 1;\n')).toBe(true);
+    expect(isUnclosedFence('```ts\nconst a = 1;\n```')).toBe(false);
+    expect(isUnclosedFence('    indented code')).toBe(false);
   });
 });

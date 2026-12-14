@@ -1,13 +1,16 @@
-// Draws one frame of a bundled sprite pack: the strip is a background image, and a rAF loop moves the
-// background offset cell by cell, so a frame change never re-renders React.
-import { useEffect, useRef, useState } from 'react';
+// Draws one frame of a bundled sprite pack: the strip is a background image, and a timer moves the
+// background offset when the next frame is due, so a frame change never re-renders React. Offscreen
+// previews and reduced-motion users schedule no frames at all.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SheetPetDef } from '@shared/pets';
+import { useReducedMotion } from '@/lib/motion';
 import {
   animDuration,
   cellOf,
   dragCropUnits,
   frameAt,
   idleBreak,
+  nextFrameIn,
   poseAnim,
   stripRows,
   type PetActivity,
@@ -20,8 +23,6 @@ import { SHEET_PACKS, type LoadedPetPack } from './packs';
 export const SHEET_HEIGHT = 34;
 /** How long a standing idle pet waits before it diverts itself (blows a spout, looks around). */
 const IDLE_BREAK_MS = { min: 45_000, max: 120_000 } as const;
-
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface SheetPetSpriteProps {
   pet: SheetPetDef;
@@ -61,7 +62,17 @@ function SheetSprite({
   boxWidth,
 }: SheetPetSpriteProps & { pack: LoadedPetPack }) {
   const idle = pack.animations[pack.states.idle?.[0] ?? 'idle'] ?? Object.values(pack.animations)[0];
+  const reduced = useReducedMotion();
   const [diversion, setDiversion] = useState<string | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(!!entry?.isIntersecting));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // One scale for every strip of the pack: taller strips (a thought bubble, a spout) grow upwards
   // instead of shrinking the body to fit a fixed box. The pack's own display scale makes a skin whose
@@ -106,32 +117,43 @@ function SheetSprite({
    */
   const pokeKey = name === pack.reactions.tapLeft || name === pack.reactions.tapRight ? (tap?.n ?? 0) : 0;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = sheet.current;
-    if (!el || reducedMotion()) return;
+    if (!el) return;
     const total = animDuration(anim);
+    const draw = (index: number) => {
+      const { col, row } = cellOf(anim, index);
+      el.style.backgroundPosition = `${-col * w}px ${-row * cellH}px`;
+    };
+    // Draw the first (or, for a one-shot under reduced motion, the settled) frame before paint:
+    // switching strips must not show the previous crop for a frame, and reduced motion still needs
+    // a valid frame rather than whatever the last animated strip left behind.
+    const startIndex = frameAt(anim, reduced && !anim.loop ? total : 0);
+    draw(startIndex);
+    if (reduced || !onScreen) return;
     const start = performance.now();
-    let drawn = -1;
-    let raf = 0;
-    const tick = (now: number) => {
-      const elapsed = now - start;
+    let drawn = startIndex;
+    let timer: number | undefined;
+    const tick = () => {
+      const elapsed = performance.now() - start;
       const index = frameAt(anim, elapsed);
       if (index !== drawn) {
         drawn = index;
-        const { col, row } = cellOf(anim, index);
-        el.style.backgroundPosition = `${-col * w}px ${-row * cellH}px`;
+        draw(index);
       }
       // A one-shot strip (waking, a tickle) stays on its last frame.
-      if (!anim.loop && elapsed >= total) return;
-      raf = requestAnimationFrame(tick);
+      const delay = nextFrameIn(anim, elapsed);
+      if (delay === null) return;
+      timer = window.setTimeout(tick, Math.max(1, delay));
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [anim, w, cellH, pokeKey]);
+    const first = nextFrameIn(anim, 0);
+    if (first !== null) timer = window.setTimeout(tick, Math.max(1, first));
+    return () => window.clearTimeout(timer);
+  }, [anim, w, cellH, pokeKey, reduced, onScreen]);
 
   useEffect(() => {
     const standing = activity === 'idle' && !walking && !floating && !joy && !tap && !sleeping && !waking;
-    if (!standing) {
+    if (!standing || reduced || !onScreen) {
       setDiversion(null);
       return;
     }
@@ -152,10 +174,10 @@ function SheetSprite({
     };
     wait();
     return () => clearTimeout(timer);
-  }, [pack, activity, walking, floating, joy, tap, sleeping, waking]);
+  }, [pack, activity, walking, floating, joy, tap, sleeping, waking, reduced, onScreen]);
 
   return (
-    <div className="clawd-sheet" style={{ width: boxWidth * size, height: SHEET_HEIGHT * size * zoom }}>
+    <div ref={host} className="clawd-sheet" style={{ width: boxWidth * size, height: SHEET_HEIGHT * size * zoom }}>
       <div
         ref={sheet}
         className="pet-sheet"

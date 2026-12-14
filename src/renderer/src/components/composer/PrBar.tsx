@@ -31,12 +31,16 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { call } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import { useShallow } from 'zustand/react/shallow';
 import { ago, fname } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { openDiffPanel, openPrComments, send, sessionDraftKey, setPrAuto } from '@/store/actions';
 import { setPref, updateSession, useApp } from '@/store/app';
 import { drafts } from '@/store/drafts';
 import type { SessionView } from '@/store/types';
+
+/** The parts of a session the branch bar shows; streaming transcript fields are deliberately absent. */
+type PrBarSession = Pick<SessionView, 'meta' | 'pr' | 'changes' | 'gitState' | 'prHidden' | 'running'>;
 import type { SyncStrategy } from '@shared/protocol';
 import { encodeCommandMessage, type BuiltinCommand } from '@shared/command-message';
 import { forgeName, forgeWords } from '@shared/forge';
@@ -83,17 +87,36 @@ const CHECK_LABEL = { pass: 'prbar.checkPass', fail: 'prbar.checkFail', pending:
 
 /** Branch / PR status above the Code composer: what the branch still owes, and how to send it. */
 export function PrBar({
-  s,
+  sid,
+  s: given,
   overview = false,
   onNavigate,
 }: {
-  s: SessionView;
+  sid?: string;
+  /** The session passed directly by callers that already hold it (tests, and SessionOverview's direct use). */
+  s?: SessionView;
   overview?: boolean;
   onNavigate?: () => void;
 }) {
   const t = useT();
+  const stored = useApp(
+    useShallow((a) => {
+      const session = sid ? a.sessions[sid] : undefined;
+      if (!session) return undefined;
+      return {
+        meta: session.meta,
+        pr: session.pr,
+        changes: session.changes,
+        gitState: session.gitState,
+        prHidden: session.prHidden,
+        running: session.running,
+      };
+    }),
+  );
   const strategy = useApp((a) => a.prefs.syncStrategy);
   const settings = useApp((a) => a.settings.prBar ?? DEFAULT_PR_BAR);
+  const s = given ?? stored;
+  if (!s) return null;
   const armed = (allowsPrRepair(settings) && s.meta.autoFixCi) || (settings.autoMerge && s.meta.autoMerge);
   if (!settings.enabled || s.meta.kind !== 'code' || !s.meta.branch) return null;
   if (!overview && (settings.placement !== 'composer' || s.prHidden || (!s.changes.length && !armed && !s.pr)))
@@ -352,7 +375,7 @@ function CiPanel({
   open,
   ask,
 }: {
-  s: SessionView;
+  s: PrBarSession;
   pr: PrLike | null;
   open?: () => void;
   ask: (command: BuiltinCommand, text: string) => void;
@@ -483,7 +506,7 @@ function SplitButton({
   primary,
   run,
 }: {
-  s: SessionView;
+  s: PrBarSession;
   current: GitActionItem;
   actions: GitActionItem[];
   primary: GitAction | null;

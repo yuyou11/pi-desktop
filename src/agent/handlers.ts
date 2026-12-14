@@ -59,23 +59,28 @@ export function sessionHandlers(
       h.personas.remove(String(id));
       h.resourceChanged('personas');
     }),
-    'personas:cover': withHub((h, id) => h.personas.cover(String(id))),
     'knowledge:list': withHub((h) => h.knowledge.list()),
-    'knowledge:create': withHub((h, path) => h.knowledge.create(String(path))),
+    'knowledge:detail': withHub((h, id) => h.knowledge.detail(String(id))),
+    'knowledge:browse': withHub((h, id, path) => h.knowledge.browse(String(id), String(path ?? ''))),
+    'knowledge:create': withHub((h, draft) => h.knowledge.create(draft)),
     'knowledge:update': withHub((h, id, patch) => h.knowledge.update(String(id), patch ?? {})),
+    'knowledge:addSources': withHub((h, id, sources) => h.knowledge.addSources(String(id), sources ?? [])),
+    'knowledge:removeSource': withHub((h, id, path) => h.knowledge.removeSource(String(id), String(path))),
+    'knowledge:removeFile': withHub((h, id, path) => h.knowledge.removeFile(String(id), String(path))),
     'knowledge:remove': withHub((h, id) => h.knowledge.remove(String(id))),
     // Fire and forget: the base's error field and `knowledge` progress events carry the outcome.
-    'knowledge:index': withHub((h, id) => {
-      void h.knowledge.index(String(id)).catch(() => {});
+    'knowledge:index': withHub((h, id, force) => {
+      void h.knowledge.index(String(id), { force: force === true }).catch(() => {});
     }),
     'knowledge:cancelIndex': withHub((h, id) => h.knowledge.cancel(String(id))),
     'knowledge:modelStatus': withHub((h) => h.knowledge.modelStatus()),
-    'knowledge:downloadModel': withHub((h) => {
-      void h.knowledge.downloadModel().catch(() => {});
-    }),
+    'knowledge:downloadModel': withHub((h) => h.knowledge.downloadModel()),
+    'knowledge:search': withHub((h, request) => h.knowledge.searchRequest(request)),
+    'knowledge:cancelSearch': withHub((h, searchId) => h.knowledge.cancelSearch(String(searchId))),
     'sessions:setKnowledge': withHub((h, id, ids) =>
       h.setKnowledge(String(id), Array.isArray(ids) ? ids.map(String) : []),
     ),
+    'personas:cover': withHub((h, id) => h.personas.cover(String(id))),
     'sessions:fromPr': withHub((h, url, projects, parent, prefs, requestId) =>
       h.fromPr(url, projects, parent, prefs, requestId),
     ),

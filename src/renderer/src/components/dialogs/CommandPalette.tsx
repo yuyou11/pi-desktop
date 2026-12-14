@@ -12,22 +12,32 @@ import { useShortcutHint } from '@/lib/shortcut-keys';
 import { useT } from '@/lib/i18n';
 import { ago, fname } from '@/lib/format';
 import { addProject, openSession, setView, showTaskWelcome, showWelcome, togglePanel } from '@/store/actions';
-import { currentSession, getApp, setApp, useApp } from '@/store/app';
+import { currentSession, getApp, setApp, useApp, useSessionSummaries } from '@/store/app';
 
 /** Jump to a session or run an action. */
 export function CommandPalette() {
   const t = useT();
   const open = useApp((s) => s.paletteOpen);
+  const setOpen = (o: boolean) => setApp((s) => void (s.paletteOpen = o));
+  return (
+    <CommandDialog open={open} onOpenChange={setOpen} title={t('palette.title')} description={t('palette.description')}>
+      {open && <PaletteContent onDone={() => setOpen(false)} />}
+    </CommandDialog>
+  );
+}
+
+/** Mounted only while the palette is open: the list is derived on demand, not on every stream frame. */
+function PaletteContent({ onDone }: { onDone: () => void }) {
+  const t = useT();
   const panelHint = useShortcutHint('panel');
   const settingsHint = useShortcutHint('settings');
   const sessionsHint = useShortcutHint('sessions');
-  const sessions = useApp((s) => s.sessions);
-  const setOpen = (o: boolean) => setApp((s) => void (s.paletteOpen = o));
+  const sessions = useSessionSummaries();
   const run = (fn: () => unknown) => {
-    setOpen(false);
+    onDone();
     fn();
   };
-  const list = Object.values(sessions)
+  const list = sessions
     .filter((s) => !s.meta.archived)
     .sort((a, b) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0))
     .slice(0, 40);
@@ -83,7 +93,7 @@ export function CommandPalette() {
     { label: t('palette.settings'), hint: settingsHint, run: () => call('settings:open') },
   ];
   return (
-    <CommandDialog open={open} onOpenChange={setOpen} title={t('palette.title')} description={t('palette.description')}>
+    <>
       <CommandInput placeholder={t('palette.placeholder')} />
       <CommandList>
         <CommandEmpty>{t('palette.empty')}</CommandEmpty>
@@ -117,6 +127,6 @@ export function CommandPalette() {
           ))}
         </CommandGroup>
       </CommandList>
-    </CommandDialog>
+    </>
   );
 }

@@ -38,15 +38,15 @@ import {
   showScheduled,
   updateWorkProject,
 } from '@/store/actions';
-import { setApp, useApp } from '@/store/app';
+import { setApp, useApp, useSessionSummaries } from '@/store/app';
 
 /** Work sessions and scheduled tasks that run in one folder. */
 function useProjectActivity(path: string) {
-  const sessions = useApp((s) => s.sessions);
+  const sessions = useSessionSummaries();
   const tasks = useApp((s) => s.tasks);
   return useMemo(
     () => ({
-      sessions: Object.values(sessions)
+      sessions: sessions
         .filter((x) => x.meta.kind === 'work' && !x.meta.archived && x.meta.projectPath === path)
         .sort((a, b) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0)),
       tasks: tasks.filter((t) => t.kind === 'work' && t.projectPath === path),
@@ -493,7 +493,7 @@ export function ProjectsPage() {
   const project = open ? folders.find((p) => p.path === open) : undefined;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl animate-in px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1">
+      <div className="mx-auto max-w-3xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
         {project ? <ProjectDetail key={project.path} p={project} /> : <ProjectList folders={folders} />}
       </div>
     </div>

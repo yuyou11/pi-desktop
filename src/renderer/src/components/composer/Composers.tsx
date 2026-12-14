@@ -28,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipHint, TooltipTrigger } from '@/componen
 import { modKey } from '@/lib/api';
 import { useShortcutTarget } from '@/lib/shortcut-keys';
 import { useT } from '@/lib/i18n';
+import { useShallow } from 'zustand/react/shallow';
 import { fmtTokPerSec, fname } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
@@ -40,12 +41,12 @@ import {
   showPersonas,
   stop,
 } from '@/store/actions';
-import { modelName, setApp, setPref, useApp, useCurrent } from '@/store/app';
+import { modelName, setApp, setPref, useApp } from '@/store/app';
 import { chooseBase, refreshBranches, useWelcomeBranches } from '@/store/welcome-branches';
 import { useDrafts } from '@/store/drafts';
 import type { SessionView } from '@/store/types';
 import { bashRunning } from '@/store/transcript';
-import { Clawd, moodOf, PET_GROUND, type Mood } from './Clawd';
+import { Clawd, moodOf, PET_GROUND, PET_ZONE, type Mood } from './Clawd';
 import { ComposerInput, pickAttachments, type ComposerHandle } from './ComposerInput';
 import { ComposerTodos } from './ComposerTodos';
 import { ContextRing, EffortMenu, FootButton, ModeMenu, ModelMenu } from './Menus';
@@ -54,17 +55,23 @@ import { FastButton } from './FastButton';
 import { PrBar } from './PrBar';
 import { WorktreeBasePicker } from './WorktreeBasePicker';
 
-function SessionRate({ s }: { s: SessionView }) {
+function SessionRate({ sid }: { sid: string }) {
   const t = useT();
   const [, tick] = useState(0);
+  const running = useApp((st) => st.sessions[sid]?.running ?? false);
+  const streamMs = useApp((st) => st.sessions[sid]?.streamMs ?? 0);
+  const streamStart = useApp((st) => st.sessions[sid]?.cur?.streamT0 ?? 0);
+  const sessionStreamMs = useApp((st) => st.sessions[sid]?.sessionStreamMs ?? 0);
+  const sessionTokens = useApp((st) => st.sessions[sid]?.sessionTokens ?? 0);
+  const streamTokens = useApp((st) => st.sessions[sid]?.streamTokens ?? 0);
   useEffect(() => {
-    if (!s.running) return;
+    if (!running) return;
     const timer = window.setInterval(() => tick((n) => n + 1), 500);
     return () => window.clearInterval(timer);
-  }, [s.running]);
-  const activeStreamMs = s.running ? s.streamMs + (s.cur?.streamT0 ? Math.max(0, Date.now() - s.cur.streamT0) : 0) : 0;
-  const elapsed = s.sessionStreamMs + activeStreamMs;
-  const tokens = s.sessionTokens + (s.running ? s.streamTokens : 0);
+  }, [running]);
+  const activeStreamMs = running ? streamMs + (streamStart ? Math.max(0, Date.now() - streamStart) : 0) : 0;
+  const elapsed = sessionStreamMs + activeStreamMs;
+  const tokens = sessionTokens + (running ? streamTokens : 0);
   const rate = fmtTokPerSec(tokens, elapsed);
   return (
     <span
@@ -76,12 +83,53 @@ function SessionRate({ s }: { s: SessionView }) {
   );
 }
 
-function useSendState() {
-  const s = useCurrent();
+type ComposerSession = Pick<
+  SessionView,
+  | 'meta'
+  | 'running'
+  | 'compacting'
+  | 'stopping'
+  | 'historyBusy'
+  | 'model'
+  | 'ctxPct'
+  | 'cacheRate'
+  | 'cost'
+  | 'levels'
+  | 'thinking'
+  | 'lastTodos'
+> & { mood: Mood; bashRunning: boolean };
+
+/** The subset of the current session the composer shows; token deltas do not change any of these. */
+function useComposerSession(): ComposerSession | undefined {
+  return useApp(
+    useShallow((st) => {
+      const s = st.current ? st.sessions[st.current] : undefined;
+      if (!s) return undefined;
+      return {
+        meta: s.meta,
+        running: s.running,
+        compacting: s.compacting,
+        stopping: s.stopping,
+        historyBusy: s.historyBusy,
+        model: s.model,
+        ctxPct: s.ctxPct,
+        cacheRate: s.cacheRate,
+        cost: s.cost,
+        levels: s.levels,
+        thinking: s.thinking,
+        lastTodos: s.lastTodos,
+        mood: moodOf(s),
+        bashRunning: bashRunning(s),
+      };
+    }),
+  );
+}
+
+function useSendState(s: ComposerSession | undefined) {
   const draft = useDrafts((st) => (st.active ? st.drafts[st.active] : undefined));
   const ready = !!(draft?.text.trim() || draft?.attachments.length || draft?.references.length);
   // A command of the user's still running counts as busy: Stop ends it.
-  const stopMode = !!(s?.running || s?.compacting || bashRunning(s)) && !ready;
+  const stopMode = !!(s?.running || s?.compacting || s?.bashRunning) && !ready;
   // While compacting only Stop stays available: pi rejects a prompt until the compaction ends.
   const busy = !!(draft?.sending || draft?.preparing || s?.stopping || s?.historyBusy || (s?.compacting && !stopMode));
   return { s, ready, busy, stopMode };
@@ -363,7 +411,8 @@ function ReadOnlyBadge() {
 /** `chat` is the Chat side's landing page: no project or worktree to choose, just a question. */
 export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
   const t = useT();
-  const { s, ready, busy, stopMode } = useSendState();
+  const s = useComposerSession();
+  const { ready, busy, stopMode } = useSendState(s);
   const prefs = useApp((st) => st.prefs);
   const levels = useApp((st) => st.levels);
   const modelTarget = useShortcutTarget('model', t('shortcuts.model'));
@@ -381,18 +430,18 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
         )
       : t(chat ? 'composer.placeholderChat' : 'composer.placeholderNew');
   return (
-    <div className="mx-auto w-full max-w-[786px] px-6 pb-3">
+    <div {...PET_ZONE} className="mx-auto w-full max-w-[786px] px-6 pb-3">
       {!s && !chat && <NewSessionChips />}
       {/* The pet lives on the input box and hops onto the PR bar above it (and onto the new-session chips). */}
       {s && (
         <div {...PET_GROUND}>
-          <PrBar s={s} />
+          <PrBar sid={s.meta.id} />
         </div>
       )}
       {s && <ComposerTodos items={s.lastTodos} />}
       <ComposerCard
         placeholder={placeholder}
-        mood={moodOf(s)}
+        mood={s?.mood ?? 'idle'}
         leading={
           <>
             <FootButton
@@ -408,7 +457,7 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
             ) : (
               <ModeMenu mode={s ? s.meta.mode : prefs.mode} />
             )}
-            {s && <SessionRate s={s} />}
+            {s && <SessionRate sid={s.meta.id} />}
           </>
         }
       >
@@ -430,7 +479,7 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
           }
         />
         <EffortMenu levels={s ? s.levels : levels} effort={s ? s.thinking : prefs.effort} />
-        {s && <KnowledgeMenu s={s} />}
+        {s && <KnowledgeMenu meta={s.meta} />}
         <FastButton model={model} session={s?.meta} />
         <ComposerAction
           label={t(stopMode ? 'composer.stop' : 'composer.sendEnter')}
@@ -458,7 +507,8 @@ function ModelLabel({ id }: { id: string | null }) {
 /** Work's welcome composer, with the folder tray underneath. */
 export function WorkComposer() {
   const t = useT();
-  const { ready, busy } = useSendState();
+  const session = useComposerSession();
+  const { ready, busy } = useSendState(session);
   const prefs = useApp((st) => st.prefs);
   const levels = useApp((st) => st.levels);
   const folders = useApp((st) => st.workFolders);
@@ -467,7 +517,7 @@ export function WorkComposer() {
   const modelTarget = useShortcutTarget('model', t('shortcuts.model'));
   const attachmentsTarget = useShortcutTarget('attachments', t('composer.addFiles'));
   return (
-    <div className="w-full">
+    <div {...PET_ZONE} className="w-full">
       <ComposerCard
         placeholder={t('composer.workPlaceholder')}
         mood="idle"

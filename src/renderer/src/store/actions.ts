@@ -20,7 +20,15 @@ import { cacheHitRate } from '@shared/usage';
 import { revealItem } from '@/lib/quote-links';
 import { positiveLine } from '@shared/tool-previews';
 import { decodePeerMessage } from '@shared/peer-message';
-import type { KnowledgeBase, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
+import type {
+  KnowledgeBase,
+  KnowledgeDirectory,
+  KnowledgeHit,
+  KnowledgeModelStatus,
+  KnowledgePatch,
+  KnowledgeProgress,
+  KnowledgeSource,
+} from '@shared/knowledge';
 import { encodeTaskMessage } from '@shared/task-message';
 import { typedText } from '@shared/skill-message';
 import { call, canTerminal, errText, modKey } from '@/lib/api';
@@ -127,8 +135,44 @@ const activateDraftFor = () => {
 
 /** What the transcript folds in: everything but the events answered as they arrive. */
 type QueuedEvent = Exclude<HostEvent, { type: 'plugin' | 'session_launch' | 'pr_import' | 'chat_import' }>;
+/** Streaming text/thinking deltas are folded at most this often; everything else still runs on the next frame. */
+const STREAM_FLUSH_MS = 100;
+/** A hidden window has no frame to wait for. */
+const HIDDEN_FLUSH_MS = 50;
+const STREAM_DELTA_TYPES = new Set(['thinking_delta', 'text_delta']);
+
 let queue: QueuedEvent[] = [];
-let scheduled = false;
+/** The flush waiting to run: a frame for ordinary events, or a timer for a stream-only batch. */
+let scheduled:
+  | { kind: 'frame'; timer?: ReturnType<typeof setTimeout> }
+  | { kind: 'stream'; timer: ReturnType<typeof setTimeout> }
+  | null = null;
+
+/** A pure token delta: it only grows the live text and can wait for the next coalesced flush. */
+const isStreamDelta = (ev: QueuedEvent) => {
+  if (ev.type !== 'pi' || ev.event.type !== 'message_update') return false;
+  return STREAM_DELTA_TYPES.has(String(ev.event.assistantMessageEvent?.type ?? ''));
+};
+
+function scheduleFlush(streamOnly: boolean) {
+  if (scheduled) {
+    // A real event must not wait behind a stream timer, and deltas queued before it stay in order.
+    if (!streamOnly && scheduled.kind === 'stream') {
+      clearTimeout(scheduled.timer);
+      scheduled = null;
+    } else return;
+  }
+  if (streamOnly) {
+    scheduled = { kind: 'stream', timer: setTimeout(flushEvents, STREAM_FLUSH_MS) };
+    return;
+  }
+  if (document.hidden) {
+    scheduled = { kind: 'frame', timer: setTimeout(flushEvents, HIDDEN_FLUSH_MS) };
+  } else {
+    scheduled = { kind: 'frame' };
+    requestAnimationFrame(flushEvents);
+  }
+}
 
 /** Events arrive one IPC message at a time; fold a frame's worth into one render. */
 export function handleHostEvent(ev: HostEvent) {
@@ -174,14 +218,11 @@ export function handleHostEvent(ev: HostEvent) {
   // An interrupted remote/host request will not necessarily get its completion event.
   if (ev.type === 'host_exit') restoreTaskSource();
   queue.push(ev);
-  if (scheduled) return;
-  scheduled = true;
-  if (document.hidden) setTimeout(flushEvents, 50);
-  else requestAnimationFrame(flushEvents);
+  scheduleFlush(isStreamDelta(ev));
 }
 
 function flushEvents() {
-  scheduled = false;
+  scheduled = null;
   const events = queue;
   queue = [];
   const effects: [string, Effects][] = [];
@@ -396,13 +437,15 @@ function runEffects(id: string, fx: Effects) {
 // ------------------------------------------------------------ boot
 
 export async function bootstrap() {
-  const [info, projects, sessions, folders, tasks, personas] = await Promise.all([
+  // Secondary lists must not hold the splash hostage. They start together with the
+  // critical shell data and publish themselves when ready.
+  void reloadTasks();
+  void loadPersonas();
+  const [info, projects, sessions, folders] = await Promise.all([
     call('app:info'),
     call('projects:list'),
     call('sessions:list'),
     call('work:folders'),
-    call('tasks:list'),
-    call('personas:list'),
   ]);
   setApp((st) => {
     st.info = info;
@@ -413,9 +456,6 @@ export async function bootstrap() {
       st.sessions[meta.id].running = meta.status === 'running';
     }
     st.workFolders = folders;
-    st.tasks = tasks;
-    st.personas = Array.isArray(personas) ? personas : [];
-    if (st.prefs.personaId && !st.personas.some((p) => p.id === st.prefs.personaId)) st.prefs.personaId = null;
     const f = st.prefs.workFolder;
     if (f === undefined || (f && !folders.some((x) => x.path === f))) st.prefs.workFolder = folders[0]?.path ?? null;
   });
@@ -425,7 +465,8 @@ export async function bootstrap() {
   const lastSession = last ? getApp().sessions[last] : undefined;
   if (lastSession && !lastSession.meta.archived) void openSession(last!);
   else showWelcome();
-  await loadModels();
+  // Model metadata and thinking levels refine the already-usable composer.
+  void loadModels();
 }
 
 /** After the link to a remote host came back: its sessions moved on without us, so read them again. */
@@ -556,6 +597,7 @@ export function loadPlugins() {
 }
 subscribeResource('plugins', () => void loadPlugins());
 subscribeResource('personas', () => void loadPersonas());
+subscribeResource('knowledge', () => void loadKnowledge());
 
 // ------------------------------------------------------------ navigation
 
@@ -642,12 +684,12 @@ export function showKnowledge() {
   void loadKnowledge();
 }
 
-subscribeResource('knowledge', () => void loadKnowledge());
-
 /** Leave the manager page and go back to the conversation (or welcome) underneath. */
 export function closeKnowledge() {
   setApp((st) => {
     st.knowledgePage = false;
+    st.knowledge.detailId = null;
+    st.knowledge.detail = null;
   });
 }
 
@@ -659,26 +701,124 @@ export async function loadKnowledge() {
       st.knowledge.bases = bases as KnowledgeBase[];
       st.knowledge.model = model as KnowledgeModelStatus;
     });
+    const id = getApp().knowledge.detailId;
+    if (id && !bases.some((base) => base.id === id)) closeKnowledgeDetail();
+    else if (id) await loadKnowledgeDetail(id);
   } catch (err) {
     toast.error(errText(err));
   }
 }
 
-export async function addKnowledgeBase() {
-  const path = await call('app:pickFolder', t('kb.pickFolderTitle'));
-  if (!path) return;
+/** Open one base's detail page; null goes back to the list. */
+/** One directory of the base's imported files, for the detail page's browser. */
+export async function browseKnowledge(id: string, path: string): Promise<KnowledgeDirectory> {
+  return call('knowledge:browse', id, path);
+}
+
+export async function openKnowledgeBase(id: string | null) {
+  if (!id) {
+    closeKnowledgeDetail();
+    return;
+  }
+  setApp((st) => {
+    st.knowledge.detailId = id;
+  });
+  await loadKnowledgeDetail(id);
+}
+
+export function closeKnowledgeDetail() {
+  setApp((st) => {
+    st.knowledge.detailId = null;
+    st.knowledge.detail = null;
+  });
+}
+
+async function loadKnowledgeDetail(id: string) {
   try {
-    await call('knowledge:create', path);
+    const detail = await call('knowledge:detail', id);
+    setApp((st) => {
+      if (st.knowledge.detailId === id) st.knowledge.detail = detail;
+    });
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+/** Ask for a name and create an empty base; sources are added on its detail page. */
+export async function createKnowledgeBase() {
+  const name = await dialogs.prompt(t('kb.newName'), '', { action: t('kb.create') });
+  if (!name?.trim()) return;
+  try {
+    const base = await call('knowledge:create', { name: name.trim() });
     await loadKnowledge();
-    toast.success(t('kb.added', { name: path.split('/').pop() ?? path }));
+    await openKnowledgeBase(base.id);
+    toast.success(t('kb.created', { name: base.name }));
   } catch (err) {
     toast.error(errText(err));
   }
 }
 
-export async function indexKnowledgeBase(id: string) {
+/** Add one file or a folder to the open base, through the native picker. */
+export async function addKnowledgeSources(id: string, kind: KnowledgeSource['kind']) {
+  const paths =
+    kind === 'folder'
+      ? [await call('app:pickFolder', t('kb.pickFolderTitle'))].filter((path): path is string => Boolean(path))
+      : await call('app:pickFiles', t('kb.pickFilesTitle'));
+  if (paths.length === 0) return;
   try {
-    await call('knowledge:index', id);
+    const base = await call(
+      'knowledge:addSources',
+      id,
+      paths.map((path) => ({ path, kind })),
+    );
+    setApp((st) => {
+      if (st.knowledge.detail?.base.id === id) st.knowledge.detail.base = base;
+    });
+    await loadKnowledge();
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+/** Drop one file from the index; its folder source stays. */
+export async function removeKnowledgeFile(id: string, path: string) {
+  try {
+    await call('knowledge:removeFile', id, path);
+    await loadKnowledge();
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function removeKnowledgeSource(id: string, path: string) {
+  try {
+    await call('knowledge:removeSource', id, path);
+    await loadKnowledge();
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function updateKnowledgeBase(id: string, patch: KnowledgePatch) {
+  try {
+    await call('knowledge:update', id, patch);
+    await loadKnowledge();
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function indexKnowledgeBase(id: string, force = false) {
+  try {
+    await call('knowledge:index', id, force);
+  } catch (err) {
+    toast.error(errText(err));
+  }
+}
+
+export async function cancelKnowledgeIndex(id: string) {
+  try {
+    await call('knowledge:cancelIndex', id);
   } catch (err) {
     toast.error(errText(err));
   }
@@ -698,6 +838,25 @@ export async function downloadKnowledgeModel() {
     await call('knowledge:downloadModel');
   } catch (err) {
     toast.error(t('kb.downloadFailed', { message: errText(err) }));
+  }
+}
+
+/** One test query from the manager page; the page owns the results it shows. */
+export async function searchKnowledgeBase(
+  id: string,
+  query: string,
+  topK?: number,
+  signal?: AbortSignal,
+): Promise<KnowledgeHit[]> {
+  const searchId = signal ? crypto.randomUUID() : undefined;
+  const cancel = () => {
+    if (searchId) void call('knowledge:cancelSearch', searchId).catch(() => {});
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    return await call('knowledge:search', { ids: [id], query, topK, searchId });
+  } finally {
+    signal?.removeEventListener('abort', cancel);
   }
 }
 

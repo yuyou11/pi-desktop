@@ -605,7 +605,9 @@ export const PrEventItem = memo(function PrEventItem({ sid, item }: { sid: strin
             onClick={() => setOpen(!open)}
           >
             {t(open ? 'prevent.collapse' : 'prevent.showInstruction')}
-            <ChevronDownIcon className={cn('size-3 transition-transform', open && 'rotate-180')} />
+            <ChevronDownIcon
+              className={cn('size-3 transition-transform motion-reduce:transition-none', open && 'rotate-180')}
+            />
           </button>
         </div>
         {open && (
@@ -897,7 +899,12 @@ export const CompactionItem = memo(function CompactionItem({
           aria-expanded={item.openSummary}
           onClick={() => toggleCompactionSummary(sid, item.key)}
         >
-          <ChevronDownIcon className={cn('size-3.5 transition-transform', !item.openSummary && '-rotate-90')} />
+          <ChevronDownIcon
+            className={cn(
+              'size-3.5 transition-transform motion-reduce:transition-none',
+              !item.openSummary && '-rotate-90',
+            )}
+          />
         </button>
       </div>
       {item.openSummary && item.summary && (
@@ -1347,7 +1354,9 @@ const ToolRow = memo(function ToolRow({ sid, tool, rowIds }: { sid: string; tool
               <Stat add={tool.add} del={tool.del} />
             </TraceDescription>
           )}
-          <TraceIcon className={cn('transition-transform', expandable && tool.open && 'rotate-90')}>
+          <TraceIcon
+            className={cn('transition-transform motion-reduce:transition-none', expandable && tool.open && 'rotate-90')}
+          >
             <ChevronRightIcon />
           </TraceIcon>
         </TraceLine>

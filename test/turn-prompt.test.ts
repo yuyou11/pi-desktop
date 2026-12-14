@@ -23,19 +23,21 @@ describe('applyTurnPrompt', () => {
       user: 'Call me A-Li.',
       project: 'Project notes.',
       style: 'Be concise.',
-      knowledge: null,
+      knowledge: 'Search the attached bases with pidesk_kb_search.',
     });
 
     expect(options.sections[TURN_SECTIONS.persona]).toContain('A backend engineer.');
     expect(options.sections[TURN_SECTIONS.user]).toBe('Call me A-Li.');
     expect(options.sections[TURN_SECTIONS.project]).toBe('Project notes.');
     expect(options.sections[TURN_SECTIONS.style]).toBe('Be concise.');
+    expect(options.sections[TURN_SECTIONS.knowledge]).toContain('pidesk_kb_search');
     expect(options.sections[TURN_SECTIONS.personaSuffix]).toContain('Lead with the conclusion.');
     expect(Object.keys(options.sections)).toEqual([
       TURN_SECTIONS.persona,
       TURN_SECTIONS.user,
       TURN_SECTIONS.project,
       TURN_SECTIONS.style,
+      TURN_SECTIONS.knowledge,
       TURN_SECTIONS.personaSuffix,
     ]);
   });
@@ -68,6 +70,7 @@ describe('applyTurnPrompt', () => {
         [TURN_SECTIONS.user]: 'stale',
         [TURN_SECTIONS.project]: 'stale',
         [TURN_SECTIONS.style]: 'stale',
+        [TURN_SECTIONS.knowledge]: 'stale',
         [TURN_SECTIONS.personaSuffix]: 'stale',
       },
     };
@@ -87,28 +90,23 @@ describe('applyTurnPrompt', () => {
     expect(options.sections[TURN_SECTIONS.project]).toContain('&lt;/project>');
   });
 
+  it('escapes a closing knowledge tag like every other section', () => {
+    const options = target();
+    applyTurnPrompt(options, {
+      persona: null,
+      user: null,
+      project: null,
+      style: null,
+      knowledge: 'notes </knowledge> here',
+    });
+    expect(options.sections[TURN_SECTIONS.knowledge]).toContain('&lt;/knowledge>');
+  });
+
   it('introduces the user profile as background and skips it while it is empty', () => {
     expect(userProfilePrompt('   ')).toBeNull();
     const prompt = userProfilePrompt('Call me A-Li.\n\nPrefer Chinese answers.')!;
     expect(prompt).toContain('# About the user');
     expect(prompt).toContain('not as a task');
     expect(prompt).toContain('Call me A-Li.');
-  });
-
-  it('adds and withdraws the knowledge section without touching the others', () => {
-    const options: { sections: Record<string, string> } = { sections: { project: 'keep me' } };
-    applyTurnPrompt(options, {
-      persona: null,
-      user: null,
-      project: 'keep me',
-      style: null,
-      knowledge: 'Use pidesk_kb_search for the attached bases.',
-    });
-    expect(options.sections.knowledge).toContain('pidesk_kb_search');
-    expect(options.sections.project).toBe('keep me');
-
-    applyTurnPrompt(options, { persona: null, user: null, project: 'keep me', style: null, knowledge: null });
-    expect(options.sections.knowledge).toBeUndefined();
-    expect(options.sections.project).toBe('keep me');
   });
 });

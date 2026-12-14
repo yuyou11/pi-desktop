@@ -295,7 +295,10 @@ export function CustomizePage() {
         </div>
       </nav>
       <div className="relative min-w-0 flex-1 overflow-y-auto">
-        <div key={tab} className="mx-auto max-w-3xl animate-in px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1">
+        <div
+          key={tab}
+          className="mx-auto max-w-3xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in"
+        >
           {tab === 'agents' ? (
             <AgentsSection />
           ) : !props ? (

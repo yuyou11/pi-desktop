@@ -2,6 +2,7 @@
 // threads and the "attach / comment on these lines" composer drawn as line annotations.
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -26,6 +27,7 @@ import DiffsWorker from '@pierre/diffs/worker/worker.js?worker';
 import type { PrThread } from '@shared/protocol';
 import { fingerprint } from '@/lib/diff';
 import { fileDiffOf } from '@/lib/file-diff';
+import { flashElement } from '@/lib/flash';
 import { cn } from '@/lib/utils';
 import { sessionDraftKey } from '@/store/actions';
 import { useApp } from '@/store/app';
@@ -106,7 +108,7 @@ function trimEol(line: string) {
   return line.replace(/\r?\n$/, '');
 }
 
-export const ReviewCodeView = forwardRef<ReviewHandle, ReviewProps>(function ReviewCodeView(
+const ReviewCodeViewImpl = forwardRef<ReviewHandle, ReviewProps>(function ReviewCodeView(
   { sid, items, threads = [], className, target, hideHeader, renderPrefix, renderMetadata, onNeed, onActiveChange },
   ref,
 ) {
@@ -331,9 +333,7 @@ export const ReviewCodeView = forwardRef<ReviewHandle, ReviewProps>(function Rev
           if (!card) return void (tries > 0 && requestAnimationFrame(() => find(tries - 1)));
           card.scrollIntoView({ block: 'center' });
           card.focus({ preventScroll: true });
-          card.removeAttribute('data-flash');
-          void card.offsetWidth;
-          card.setAttribute('data-flash', '1');
+          flashElement(card, 'pr-thread-flash');
         };
         requestAnimationFrame(() => find(THREAD_LOOKUP_TRIES));
       },
@@ -456,6 +456,8 @@ export const ReviewCodeView = forwardRef<ReviewHandle, ReviewProps>(function Rev
     </div>
   );
 });
+
+export const ReviewCodeView = memo(ReviewCodeViewImpl);
 
 /** Marks the header prefix control that a click anywhere else on the file header should trigger. */
 export const HEADER_TOGGLE_ATTR = 'data-header-toggle';

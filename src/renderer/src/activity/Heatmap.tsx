@@ -108,7 +108,7 @@ export function Heatmap({
                       key={d}
                       aria-label={`${fmtDay(date)}: ${total}`}
                       className={cn(
-                        'rounded-[3px] bg-foreground/[0.07] outline-offset-2 transition-transform hover:scale-125',
+                        'rounded-[3px] bg-foreground/[0.07] outline-offset-2 transition-transform hover:scale-125 motion-reduce:transition-none',
                         selected === key && 'outline outline-2 outline-foreground/70',
                       )}
                       style={{ backgroundColor: levelColor(levelOf(total)) }}

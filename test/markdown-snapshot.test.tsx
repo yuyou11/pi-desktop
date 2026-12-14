@@ -2,15 +2,17 @@
 // Rendered-HTML snapshots: keys must follow content, theme, fonts and locale, and a settled message
 // must replay its markup while streaming text never touches the cache.
 import './renderer-dom';
-import { render, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, render, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from '@/components/common/Markdown';
 import {
   clearMarkdownSnapshots,
   getMarkdownSnapshot,
+  MAX_MARKDOWN_SNAPSHOTS_PER_SESSION,
   markdownSnapshotKey,
   markdownSnapshotStats,
   putMarkdownSnapshot,
+  reserveMarkdownSnapshotCapture,
 } from '@/lib/markdown-snapshot';
 
 const longText = [
@@ -25,10 +27,38 @@ const longText = [
   'A closing paragraph. '.repeat(40),
 ].join('\n');
 
+class FakeIntersectionObserver {
+  readonly callback: IntersectionObserverCallback;
+  readonly observed: Element[] = [];
+  disconnected = false;
+
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+  }
+
+  observe(element: Element) {
+    this.observed.push(element);
+  }
+
+  unobserve() {}
+
+  disconnect() {
+    this.disconnected = true;
+  }
+
+  trigger(isIntersecting: boolean) {
+    this.callback(
+      [{ isIntersecting, target: this.observed[0] } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
 afterEach(() => {
   clearMarkdownSnapshots();
   document.documentElement.className = '';
   document.documentElement.removeAttribute('data-palette');
+  vi.unstubAllGlobals();
 });
 
 describe('snapshot keys', () => {
@@ -80,6 +110,49 @@ describe('markdown snapshots', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(markdownSnapshotStats().entries).toBe(0);
     expect(view.container.querySelector('[data-md-snapshot]')).toBeNull();
+    view.unmount();
+  });
+
+  it('waits until a message approaches the viewport before capturing', async () => {
+    const observers: FakeIntersectionObserver[] = [];
+    class TrackedObserver extends FakeIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        super(callback);
+        observers.push(this);
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', TrackedObserver);
+
+    const view = render(<Markdown text={longText} sessionId="s-io" />);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(observers).toHaveLength(1);
+    expect(markdownSnapshotStats().entries).toBe(0);
+
+    act(() => observers[0].trigger(true));
+    await waitFor(() => expect(markdownSnapshotStats().entries).toBe(1), { timeout: 3000 });
+    view.unmount();
+  });
+
+  it('stops capturing after the session cap and still captures another session', async () => {
+    clearMarkdownSnapshots();
+    for (let i = 0; i < MAX_MARKDOWN_SNAPSHOTS_PER_SESSION; i += 1)
+      expect(reserveMarkdownSnapshotCapture('capped')).toBe(true);
+    expect(reserveMarkdownSnapshotCapture('capped')).toBe(false);
+
+    const capped = render(<Markdown text={longText} sessionId="capped" />);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(markdownSnapshotStats().entries).toBe(0);
+    capped.unmount();
+
+    const other = render(<Markdown text={longText} sessionId="other" />);
+    await waitFor(() => expect(markdownSnapshotStats().entries).toBe(1), { timeout: 3000 });
+    other.unmount();
+  });
+
+  it('never captures a reply with an image', async () => {
+    const view = render(<Markdown text={`${longText}\n\n![shot](https://example.com/shot.png)`} sessionId="s-img" />);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(markdownSnapshotStats().entries).toBe(0);
     view.unmount();
   });
 });

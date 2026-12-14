@@ -6,7 +6,7 @@
     <title>Pi Desktop — 把 coding agent 放回桌面</title>
     <meta
       name="description"
-      content="Pi Desktop 是 pi coding agent 的桌面端：Chat 只读对话、Code 在独立 worktree 里改代码、Work 在文件夹里整理知识。常驻 agent 进程、完全离线的本地知识库、Windows 与 Linux，MIT 开源。"
+      content="Pi Desktop 是 pi coding agent 的桌面端：Chat 只读对话、Code 在独立 worktree 里改代码、Work 在文件夹里整理知识。常驻 agent 进程、本地知识库（Qwen3 本地嵌入）、Windows 与 Linux，MIT 开源。"
     />
     <meta name="theme-color" content="#2563eb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="Pi Desktop — 把 coding agent 放回桌面" />
     <meta
       property="og:description"
-      content="Chat / Code / Work 三种工作方式，独立 worktree、离线知识库、权限确认。pi 的桌面端，Windows 与 Linux。"
+      content="Chat / Code / Work 三种工作方式，独立 worktree、本地知识库、权限确认。pi 的桌面端，Windows 与 Linux。"
     />
     <meta property="og:image" content="./screenshots/code.png" />
     <meta property="og:site_name" content="Pi Desktop" />
@@ -174,7 +174,7 @@
           <p class="hero-lede">
             Pi Desktop 是 pi 的桌面端：<strong>Chat</strong> 只读对话、<strong>Code</strong> 在独立
             worktree 里改代码、<strong>Work</strong> 在你的文件夹里整理知识。所有会话跑在一个常驻进程里，
-            界面仿 Claude desktop，知识库完全离线。
+            界面仿 Claude desktop，本地知识库离线可查。
           </p>
           <div class="cta-row">
             <a class="button button-primary" href="https://github.com/yuyou11/pi-desktop/releases/latest">
@@ -226,8 +226,8 @@
           <div class="highlight">
             <svg class="icon" aria-hidden="true"><use href="#i-book" /></svg>
             <div>
-              <p class="highlight-title">知识库完全离线</p>
-              <p class="highlight-text">BM25 + 向量混合检索，索引与向量只存在本机。</p>
+              <p class="highlight-title">本地知识库</p>
+              <p class="highlight-text">文件与文件夹建索引，Qwen3 在本机嵌入，BM25 + 向量混合检索。</p>
             </div>
           </div>
           <div class="highlight">
@@ -378,43 +378,17 @@
         <div class="wrap">
           <header class="section-head">
             <p class="kicker"><span class="kicker-num">03</span> 知识库</p>
-            <h2>把你的文件夹，变成可引用的上下文</h2>
+            <h2>本地知识库，离线可查</h2>
             <p class="section-lede">
-              本地文件夹建成可检索的知识库：BM25 与向量混合打分，回答直接给
-              <code>文件:行号</code>。索引、模型、向量都在本机，检索这一步从不联网。
+              把文件或文件夹建成索引，用本机的 Qwen3-Embedding-0.6B 做嵌入，BM25 与向量混合检索。
+              挂到对话后，模型通过 <code>pidesk_kb_search</code> 按需查证，并在回答里给出行号。
             </p>
           </header>
-
-          <ol class="steps steps-grid">
-            <li class="reveal">
-              <span class="step-num">1</span>
-              <div>
-                <p class="step-title">添加文件夹</p>
-                <p class="step-text">左下角 Pi Desktop 菜单 → 知识库 → 添加文件夹。源文件保持原位，不会被搬走或改动。</p>
-              </div>
-            </li>
-            <li class="reveal">
-              <span class="step-num">2</span>
-              <div>
-                <p class="step-title">建立索引</p>
-                <p class="step-text">
-                  首次下载 <code>Qwen3-Embedding-0.6B</code> 的 q8 ONNX（约 614 MB），四路 Range 断点续传，之后不再联网。
-                </p>
-              </div>
-            </li>
-            <li class="reveal">
-              <span class="step-num">3</span>
-              <div>
-                <p class="step-title">在对话里挂上</p>
-                <p class="step-text">输入框右下角的书本按钮，可多选、也可选「不使用知识库」；只有挂上时，检索才进入这一轮。</p>
-              </div>
-            </li>
-          </ol>
 
           <figure class="window window-wide reveal">
             <div class="window-bar">
               <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="window-title">知识库 · 产品手册</span>
+              <span class="window-title">知识库 · 管理页</span>
               <span class="window-spacer" aria-hidden="true"></span>
             </div>
             <img
@@ -422,25 +396,25 @@
               width="1440"
               height="900"
               loading="lazy"
-              alt="知识库管理页：嵌入模型尚未下载（约 614 MB），下面是一个叫「产品手册」的文件夹，带建立索引、打开文件夹和删除按钮"
+              alt="知识库管理页：嵌入模型卡片、知识库列表与建立索引入口"
             />
           </figure>
           <p class="figure-caption">
-            管理页：嵌入模型尚未下载时提示约 614 MB；每个文件夹单独显示文件数、片段数和索引状态。
+            管理页：模型卡片与知识库状态；详情页是按文件夹浏览的文件树，索引时显示文件夹 / 文件各自的进度，右侧做检索测试与分块设置。
           </p>
 
           <ul class="point-row">
             <li>
               <svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>
-              <span>原文件不搬家，删知识库不删文件夹</span>
+              <span>Qwen3-Embedding-0.6B（q8，约 614 MB）在本机运行，检索不需要联网或 API Key</span>
             </li>
             <li>
               <svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>
-              <span>模型没就绪时自动退化为关键词检索</span>
+              <span>支持 PDF / DOCX / HTML / 文本与源码，中文按二元组切词</span>
             </li>
             <li>
               <svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>
-              <span>索引存成 <code>chunks.json</code> + <code>vectors.bin</code>，不依赖原生数据库</span>
+              <span>挂载后注册 <code>pidesk_kb_search</code> / <code>pidesk_kb_list</code> 并注入知识库提示词</span>
             </li>
           </ul>
         </div>
@@ -562,7 +536,7 @@
               <pre class="code-block code-block-dark"><code>~/.pi-desktop/
 ├─ settings.json      # 主题、通知、输入预测、worktree 位置
 ├─ sessions.json      # 会话元数据，对话本体在 pi 的会话目录
-├─ knowledge/         # 索引与向量，删掉重建即可
+├─ knowledge/         # 知识库注册表、导入副本、索引与嵌入模型
 ├─ work/              # 没选文件夹的 Work 临时工作区
 └─ .worktree/         # Code 会话的 worktree 默认根目录</code></pre>
             </div>
@@ -588,10 +562,10 @@
               <div>
                 <h3>本地知识库</h3>
                 <p>
-                  管理页、输入框挂载、<code>pidesk_kb_search</code> 工具和提示词段落都是新加的；切块与嵌入移植自
-                  pi-local-rag，存储换成纯文件。
+                  文件 / 文件夹导入为知识库自己的副本，Qwen3-Embedding-0.6B 在本机嵌入，BM25 + 向量混合检索；
+                  挂到对话后由 <code>pidesk_kb_search</code> 按需查证并给出行号，全程离线。
                 </p>
-                <p class="change-tag">知识库 · 检索 · 设置</p>
+                <p class="change-tag">知识库 · 本地嵌入</p>
               </div>
             </li>
             <li class="change reveal">
@@ -648,7 +622,7 @@
             <h2>站在三个项目上</h2>
             <p class="section-lede">
               这个分支不是从零写的，也不是上游的官方发行版。界面和整体架构来自 pi-desktop，
-              知识库的切块与嵌入移植自 pi-local-rag，auto-review 的风险协议参考了 DeepSeek Harness。
+              知识库参考了 pi-local-rag 与 Cherry Studio，auto-review 的风险协议参考了 DeepSeek Harness。
             </p>
           </header>
 
@@ -660,8 +634,8 @@
             </article>
             <article class="credit reveal">
               <h3><a href="https://github.com/vahidkowsari/pi-local-rag">vahidkowsari/pi-local-rag</a></h3>
-              <p class="credit-tag">知识库 · 移植</p>
-              <p>PDF / DOCX / HTML 抽取、切块、ONNX 嵌入、BM25 与向量混合打分；本项目把它移植进桌面端，存储换成纯文件。</p>
+              <p class="credit-tag">知识库 · 参考</p>
+              <p>PDF / DOCX 抽取、Qwen3 本地嵌入与混合检索的实现参考；当前知识库在这套做法上重写，增加了托管副本、文件级来源、分块设置与检索测试。</p>
             </article>
             <article class="credit reveal">
               <h3><a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a></h3>
@@ -707,7 +681,6 @@
           </div>
           <p class="note">
             校验：下载目录里 <code>sha256sum -c SHA256SUMS-linux.txt</code>，Release 里一并提供。
-            第一次启动会下载知识库用的嵌入模型，之后完全离线。
           </p>
 
           <div class="source">
@@ -739,7 +712,7 @@ npm run dist:linux           # 出 AppImage + deb</code></pre>
               <summary>和上游 pi-desktop 是什么关系？</summary>
               <p>
                 是 <a href="https://github.com/LiusCraft/pi-desktop">LiusCraft/pi-desktop</a> 的个人定制分支，
-                不是官方发行版；界面和大部分 agent 逻辑来自上游，知识库移植自 pi-local-rag。
+                不是官方发行版；界面和大部分 agent 逻辑来自上游，知识库参考 pi-local-rag 与 Cherry Studio。
               </p>
             </details>
             <details>

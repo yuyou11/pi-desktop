@@ -314,3 +314,9 @@ export interface SessionView {
     streamT0: number;
   } | null;
 }
+
+/**
+ * The part of a session that lists show. Streaming tokens never change these fields, so a list
+ * can subscribe to summaries without re-rendering for every live-transcript frame.
+ */
+export type SessionSummary = Pick<SessionView, 'meta' | 'pr' | 'waiting' | 'running' | 'compacting' | 'unread'>;

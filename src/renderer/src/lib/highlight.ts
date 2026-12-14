@@ -62,12 +62,38 @@ export const langOfFence = (lang: string) => (hljs.getLanguage(lang) ? lang : (E
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 export const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ESCAPES[c]);
 
+/** Highlighted snippets kept for reuse; highlight.js is the expensive part of rendering code. */
+export const HIGHLIGHT_CACHE_LIMIT = 200;
+
+/** Keyed by language and content, least recently used first. */
+const cache = new Map<string, string>();
+
+/** Test seam: the cache is per window and must not leak between tests. */
+export function clearHighlightCache() {
+  cache.clear();
+}
+
 /** Highlighted HTML for one snippet; unknown languages are just escaped. */
 export function highlight(code: string, lang: string) {
   if (!lang || !hljs.getLanguage(lang)) return escapeHtml(code);
-  try {
-    return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
-  } catch {
-    return escapeHtml(code);
+  const key = `${lang}\u0000${code}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) {
+    // Refresh LRU order.
+    cache.delete(key);
+    cache.set(key, cached);
+    return cached;
   }
+  let html: string;
+  try {
+    html = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+  } catch {
+    html = escapeHtml(code);
+  }
+  cache.set(key, html);
+  if (cache.size > HIGHLIGHT_CACHE_LIMIT) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  return html;
 }

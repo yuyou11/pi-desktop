@@ -54,27 +54,33 @@ function useEnvironmentName() {
 }
 
 /** Quick look at the active session, not a second copy of its metadata or git state. */
-export function SessionOverview({ s }: { s: SessionView }) {
+export function SessionOverview({ sid, s: given }: { sid?: string; s?: SessionView }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const sid = s.meta.id;
-  const { chats, error } = useSideList(sid, open);
+  const id = sid ?? given?.meta.id ?? '';
+  const storedMeta = useApp((st) => (id ? st.sessions[id]?.meta : undefined));
+  const storedPr = useApp((st) => (id ? st.sessions[id]?.pr : undefined));
+  const storedChanges = useApp((st) => (id ? st.sessions[id]?.changes : undefined));
+  const meta = storedMeta ?? given?.meta;
+  const pr = storedPr ?? given?.pr;
+  const changes = storedChanges ?? given?.changes;
+  const { chats, error } = useSideList(id, open);
   const windows = useSide((st) => st.windows);
   const prBar = useApp((st) => st.settings.prBar ?? DEFAULT_PR_BAR);
   const env = useEnvironmentName();
-  const pr = s.pr;
-  const code = s.meta.kind === 'code';
+  if (!meta || !changes) return null;
+  const code = meta.kind === 'code';
   // Chat has no workspace, so its info lives here only: nothing to open.
-  const chat = s.meta.kind === 'chat';
-  const lines = s.changes.reduce(({ add, del }, file) => ({ add: add + file.add, del: del + file.del }), {
+  const chat = meta.kind === 'chat';
+  const lines = changes.reduce(({ add, del }, file) => ({ add: add + file.add, del: del + file.del }), {
     add: 0,
     del: 0,
   });
-  const project = s.meta.scratch ? t('main.tempWorkspace') : fname(s.meta.projectPath);
-  const branch = s.meta.branch ? `${project} · ${s.meta.branch}` : project;
+  const project = meta.scratch ? t('main.tempWorkspace') : fname(meta.projectPath);
+  const branch = meta.branch ? `${project} · ${meta.branch}` : project;
   const openInfo = () => {
     setOpen(false);
-    toggleSessionInfo(sid, true);
+    toggleSessionInfo(id, true);
   };
 
   return (
@@ -98,11 +104,11 @@ export function SessionOverview({ s }: { s: SessionView }) {
         >
           <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium" title={s.meta.title}>
-              {s.meta.title}
+            <span className="block truncate font-medium" title={meta.title}>
+              {meta.title}
             </span>
             <span className="line-clamp-2 text-xs break-words text-muted-foreground">
-              {s.meta.description || t('overview.noSummary')}
+              {meta.description || t('overview.noSummary')}
             </span>
           </span>
           {!chat && <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />}
@@ -127,7 +133,7 @@ export function SessionOverview({ s }: { s: SessionView }) {
                 className={ROW}
                 onClick={() => {
                   setOpen(false);
-                  togglePanel(sid, 'diff', true);
+                  togglePanel(id, 'diff', true);
                 }}
               >
                 <GitBranchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -140,8 +146,8 @@ export function SessionOverview({ s }: { s: SessionView }) {
             {prBar.enabled && (
               <section className="mt-1 border-t pt-1" aria-label={t('overview.pullRequests')}>
                 <h2 className={HEADING}>{t('overview.pullRequests')}</h2>
-                {prBar.placement === 'overview' && s.meta.branch && (
-                  <PrBar s={s} overview onNavigate={() => setOpen(false)} />
+                {prBar.placement === 'overview' && meta.branch && (
+                  <PrBar sid={id} s={given} overview onNavigate={() => setOpen(false)} />
                 )}
                 {prBar.placement === 'composer' && pr ? (
                   <button type="button" className={ROW} onClick={openInfo}>
@@ -163,7 +169,7 @@ export function SessionOverview({ s }: { s: SessionView }) {
           <h2 className={HEADING}>{t('side.list')}</h2>
           {chats.map((chat, index) => {
             const label = sideChatLabel(t, chat, index);
-            const popped = !!windows[sideWindowKey(sid, chat.id)];
+            const popped = !!windows[sideWindowKey(id, chat.id)];
             return (
               <button
                 key={chat.id}
@@ -172,7 +178,7 @@ export function SessionOverview({ s }: { s: SessionView }) {
                 title={label}
                 onClick={() => {
                   setOpen(false);
-                  void openSide(sid, chat.id).catch(fail);
+                  void openSide(id, chat.id).catch(fail);
                 }}
               >
                 <MessageSquareIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -191,7 +197,7 @@ export function SessionOverview({ s }: { s: SessionView }) {
             className={ROW}
             onClick={() => {
               setOpen(false);
-              void createSide(sid).catch(fail);
+              void createSide(id).catch(fail);
             }}
           >
             <PlusIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />

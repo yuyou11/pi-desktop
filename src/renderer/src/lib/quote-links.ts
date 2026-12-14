@@ -1,5 +1,7 @@
 import { decodeReferencePrompt } from '@shared/context-reference';
 import type { Item } from '@/store/types';
+import { flashElement } from './flash';
+import { prefersReducedMotion } from './motion';
 
 export interface QuotePin {
   /** The user message that quoted the passage. */
@@ -26,6 +28,19 @@ const textOf = (item: Item): string | null => {
   return null;
 };
 
+/** Search text per item is reused while the item's text is unchanged; streaming replaces the item. */
+const squashedText = new WeakMap<Item, { text: string; value: string }>();
+
+function searchableTextOf(item: Item): string | null {
+  const text = textOf(item);
+  if (text === null || text === '') return null;
+  const cached = squashedText.get(item);
+  if (cached && cached.text === text) return cached.value;
+  const value = squash(text);
+  squashedText.set(item, { text, value });
+  return value;
+}
+
 /** Which earlier items each reply-to-a-passage reference points at. */
 export function quoteLinks(items: Item[]): QuoteLinks {
   const pins = new Map<string, QuotePin[]>();
@@ -38,8 +53,8 @@ export function quoteLinks(items: Item[]): QuoteLinks {
       const needle = reference.kind === 'quote' && reference.text ? squash(reference.text) : '';
       if (!needle) return null;
       for (let j = i - 1; j >= 0; j--) {
-        const text = textOf(items[j]);
-        if (!text || !squash(text).includes(needle)) continue;
+        const text = searchableTextOf(items[j]);
+        if (!text || !text.includes(needle)) continue;
         const list = pins.get(items[j].key) ?? [];
         list.push({ userKey: item.key, comment: reference.comment, text: reference.text ?? '' });
         pins.set(items[j].key, list);
@@ -81,6 +96,8 @@ export function findRange(root: HTMLElement, quote: string): Range | null {
 
 const QUOTE_REF = 'quote-ref';
 const QUOTE_FLASH = 'quote-flash';
+/** How long a revealed quoted passage stays highlighted. */
+const QUOTE_FLASH_MS = 1800;
 
 // Injected at runtime: the CSS pipeline (lightningcss) doesn't know `::highlight()` and warns.
 let styled = false;
@@ -106,22 +123,62 @@ export function markQuoted(ranges: Range[]): () => void {
   return () => void registry.delete(QUOTE_REF);
 }
 
-/** Scroll to a transcript item, or to the exact `quote` inside it, and flash it once. */
-export function revealItem(key: string, quote?: string): boolean {
-  const el = document.querySelector<HTMLElement>(`[data-item-key="${CSS.escape(key)}"]`);
+let quoteFlashTimer: number | undefined;
+
+/** Highlight a quoted passage once; a later reveal replaces the highlight and its timer. */
+export function flashQuoteRange(range: Range): boolean {
+  const registry = highlights();
+  if (!registry) return false;
+  if (quoteFlashTimer !== undefined) window.clearTimeout(quoteFlashTimer);
+  registry.set(QUOTE_FLASH, new Highlight(range));
+  quoteFlashTimer = window.setTimeout(() => {
+    quoteFlashTimer = undefined;
+    registry.delete(QUOTE_FLASH);
+  }, QUOTE_FLASH_MS);
+  return true;
+}
+
+/** Flash one transcript row, clearing it when that row's own animation ends. */
+export function flashTranscriptItem(el: HTMLElement) {
+  flashElement(el, 'transcript-flash');
+}
+
+export type RevealHandler = (key: string, quote?: string) => boolean;
+const revealHandlers: RevealHandler[] = [];
+
+/** A mounted transcript claims reveals so it can mount a windowed/hydrated row before scrolling. */
+export function registerRevealHandler(handler: RevealHandler): () => void {
+  revealHandlers.push(handler);
+  return () => {
+    const at = revealHandlers.lastIndexOf(handler);
+    if (at >= 0) revealHandlers.splice(at, 1);
+  };
+}
+
+function revealInDom(key: string, quote?: string): boolean {
+  let el: HTMLElement | null = null;
+  for (const candidate of document.querySelectorAll<HTMLElement>('[data-item-key]')) {
+    if (candidate.dataset.itemKey === key) {
+      el = candidate;
+      break;
+    }
+  }
   if (!el) return false;
   const range = quote ? findRange(el, quote) : null;
-  const registry = highlights();
-  if (range && registry) {
-    range.startContainer.parentElement?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    registry.set(QUOTE_FLASH, new Highlight(range));
-    window.setTimeout(() => registry.delete(QUOTE_FLASH), 1800);
-    return true;
-  }
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  el.removeAttribute('data-flash');
-  void el.offsetWidth;
-  el.setAttribute('data-flash', '1');
-  el.addEventListener('animationend', () => el.removeAttribute('data-flash'), { once: true });
+  const target = range?.startContainer.parentElement ?? el;
+  target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  if (range && flashQuoteRange(range)) return true;
+  flashTranscriptItem(el);
   return true;
+}
+
+/**
+ * Scroll to a transcript item, or to the exact `quote` inside it, and flash it once. The mounted
+ * transcript handles this first, since a windowed or still-hydrating row may not be in the DOM yet.
+ */
+export function revealItem(key: string, quote?: string): boolean {
+  for (let i = revealHandlers.length - 1; i >= 0; i -= 1) {
+    if (revealHandlers[i](key, quote)) return true;
+  }
+  return revealInDom(key, quote);
 }

@@ -10,8 +10,8 @@ import {
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/store/app';
-import { setSessionKnowledge } from '@/store/actions';
-import type { SessionView } from '@/store/types';
+import { setSessionKnowledge, showKnowledge } from '@/store/actions';
+import type { SessionMeta } from '@shared/protocol';
 import { FootButton } from './Menus';
 
 /**
@@ -19,12 +19,12 @@ import { FootButton } from './Menus';
  * selection on the session meta and turns on the knowledge prompt for the next
  * turn, so switching applies without reopening the session.
  */
-export function KnowledgeMenu({ s }: { s: SessionView }) {
+export function KnowledgeMenu({ meta }: { meta: SessionMeta }) {
   const t = useT();
   const bases = useApp((st) => st.knowledge.bases);
   if (bases.length === 0) return null;
 
-  const selected = s.meta.knowledgeBaseIds ?? [];
+  const selected = meta.knowledgeBaseIds ?? [];
   const toggle = (id: string) =>
     setSessionKnowledge(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
 
@@ -52,9 +52,16 @@ export function KnowledgeMenu({ s }: { s: SessionView }) {
         {bases.map((base) => (
           <DropdownMenuItem key={base.id} onSelect={() => toggle(base.id)}>
             <span className="min-w-0 flex-1 truncate">{base.name}</span>
+            {base.chunkCount === 0 && (
+              <span className="shrink-0 text-[10px] text-muted-foreground">{t('kb.attachNeedsIndex')}</span>
+            )}
             {selected.includes(base.id) && <CheckIcon aria-hidden className="size-3.5" />}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => showKnowledge()}>
+          <span className="min-w-0 flex-1 truncate">{t('page.knowledge')}</span>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

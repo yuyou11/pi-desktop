@@ -1,9 +1,11 @@
 // The connecting end of remote access: calls and the event stream of a remote host, shaped like the
 // local `AgentClient` so the main process can route the UI to either.
+import { randomBytes } from 'node:crypto';
 import type { AttachmentImportResult, HostEvent } from '@shared/protocol';
 import { parseRemoteTransferResult } from '@shared/remote-transfer';
 import {
   isTransferMethod,
+  REMOTE_CLIENT_HEADER,
   REMOTE_API_VERSION,
   REMOTE_PATHS,
   REMOTE_RETRY_MS,
@@ -58,16 +60,43 @@ export async function pingRemote(url: string): Promise<RemotePing> {
 }
 
 export class RemoteClient {
+  private readonly clientId = randomBytes(12).toString('base64url');
   private abort: AbortController | null = null;
   private closed = false;
   private state: RemoteLinkState = 'connecting';
+  private readonly watched = new Set<string>();
   /** A freshly opened stream waiting for the read loop to take it. */
   private pending: Response | null = null;
 
   constructor(private readonly options: RemoteClientOptions) {}
 
   private headers(): Record<string, string> {
-    return { authorization: `Bearer ${this.options.token}` };
+    return { authorization: `Bearer ${this.options.token}`, [REMOTE_CLIENT_HEADER]: this.clientId };
+  }
+
+  /** Tell the server which sessions this client shows; events for other sessions are then not sent. */
+  async watch(sessions: readonly string[]): Promise<void> {
+    let added = false;
+    for (const id of sessions) {
+      if (typeof id === 'string' && id && !this.watched.has(id)) {
+        this.watched.add(id);
+        added = true;
+      }
+    }
+    if (added) await this.sendSubscription();
+  }
+
+  private async sendSubscription(): Promise<void> {
+    if (!this.watched.size) return;
+    try {
+      await fetch(this.options.url + REMOTE_PATHS.subscribe, {
+        method: 'POST',
+        headers: { ...this.headers(), 'content-type': 'application/json' },
+        body: JSON.stringify({ sessions: [...this.watched] }),
+      });
+    } catch {
+      // The next stream reconnect sends the current set again.
+    }
   }
 
   call(method: 'attachments:upload', uploads: RemoteUpload[]): Promise<AttachmentImportResult>;
@@ -119,6 +148,7 @@ export class RemoteClient {
     if (!res.ok || !res.body) throw new Error(`The remote answered with HTTP ${res.status}.`);
     this.pending = res;
     this.set('connected');
+    void this.sendSubscription();
   }
 
   private async pump() {

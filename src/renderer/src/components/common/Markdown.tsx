@@ -11,10 +11,22 @@ import 'streamdown/styles.css';
 import { CheckIcon, ChevronRightIcon, CopyIcon } from 'lucide-react';
 import { ConversationLink } from './ConversationLink';
 import { call } from '@/lib/api';
-import { highlight, langOfFence } from '@/lib/highlight';
+import { createAnimateTimeline } from '@/lib/animate-timeline';
+import { escapeHtml, highlight, langOfFence } from '@/lib/highlight';
 import { PATH_SCHEME, remarkLocalPaths } from '@/lib/local-path-links';
-import { splitMarkdown } from '@/lib/markdown-blocks';
-import { getMarkdownSnapshot, markdownSnapshotKey, putMarkdownSnapshot } from '@/lib/markdown-snapshot';
+import {
+  hasLinkReferenceDefinitions,
+  isUnclosedFence,
+  MARKDOWN_LINK_DEFINITION_RENDER_MS,
+  splitMarkdownIncremental,
+  type MarkdownBlockState,
+} from '@/lib/markdown-blocks';
+import {
+  getMarkdownSnapshot,
+  markdownSnapshotKey,
+  putMarkdownSnapshot,
+  reserveMarkdownSnapshotCapture,
+} from '@/lib/markdown-snapshot';
 import { writeMarkdownSnapshots } from '@/lib/markdown-snapshot-store';
 import { remarkMathExtras } from '@/lib/remark-math-extras';
 import { remarkTrimAutolinks } from '@/lib/remark-autolink';
@@ -80,22 +92,26 @@ function remarkFileRefs() {
 
 /** `flush`: for a code block that is already inside a bordered panel (tool output): it draws only the separator above itself. */
 /** `collapsible` starts the block folded to its header; the header toggles it. */
+/** `plain`: the fence is still streaming; show escaped source instead of running highlight.js. */
 export function CodeBlock({
   lang,
   code,
   extra,
   flush,
   collapsible,
+  plain,
 }: {
   lang: string;
   code: string;
   extra?: ReactNode;
   flush?: boolean;
   collapsible?: boolean;
+  plain?: boolean;
 }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(!collapsible);
+  const html = useMemo(() => (plain ? escapeHtml(code) : highlight(code, langOfFence(lang))), [plain, code, lang]);
   const copy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
       setCopied(true);
@@ -117,7 +133,9 @@ export function CodeBlock({
             onClick={() => setOpen(!open)}
             className="flex items-center gap-1 font-mono hover:text-foreground"
           >
-            <ChevronRightIcon className={cn('size-3 transition-transform', open && 'rotate-90')} />
+            <ChevronRightIcon
+              className={cn('size-3 transition-transform motion-reduce:transition-none', open && 'rotate-90')}
+            />
             {lang || 'text'}
           </button>
         ) : (
@@ -142,7 +160,7 @@ export function CodeBlock({
             flush && 'max-h-80 overflow-y-auto',
           )}
         >
-          <code dangerouslySetInnerHTML={{ __html: highlight(code, langOfFence(lang)) }} />
+          <code dangerouslySetInnerHTML={{ __html: html }} />
         </pre>
       )}
     </div>
@@ -155,6 +173,7 @@ const components: Components = {
     const code = (children as any)?.props;
     const lang = /language-([\w+-]+)/.exec(code?.className ?? '')?.[1] ?? '';
     const text = String(code?.children ?? '').replace(/\n$/, '');
+    if (code?.['data-md-unclosed']) return <CodeBlock lang={lang} code={text} plain />;
     if (lang !== 'mermaid') return <CodeBlock lang={lang} code={text} />;
     return <MermaidBlock code={text} fallback={(extra) => <CodeBlock lang={lang} code={text} extra={extra} />} />;
   },
@@ -250,11 +269,50 @@ function SessionMarkdownImage({ sid, path, alt, title }: { sid: string; path: st
   if (src === undefined) return null;
   if (!src)
     return <span className="text-sm text-muted-foreground">{t('md.imageUnavailable', { name: alt || path })}</span>;
-  return <img src={src} alt={alt} title={title} className="max-w-full rounded-md" onError={() => setSrc(null)} />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      title={title}
+      className="max-w-full rounded-md"
+      loading="lazy"
+      decoding="async"
+      onError={() => setSrc(null)}
+    />
+  );
 }
 
-/** New characters appear left to right with a short stagger; Chinese has no spaces, so it splits by character. */
-const FADE = { animation: 'write', duration: 400, easing: 'ease-out', sep: 'char', stagger: 12 } as const;
+/**
+ * New tokens appear left to right with a short stagger. Streamdown's word mode keeps Latin words
+ * together but still splits Chinese into characters, so long English replies mount far fewer
+ * animated spans without changing the Chinese typing effect.
+ */
+const FADE = { animation: 'write', duration: 400, easing: 'ease-out', sep: 'word', stagger: 12 } as const;
+
+/**
+ * While a live reply is still writing a fenced block, mark that code node so `CodeBlock` renders
+ * the unfinished source as escaped text instead of highlighting a still-changing parse.
+ */
+function remarkStreamingFence() {
+  return (tree: any, file: any) => {
+    const source = String(file?.value ?? '');
+    let lastCode: any = null;
+    const scan = (node: any) => {
+      if (node.type === 'code') lastCode = node;
+      for (const child of node.children ?? []) scan(child);
+    };
+    scan(tree);
+    const start = lastCode?.position?.start?.offset;
+    const end = lastCode?.position?.end?.offset;
+    if (typeof start !== 'number' || typeof end !== 'number') return;
+    // Only a code block that is still the end of the document can be an unfinished fence.
+    if (source.slice(end).trim()) return;
+    if (!isUnclosedFence(source.slice(start, end))) return;
+    const data = lastCode.data ?? {};
+    data.hProperties = { ...data.hProperties, 'data-md-unclosed': 'true' };
+    lastCode.data = data;
+  };
+}
 
 const REMARK_PLUGINS: PluggableList = [
   remarkGfm,
@@ -264,6 +322,9 @@ const REMARK_PLUGINS: PluggableList = [
   remarkLocalPaths,
   remarkFileRefs,
 ];
+
+/** The live-only pass that marks an unfinished code fence. */
+const REMARK_PLUGINS_LIVE: PluggableList = [...REMARK_PLUGINS, remarkStreamingFence];
 
 /** KaTeX renders every formula it is given; an unknown command or unbalanced brace must not blank the reply. */
 const KATEX_PLUGINS: PluggableList = [[rehypeKatex, { strict: false }]];
@@ -288,9 +349,14 @@ function rehypeMathTag() {
   return (tree: any) => mark(tree);
 }
 
+/** How far outside the viewport a message may be while it still captures its HTML. */
+const SNAPSHOT_CAPTURE_MARGIN = '600px 0px';
+
 /**
  * A settled message keeps the HTML it rendered. The key covers content, renderer revision, theme,
- * fonts and locale; streaming text never reads or writes a snapshot.
+ * fonts and locale; streaming text never reads or writes a snapshot. Capturing waits until the
+ * message approaches the viewport and is capped per session, so opening a long conversation does
+ * not queue a write for every message in it.
  */
 function useMarkdownSnapshot(text: string, animate: boolean | undefined, sessionId?: string, cacheable = true) {
   const locale = useLocale();
@@ -305,26 +371,59 @@ function useMarkdownSnapshot(text: string, animate: boolean | undefined, session
     const el = ref.current;
     if (!el) return;
     let cancelled = false;
+    let handle: number | undefined;
+    let idle = false;
+    const cancel = () => {
+      if (handle === undefined) return;
+      if (idle && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
+      handle = undefined;
+      idle = false;
+    };
     const capture = () => {
+      handle = undefined;
+      idle = false;
       // Images, diagrams and other live widgets are not self-contained: replaying their markup would
       // bring back dead object URLs or an empty diagram frame.
       if (cancelled || !el.isConnected) return;
       if (el.querySelector('img,[data-md-uncacheable]')) return;
       if (/!\[[^\]]*\]\(|```mermaid/.test(text)) return;
+      if (!reserveMarkdownSnapshotCapture(sessionId)) return;
       const html = el.innerHTML;
       putMarkdownSnapshot(key, html);
       writeMarkdownSnapshots([{ key, html }]);
     };
-    const handle =
-      typeof window.requestIdleCallback === 'function'
-        ? window.requestIdleCallback(capture, { timeout: 800 })
-        : window.setTimeout(capture, 120);
+    const schedule = () => {
+      if (cancelled || handle !== undefined) return;
+      if (typeof window.requestIdleCallback === 'function') {
+        handle = window.requestIdleCallback(capture, { timeout: 800 });
+        idle = true;
+      } else {
+        handle = window.setTimeout(capture, 120);
+      }
+    };
+    let observer: IntersectionObserver | undefined;
+    if (typeof window.IntersectionObserver === 'function') {
+      observer = new window.IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer?.disconnect();
+          observer = undefined;
+          schedule();
+        },
+        { rootMargin: SNAPSHOT_CAPTURE_MARGIN },
+      );
+      observer.observe(el);
+    } else {
+      // jsdom and other places without IntersectionObserver keep the old eager capture.
+      schedule();
+    }
     return () => {
       cancelled = true;
-      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(handle);
-      else window.clearTimeout(handle);
+      observer?.disconnect();
+      cancel();
     };
-  }, [key, html, text]);
+  }, [key, html, text, sessionId]);
   return { key, html, ref };
 }
 
@@ -347,16 +446,24 @@ const MarkdownBody = memo(function MarkdownBody({
   animate?: boolean;
 }) {
   // The plugin remembers how much text was already shown, so it lives as long as this body.
-  const fade = useMemo(() => (animate ? createAnimatePlugin(FADE) : null), [animate]);
+  const fade = useMemo(() => {
+    if (!animate) return null;
+    const plugin = createAnimatePlugin({ ...FADE, timeline: createAnimateTimeline() });
+    // Text already on screen when the block mounts (a reopened streaming reply, a paragraph split
+    // out of the stream) must not fade in again; after the first commit, only new characters animate.
+    plugin.setPrevContentLength(Number.MAX_SAFE_INTEGER);
+    return plugin;
+  }, [animate]);
   const rehypePlugins = useMemo<PluggableList>(() => {
     const list: PluggableList = [rehypeMathTag];
     if (fade) list.push(fade.rehypePlugin);
     return list.concat(KATEX_PLUGINS);
   }, [fade]);
+  const remarkPlugins = useMemo<PluggableList>(() => (animate ? REMARK_PLUGINS_LIVE : REMARK_PLUGINS), [animate]);
   useLayoutEffect(() => fade?.commit());
   return (
     <ReactMarkdown
-      remarkPlugins={REMARK_PLUGINS}
+      remarkPlugins={remarkPlugins}
       rehypePlugins={rehypePlugins}
       components={components}
       urlTransform={urlTransform}
@@ -375,7 +482,7 @@ function useMarkdownComponents(sessionId?: string) {
       img({ src, alt = '', title }) {
         const path = typeof src === 'string' ? relativeImagePath(src) : null;
         if (path) return <SessionMarkdownImage key={path} sid={sessionId} path={path} alt={alt} title={title} />;
-        return <img src={src || undefined} alt={alt} title={title} />;
+        return <img src={src || undefined} alt={alt} title={title} loading="lazy" decoding="async" />;
       },
     };
   }, [sessionId]);
@@ -396,8 +503,61 @@ export const Markdown = memo(function Markdown({ text, className, children, anim
 });
 
 /**
+ * A reply that defines link references cannot be split, so every update parses the whole reply.
+ * While it is live, show those updates at a slower pace instead of on every streaming tick.
+ */
+function useSlowStreamText(value: string, slow: boolean, delay: number): string {
+  const [held, setHeld] = useState(value);
+  const latest = useRef(value);
+  latest.current = value;
+  const wasSlow = useRef(slow);
+  const timer = useRef<number | undefined>(undefined);
+  const justStarted = slow && !wasSlow.current;
+
+  useEffect(() => {
+    const entered = slow && !wasSlow.current;
+    wasSlow.current = slow;
+    if (!slow) {
+      if (timer.current !== undefined) {
+        window.clearTimeout(timer.current);
+        timer.current = undefined;
+      }
+      return;
+    }
+    if (entered) {
+      setHeld(value);
+      return;
+    }
+    if (held === value || timer.current !== undefined) return;
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      setHeld(latest.current);
+    }, delay);
+  }, [slow, value, held, delay]);
+
+  useEffect(
+    () => () => {
+      if (timer.current !== undefined) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  return slow && !justStarted ? held : value;
+}
+
+/** Re-split a growing reply from its last block only; earlier blocks keep their parsed identity. */
+function useMarkdownBlocks(text: string): string[] {
+  const previous = useRef<MarkdownBlockState | undefined>(undefined);
+  return useMemo(() => {
+    const state = splitMarkdownIncremental(text, previous.current);
+    previous.current = state;
+    return state.blocks;
+  }, [text]);
+}
+
+/**
  * A reply that is still growing: the text is coalesced to a few updates per second and rendered as
- * blocks, so only the last block is parsed again while the answer streams (see `splitMarkdown`).
+ * blocks, so only the last block is parsed again while the answer streams (see `splitMarkdownIncremental`).
  */
 export const MarkdownBlocks = memo(function MarkdownBlocks({
   text,
@@ -408,15 +568,18 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
 }: MarkdownProps) {
   const markdownComponents = useMarkdownComponents(sessionId);
   const { html, ref } = useMarkdownSnapshot(text, animate, sessionId, !children);
-  const shown = useStreamedText(text, !!animate);
-  const blocks = useMemo(() => splitMarkdown(shown), [shown]);
+  const live = !!animate;
+  const shown = useStreamedText(text, live);
+  const linkReferences = live && hasLinkReferenceDefinitions(shown);
+  const streamed = useSlowStreamText(shown, linkReferences, MARKDOWN_LINK_DEFINITION_RENDER_MS);
+  const blocks = useMarkdownBlocks(streamed);
   const last = blocks.length - 1;
   if (html !== null)
     return <div className={cn('prose-chat', className)} data-md-snapshot dangerouslySetInnerHTML={{ __html: html }} />;
   return (
     <div ref={ref} className={cn('prose-chat', className)}>
       {blocks.map((block, i) => (
-        <MarkdownBody key={i} text={block} components={markdownComponents} animate={!!animate && i === last} />
+        <MarkdownBody key={i} text={block} components={markdownComponents} animate={live && i === last} />
       ))}
       {children}
     </div>

@@ -21,9 +21,21 @@ const REVISION_TAG = `${MARKDOWN_SNAPSHOT_REVISION}:${import.meta.env.DEV ? 'dev
 const MIN_CHARS = 600;
 /** Total HTML kept per window; enough for several long conversations. */
 const MAX_TOTAL_CHARS = 8_000_000;
+/** A long session scrolls through many replies; only its first captures are worth writing. */
+export const MAX_MARKDOWN_SNAPSHOTS_PER_SESSION = 120;
 
 const snapshots = new Map<string, string>();
 let totalChars = 0;
+const capturesBySession = new Map<string, number>();
+
+/** Claim one of a session's capture slots; false once the session has used its share. */
+export function reserveMarkdownSnapshotCapture(sessionId?: string): boolean {
+  const id = sessionId ?? '';
+  const used = capturesBySession.get(id) ?? 0;
+  if (used >= MAX_MARKDOWN_SNAPSHOTS_PER_SESSION) return false;
+  capturesBySession.set(id, used + 1);
+  return true;
+}
 
 /** Two independent 32-bit hashes plus the length: enough to never confuse two messages. */
 export function contentHash(text: string): string {
@@ -86,6 +98,7 @@ export function putMarkdownSnapshot(key: string | null, html: string) {
 export function clearMarkdownSnapshots() {
   snapshots.clear();
   totalChars = 0;
+  capturesBySession.clear();
 }
 
 export const markdownSnapshotStats = () => ({ entries: snapshots.size, chars: totalChars });

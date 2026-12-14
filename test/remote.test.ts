@@ -131,6 +131,42 @@ describe('remote protocol', () => {
     expect(a.events[0]).toEqual(event);
   });
 
+  it('sends session-scoped events only to clients subscribed to that session', async () => {
+    const { server, url, token } = await serve();
+    const subscribed = connect(url, token);
+    const everything = connect(url, token);
+    await Promise.all([subscribed.client.start(), everything.client.start()]);
+    await until(() => server.clients === 2);
+    await subscribed.client.watch(['s1']);
+
+    const watched = { type: 'pi', sessionId: 's1', event: { type: 'agent_start' } } as const satisfies HostEvent;
+    const unwatched = { type: 'pi', sessionId: 's2', event: { type: 'agent_start' } } as const satisfies HostEvent;
+    const status = { type: 'status', sessionId: 's2', status: 'running' } as const satisfies HostEvent;
+    for (const event of [watched, unwatched, status]) server.publish(event);
+
+    await until(() => subscribed.events.length >= 2 && everything.events.length >= 3);
+    expect(subscribed.events).toEqual([watched, status]);
+    expect(everything.events).toEqual([watched, unwatched, status]);
+  });
+
+  it('drops an event stream when a stalled client buffers too much', async () => {
+    const { server, url, token } = await serve();
+    await new Promise<void>((resolve, reject) => {
+      const req = http.get(`${url}/v1/events`, { headers: { authorization: `Bearer ${token}` } }, (res) => {
+        res.pause();
+        resolve();
+      });
+      req.on('error', reject);
+    });
+    await until(() => server.clients === 1);
+
+    for (let i = 0; i < 80; i += 1)
+      server.publish({ type: 'status', sessionId: 'x'.repeat(64 * 1024), status: 'running' });
+
+    await until(() => server.clients === 0);
+    expect(server.clients).toBe(0);
+  });
+
   it('reconnects after the server restarts and reports the link states', async () => {
     const { server, url, token } = await serve();
     const port = server.port;

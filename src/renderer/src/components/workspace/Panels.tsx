@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
+import {
+  memo,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -37,6 +48,7 @@ import {
   type ReviewItem,
 } from '@/components/common/ReviewCodeView';
 import type { FileTreeRowDecoration } from '@pierre/trees';
+import { agentTools } from '@/lib/agent-tasks';
 import { CopyGlyph, useCopy } from '@/components/common/Copy';
 import { OpenInMenu, OpenInSubmenu } from '@/components/common/OpenInMenu';
 import { ZoomImage } from '@/components/common/ZoomImage';
@@ -196,7 +208,7 @@ type DiffFile = ChangedFile | SessionChange;
 const NO_DIFF_FILES: ChangedFile[] = [];
 const NO_COMMITS: CommitInfo[] = [];
 
-export function DiffPanel({ s }: { s: SessionView }) {
+export const DiffPanel = memo(function DiffPanel({ s }: { s: SessionView }) {
   const t = useT();
   const findHint = useShortcutHint('findFile', t('panel.findInDiff'));
   // Generated files start collapsed; `flipped` holds the user's per-file overrides.
@@ -212,6 +224,7 @@ export function DiffPanel({ s }: { s: SessionView }) {
   const finder = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [hit, setHit] = useState(0);
   const id = s.meta.id;
@@ -314,10 +327,19 @@ export function DiffPanel({ s }: { s: SessionView }) {
     finder.current?.focus();
     finder.current?.select();
   }, [focusFind]);
+  // Typing stays immediate; scanning every changed file is debounced and interruptible.
+  useEffect(() => {
+    if (!finding || !query) {
+      setSearchQuery('');
+      return;
+    }
+    const timer = setTimeout(() => startTransition(() => setSearchQuery(query)), FIND_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [finding, query]);
   // Every line of the diff (changed and the context around it) that has the text, in file order.
   const hits = useMemo(() => {
     const out: { path: string; line: number; side: 'additions' | 'deletions' }[] = [];
-    if (!finding || !query) return out;
+    if (!finding || !searchQuery) return out;
     for (const f of files) {
       const content = contents(f);
       if (f.binary || !content || content.binary || out.length >= SEARCH_MAX_MATCHES) continue;
@@ -327,7 +349,7 @@ export function DiffPanel({ s }: { s: SessionView }) {
         f.status === 'D' ? null : content.after,
       );
       const scan = (lines: string[], from: number, count: number, side: 'additions' | 'deletions') => {
-        for (const m of findInText(lines.slice(from, from + count).join(''), query, caseSensitive))
+        for (const m of findInText(lines.slice(from, from + count).join(''), searchQuery, caseSensitive))
           out.push({ path: f.path, line: from + m.line, side });
       };
       for (const hunk of diff.hunks) {
@@ -341,12 +363,12 @@ export function DiffPanel({ s }: { s: SessionView }) {
       }
     }
     return out;
-  }, [finding, query, caseSensitive, files, arrived]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [finding, searchQuery, caseSensitive, files, arrived]); // eslint-disable-line react-hooks/exhaustive-deps
   // Searching needs every file's text, not just the ones scrolled to.
   useEffect(() => {
-    if (finding && query)
+    if (finding && searchQuery)
       for (const f of files) if (!f.binary && !('before' in f && 'after' in f)) wantContent(id, hash, f, base);
-  }, [finding, !!query, files, hash, base]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [finding, !!searchQuery, files, hash, base]); // eslint-disable-line react-hooks/exhaustive-deps
   // Scrolling the viewer can pull focus into it; stepping with Enter needs the box to keep it.
   const keepFindFocus = () => requestAnimationFrame(() => finder.current?.focus({ preventScroll: true }));
   const showHit = (at: number) => {
@@ -371,7 +393,7 @@ export function DiffPanel({ s }: { s: SessionView }) {
   useEffect(() => {
     setHit(0);
     if (hits.length) showHit(0);
-  }, [finding, query, caseSensitive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [finding, searchQuery, caseSensitive]); // eslint-disable-line react-hooks/exhaustive-deps
   // "View diff" on a tool row is an explicit request: show the file, then land on it.
   const open = (p: string, line?: number, side?: 'additions' | 'deletions') => {
     const f = [...byPath.values()].find((x) => x.path === p || p.endsWith('/' + x.path) || x.path.endsWith(p));
@@ -536,7 +558,11 @@ export function DiffPanel({ s }: { s: SessionView }) {
             onCaseSensitive={setCaseSensitive}
             placeholder={t('panel.findInChangesPh')}
             status={
-              query ? `${hits.length ? hit + 1 : 0}/${hits.length}${hits.length >= SEARCH_MAX_MATCHES ? '+' : ''}` : ''
+              query
+                ? query === searchQuery
+                  ? `${hits.length ? hit + 1 : 0}/${hits.length}${hits.length >= SEARCH_MAX_MATCHES ? '+' : ''}`
+                  : '…'
+                : ''
             }
             onStep={(direction) => hits.length && showHit(wrapIndex(hit, direction, hits.length))}
             onClose={() => setFinding(false)}
@@ -700,7 +726,7 @@ ${c.subject}`}
       </div>
     </Card>
   );
-}
+});
 
 // ------------------------------------------------------------ preview
 
@@ -748,7 +774,7 @@ function tabLabel(tab: PreviewTab): string {
   }
 }
 
-export function PreviewPanel({ s }: { s: SessionView }) {
+export const PreviewPanel = memo(function PreviewPanel({ s }: { s: SessionView }) {
   const t = useT();
   const saved = useApp((st) => st.prefs.previewUrl);
   const initialUrl = s.previewUrl || saved;
@@ -990,12 +1016,12 @@ export function PreviewPanel({ s }: { s: SessionView }) {
       </div>
     </Card>
   );
-}
+});
 
 // ------------------------------------------------------------ files
 
 /** One window for the project: the file tree on the left, the open files (as tabs) on the right. */
-export function FilesPanel({ s }: { s: SessionView }) {
+export const FilesPanel = memo(function FilesPanel({ s }: { s: SessionView }) {
   const t = useT();
   const findHint = useShortcutHint('findFile');
   const findAllHint = useShortcutHint('findAll');
@@ -1227,19 +1253,9 @@ export function FilesPanel({ s }: { s: SessionView }) {
       </div>
     </Card>
   );
-}
+});
 
 // ------------------------------------------------------------ background tasks
-
-/** Every subagent of the session, newest first. */
-function agentTools(s: SessionView) {
-  const out: ToolState[] = [];
-  for (const item of s.items)
-    if (item.kind === 'group') for (const t of item.tools) if (t.kind === 'agent') out.push(t);
-  return out.reverse();
-}
-
-export const runningTasks = (s: SessionView) => agentTools(s).filter((t) => t.status === 'running');
 
 /** Re-render every second while something is running, for the elapsed timers. */
 function useTicker(on: boolean) {
@@ -1283,7 +1299,7 @@ function TaskMeta({ tool, onTranscript }: { tool: ToolState; onTranscript?: () =
   );
 }
 
-export function TasksPanel({ s }: { s: SessionView }) {
+export const TasksPanel = memo(function TasksPanel({ s }: { s: SessionView }) {
   const t = useT();
   const id = s.meta.id;
   const all = agentTools(s);
@@ -1355,7 +1371,7 @@ export function TasksPanel({ s }: { s: SessionView }) {
       )}
     </Card>
   );
-}
+});
 
 const STEP_ICON: Record<string, typeof FileIcon> = {
   bash: SquareTerminalIcon,
@@ -1472,7 +1488,7 @@ function AgentTranscript({ s, tool, close }: { s: SessionView; tool: ToolState; 
 
 // ------------------------------------------------------------ detail: plan, subagent, file
 
-export function DetailPanel({ s }: { s: SessionView }) {
+export const DetailPanel = memo(function DetailPanel({ s }: { s: SessionView }) {
   const t = useT();
   const d = s.detail!;
   const id = s.meta.id;
@@ -1508,7 +1524,7 @@ export function DetailPanel({ s }: { s: SessionView }) {
     return <AgentTranscript s={s} tool={tool} close={() => closeDetail(id)} />;
   }
   return <WorkspaceFilePanel s={s} d={d} />;
-}
+});
 
 const HTML_FILE = /\.html?$/i;
 const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
@@ -1629,7 +1645,7 @@ function FileBody({
 }
 
 /** A standalone file preview in the workspace. */
-export function WorkspaceFilePanel({ s, d }: { s: SessionView; d: FileDetail }) {
+export const WorkspaceFilePanel = memo(function WorkspaceFilePanel({ s, d }: { s: SessionView; d: FileDetail }) {
   const [source, setSource] = useSourceToggle(d.path);
   const actions = useFileActions(s, d, source, setSource);
   return (
@@ -1645,7 +1661,7 @@ export function WorkspaceFilePanel({ s, d }: { s: SessionView; d: FileDetail }) 
       <FileBody s={s} d={d} source={source} />
     </Card>
   );
-}
+});
 
 // ------------------------------------------------------------ work progress
 
@@ -1685,7 +1701,7 @@ function Dispatched({ tasks }: { tasks: ToolState[] }) {
   );
 }
 
-export function WorkPanel({ s }: { s: SessionView }) {
+export const WorkPanel = memo(function WorkPanel({ s }: { s: SessionView }) {
   const t = useT();
   const models = useApp((st) => st.models);
   const todos = s.lastTodos;
@@ -1711,7 +1727,7 @@ export function WorkPanel({ s }: { s: SessionView }) {
               </h3>
               <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                 <div
-                  className="h-full rounded-full bg-primary transition-all"
+                  className="h-full rounded-full bg-primary transition-all motion-reduce:transition-none"
                   style={{ width: `${(done / todos.length) * 100}%` }}
                 />
               </div>
@@ -1807,4 +1823,4 @@ export function WorkPanel({ s }: { s: SessionView }) {
       </div>
     </Card>
   );
-}
+});

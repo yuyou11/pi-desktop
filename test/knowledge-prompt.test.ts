@@ -79,7 +79,8 @@ beforeAll(async () => {
   await waitForSettle(0);
 });
 
-afterAll(() => {
+afterAll(async () => {
+  await hub.shutdown();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -88,7 +89,7 @@ describe('knowledge prompt injection', () => {
     const before = systemPromptOf(sessionId);
     expect(before).not.toContain('pidesk_kb_search');
 
-    const base = hub.knowledge.create(docs, 'Handbook');
+    const base = await hub.knowledge.create({ name: 'Handbook', imports: [{ path: docs, kind: 'folder' }] });
     hub.setKnowledge(sessionId, [base.id]);
 
     const settledBefore = settled.filter((id) => id === sessionId).length;
@@ -107,8 +108,8 @@ describe('knowledge prompt injection', () => {
     expect(detached).not.toContain('Handbook');
   }, 60_000);
 
-  it('keeps the selection on the session meta and filters unknown ids', () => {
-    const base = hub.knowledge.list()[0];
+  it('keeps the selection on the session meta and filters unknown ids', async () => {
+    const base = (await hub.knowledge.list())[0];
     const meta = hub.setKnowledge(sessionId, [base.id, 'kb_missing']);
     expect(meta.knowledgeBaseIds).toEqual([base.id]);
     expect(hub.meta(sessionId).knowledgeBaseIds).toEqual([base.id]);
@@ -119,7 +120,7 @@ describe('knowledge prompt injection', () => {
     const attached = all[0];
     const other = path.join(tmp, 'other');
     fs.mkdirSync(other, { recursive: true });
-    const unattached = hub.knowledge.create(other, 'Other');
+    const unattached = await hub.knowledge.create({ name: 'Other', imports: [{ path: other, kind: 'folder' }] });
 
     const extension = (await import('../src/agent/knowledge/tools')).createKnowledgeExtension({
       list: () => hub.knowledge.list(),

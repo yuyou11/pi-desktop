@@ -1,4 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   BotIcon,
   FileDiffIcon,
@@ -66,6 +76,27 @@ const WORK_TABS = ['progress', 'tasks'] as const;
 /** A chat has no repository and no folder to browse: only its own summary opens on the right. */
 const CHAT_TABS = [] as const;
 const WORKSPACE_TAB_DRAG_TYPE = 'application/x-pi-workspace-tab';
+
+type PanelRenderer = (s: SessionView, visible: boolean) => ReactNode;
+
+/**
+ * Keeps every tab mounted while letting only the visible one follow session updates.
+ * A hidden tab renders the session it last showed and catches up when it is activated again.
+ */
+const PanelBoundary = memo(
+  function PanelBoundary({ s, visible, render }: { s: SessionView; visible: boolean; render: PanelRenderer }) {
+    const shown = useRef(s);
+    useEffect(() => {
+      if (visible) shown.current = s;
+    }, [visible, s]);
+    return <>{render(visible ? s : shown.current, visible)}</>;
+  },
+  (prev, next) => {
+    if (prev.visible !== next.visible) return false;
+    if (!next.visible) return true;
+    return prev.s === next.s && prev.render === next.render;
+  },
+);
 
 export function NewWorkspaceTabButton({ sid }: { sid: string }) {
   const t = useT();
@@ -336,34 +367,53 @@ export function Workspace({ s, tabs }: { s: SessionView; tabs: WorkspaceTab[] })
       </div>
       {workspacePanelTabs(s, canTerminal).map((tab) => {
         const visible = !s.workspaceHidden && active === tab;
-        let content;
+        let content: ReactNode;
         if (isSideChatTab(tab)) {
-          content = <SideChatView sid={sid} chatId={sideChatId(tab)} mode="embedded" active={visible} />;
+          content = (
+            <PanelBoundary
+              s={s}
+              visible={visible}
+              render={(_, shown) => <SideChatView sid={sid} chatId={sideChatId(tab)} mode="embedded" active={shown} />}
+            />
+          );
         } else if (tab === 'new') {
           content = (
-            <NewWorkspaceTab
-              sid={sid}
-              cwd={s.meta.cwd}
-              active={visible}
-              choices={<WorkspaceChoices s={s} tabs={tabs} />}
+            <PanelBoundary
+              s={s}
+              visible={visible}
+              render={(current, shown) => (
+                <NewWorkspaceTab
+                  sid={sid}
+                  cwd={current.meta.cwd}
+                  active={shown}
+                  choices={<WorkspaceChoices s={current} tabs={tabs} />}
+                />
+              )}
             />
           );
         } else if (isWorkspaceResource(tab)) {
-          const resource = s.workspaceResources.find((resource) => resource.id === tab);
-          if (!resource) return null;
-          content =
-            resource.kind === 'file' ? (
-              <WorkspaceFilePanel s={s} d={resource.detail} />
-            ) : resource.kind === 'artifact' ? (
-              <WorkspaceArtifact id={resource.artifactId} />
-            ) : resource.kind === 'browser-task' ? (
-              <BrowserTaskPane sid={sid} task={resource.task} visible={visible} />
-            ) : (
-              <WorkspaceBrowser id={resource.id} url={resource.url} />
-            );
+          content = (
+            <PanelBoundary
+              s={s}
+              visible={visible}
+              render={(current, shown) => {
+                const resource = current.workspaceResources.find((item) => item.id === tab);
+                if (!resource) return null;
+                return resource.kind === 'file' ? (
+                  <WorkspaceFilePanel s={current} d={resource.detail} />
+                ) : resource.kind === 'artifact' ? (
+                  <WorkspaceArtifact id={resource.artifactId} />
+                ) : resource.kind === 'browser-task' ? (
+                  <BrowserTaskPane sid={sid} task={resource.task} visible={shown} />
+                ) : (
+                  <WorkspaceBrowser id={resource.id} url={resource.url} />
+                );
+              }}
+            />
+          );
         } else {
           const { Panel } = TABS[tab];
-          content = <Panel s={s} />;
+          content = <PanelBoundary s={s} visible={visible} render={(current) => <Panel s={current} />} />;
         }
         const id = `${prefix}-${tab}`;
         return (

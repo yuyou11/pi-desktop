@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type {
@@ -17,11 +18,11 @@ import type {
 } from '@shared/protocol';
 import type { RemoteActive } from '@shared/remote';
 import type { PersonaCard } from '@shared/personas';
-import type { KnowledgeBase, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
+import type { KnowledgeBase, KnowledgeBaseDetail, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
 import type { ScheduledTask } from '@shared/schedule';
 import { bridge } from '@/lib/api';
 import type { ViewMode } from '@/lib/constants';
-import type { SessionView } from './types';
+import type { SessionSummary, SessionView } from './types';
 
 // ------------------------------------------------------------ local preferences
 
@@ -152,6 +153,9 @@ export interface AppState {
     bases: KnowledgeBase[];
     model: KnowledgeModelStatus | null;
     progress: KnowledgeProgress | null;
+    /** The base whose detail page is open, and what it holds. */
+    detailId: string | null;
+    detail: KnowledgeBaseDetail | null;
   };
   /** Persona cards, with their fields; covers are fetched per card. */
   personas: PersonaCard[];
@@ -204,7 +208,7 @@ export const useApp = create<AppState>()(
     workProjects: false,
     personasPage: false,
     knowledgePage: false,
-    knowledge: { bases: [], model: null, progress: null },
+    knowledge: { bases: [], model: null, progress: null, detailId: null, detail: null },
     personas: [],
     pluginPage: null,
     plugins: [],
@@ -245,6 +249,63 @@ export const currentSession = () => {
   const s = getApp();
   return s.current ? s.sessions[s.current] : undefined;
 };
+
+/** The current session's id, but only while its session object exists. */
+export const useCurrentSessionId = () => useApp((s) => (s.current && s.sessions[s.current] ? s.current : null));
+
+const EMPTY_SUMMARIES: SessionSummary[] = [];
+let summaries: SessionSummary[] = EMPTY_SUMMARIES;
+let summariesById = new Map<string, SessionSummary>();
+
+const sameSummary = (summary: SessionSummary, session: SessionView) =>
+  summary.meta === session.meta &&
+  summary.pr === session.pr &&
+  summary.waiting === session.waiting &&
+  summary.running === session.running &&
+  summary.compacting === session.compacting &&
+  summary.unread === session.unread;
+
+/**
+ * A stable list of session summaries for list-like views. The store still holds one live session
+ * object per conversation; this only publishes a new array when a field a list actually shows
+ * changes, so a streaming reply does not re-render the sidebar, palette or archived pages.
+ */
+function selectSummaries(sessions: Record<string, SessionView>): SessionSummary[] {
+  const values = Object.values(sessions);
+  if (values.length === summaries.length) {
+    let unchanged = true;
+    for (let i = 0; i < values.length; i += 1) {
+      if (summaries[i].meta.id !== values[i].meta.id || !sameSummary(summaries[i], values[i])) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return summaries;
+  }
+  const next = values.map((session) => {
+    const previous = summariesById.get(session.meta.id);
+    if (previous && sameSummary(previous, session)) return previous;
+    return {
+      meta: session.meta,
+      pr: session.pr,
+      waiting: session.waiting,
+      running: session.running,
+      compacting: session.compacting,
+      unread: session.unread,
+    };
+  });
+  summaries = next;
+  summariesById = new Map(next.map((summary) => [summary.meta.id, summary]));
+  return next;
+}
+
+/** Subscribe to the stable summary list; streaming transcript updates keep the same array. */
+export const useSessionSummaries = () =>
+  useSyncExternalStore(
+    useApp.subscribe,
+    () => selectSummaries(useApp.getState().sessions),
+    () => EMPTY_SUMMARIES,
+  );
 export const isWork = (s: SessionView | undefined) => s?.meta.kind === 'work';
 
 export function modelName(models: ModelInfo[], id: string | null | undefined) {

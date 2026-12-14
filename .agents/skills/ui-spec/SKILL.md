@@ -35,6 +35,7 @@ Pi Desktop 的界面约定。改渲染进程、加页面或面板、加一类要
 | `activity` | agent | `sessions:prompt` handler，`recordPrompt` 之后 |
 | `workFolders` | main（列表）+ agent（模型写的笔记/编辑） | `src/main/index.ts` 的 `listsChanged('workFolders')`；`pidesk_remember` / `pidesk_project_manage` 后 `hub.resourceChanged('workFolders')` |
 | `projects` | main | `src/main/index.ts` 的 `listsChanged('projects')` |
+| `knowledge` | agent | `KnowledgeManager.persist()`（建库、改名、增删来源 / 文件、索引完成）与每次索引结束 |
 
 ### 加一类新的 host 数据（三步，缺一不可）
 

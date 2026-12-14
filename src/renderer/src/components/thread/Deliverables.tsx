@@ -76,8 +76,8 @@ export const Deliverables = memo(function Deliverables({ s }: { s: SessionView }
             <div
               className={
                 expanded
-                  ? 'grid grid-rows-[1fr] overflow-hidden transition-[grid-template-rows] duration-200 ease-out'
-                  : 'grid grid-rows-[0fr] overflow-hidden transition-[grid-template-rows] duration-200 ease-out'
+                  ? 'grid grid-rows-[1fr] overflow-hidden transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none'
+                  : 'grid grid-rows-[0fr] overflow-hidden transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none'
               }
             >
               <div className="min-h-0 overflow-hidden">

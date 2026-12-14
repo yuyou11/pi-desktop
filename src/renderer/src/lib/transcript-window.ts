@@ -13,12 +13,15 @@ export const TRANSCRIPT_WINDOW_AFTER = 120;
 /** Rows this far outside the viewport are mounted anyway: they are measured before they scroll in. */
 export const TRANSCRIPT_WINDOW_BUFFER_PX = 900;
 export const TRANSCRIPT_ROW_GAP_PX = 16;
-const CONTENT_TOP_PX = 24;
+export const TRANSCRIPT_TOP_PADDING_PX = 24;
 const MAX_ESTIMATE_PX = 1800;
 const MIN_ESTIMATE_PX = 60;
 const LINE_HEIGHT_PX = 26;
 
+/** Measurements are per content + width + theme; cap them so long sessions do not grow without bound. */
+export const TRANSCRIPT_HEIGHT_CACHE_MAX = 5000;
 const heights = new Map<string, number>();
+const textHashes = new WeakMap<Item, { text: string; hash: string }>();
 
 const textOf = (item: Item): string => {
   if ('text' in item && typeof item.text === 'string') return item.text;
@@ -28,10 +31,20 @@ const textOf = (item: Item): string => {
 };
 
 /** Stable across renders and, for text rows, across runs and sessions. */
-export function rowKey(item: Item, width: number): string {
+export function rowKey(item: Item, width: number, theme = themeSignature()): string {
   const text = textOf(item);
-  const identity = text ? contentHash(text) : item.key;
-  return `${item.kind}:${identity}:${Math.round(width)}:${themeSignature()}`;
+  let identity = item.key;
+  // A live row is measured anew whenever its text grows: key it by the item, not by every version's hash,
+  // so one streaming reply keeps one measurement entry instead of a new cache row per tick.
+  if (text && !(item.kind === 'text' && item.live)) {
+    const cached = textHashes.get(item);
+    if (cached?.text === text) identity = cached.hash;
+    else {
+      identity = contentHash(text);
+      textHashes.set(item, { text, hash: identity });
+    }
+  }
+  return `${item.kind}:${identity}:${Math.round(width)}:${theme}`;
 }
 
 /** Rows without text (tool groups, cards) are roughly a card high; text rows follow their length. */
@@ -47,23 +60,37 @@ function estimateOf(item: Item, width: number): number {
 }
 
 /** The best height known for this row: a measurement when it has one, otherwise the text estimate. */
-export function rowHeight(item: Item, width: number): number {
-  return heights.get(rowKey(item, width)) ?? estimateOf(item, width);
+export function rowHeight(item: Item, width: number, theme = themeSignature()): number {
+  const key = rowKey(item, width, theme);
+  const value = heights.get(key);
+  if (value !== undefined) {
+    // Refresh LRU order.
+    heights.delete(key);
+    heights.set(key, value);
+    return value;
+  }
+  return estimateOf(item, width);
 }
 
 /** Record a measured height; true when it moved by more than a subpixel. */
-export function rememberRowHeight(item: Item, width: number, measured: number): boolean {
-  const key = rowKey(item, width);
+export function rememberRowHeight(item: Item, width: number, measured: number, theme = themeSignature()): boolean {
+  const key = rowKey(item, width, theme);
   const previous = heights.get(key);
   if (previous !== undefined && Math.abs(previous - measured) < 0.5) return false;
+  if (previous !== undefined) heights.delete(key);
   heights.set(key, measured);
+  while (heights.size > TRANSCRIPT_HEIGHT_CACHE_MAX) {
+    const oldest = heights.keys().next().value;
+    if (oldest === undefined) break;
+    heights.delete(oldest);
+  }
   return true;
 }
 
 /** Top of every row, including the content's top padding and the gap between rows. */
 export function rowOffsets(heightsOf: number[]): number[] {
   const offsets: number[] = [];
-  let top = CONTENT_TOP_PX;
+  let top = TRANSCRIPT_TOP_PADDING_PX;
   for (const height of heightsOf) {
     offsets.push(top);
     top += height + TRANSCRIPT_ROW_GAP_PX;
@@ -81,11 +108,23 @@ export function visibleRange(
 ): { start: number; end: number } {
   const top = scrollTop - buffer;
   const bottom = scrollTop + viewport + buffer;
-  let start = 0;
-  while (start < offsets.length && offsets[start] + heightsOf[start] < top) start += 1;
-  let end = start;
-  while (end < offsets.length && offsets[end] < bottom) end += 1;
-  return { start, end: Math.min(offsets.length, end) };
+  // offsets is monotonic, so both edges are binary searches rather than a scan of every row.
+  let lo = 0;
+  let hi = offsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid] + heightsOf[mid] < top) lo = mid + 1;
+    else hi = mid;
+  }
+  const start = lo;
+  lo = start;
+  hi = offsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid] < bottom) lo = mid + 1;
+    else hi = mid;
+  }
+  return { start, end: lo };
 }
 
 /** The heights used for one render, in row order. */
@@ -97,3 +136,6 @@ export function rowHeights(items: Item[], width: number): number[] {
 export function clearRowHeights() {
   heights.clear();
 }
+
+/** Test seam: the number of cached measurements. */
+export const rowHeightCacheSize = () => heights.size;

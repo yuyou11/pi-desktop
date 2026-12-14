@@ -85,14 +85,14 @@ import {
   showWelcome,
   toggleSidebar,
 } from '@/store/actions';
-import { setApp, useApp, type AppView } from '@/store/app';
+import { setApp, useApp, useSessionSummaries, type AppView } from '@/store/app';
 import { isSessionMerged } from '@/store/session-switcher';
 import { InlineEdit } from '@/components/common/InlineEdit';
 import { Tooltip, TooltipContent, TooltipHint, TooltipTrigger } from '@/components/ui/tooltip';
 import type { MessageKey } from '@shared/i18n';
 import { projectPathKey } from '@shared/project-path';
 import { MAX_SESSION_TITLE, type SessionKind } from '@shared/protocol';
-import type { SessionView } from '@/store/types';
+import type { SessionSummary } from '@/store/types';
 
 export function SidebarToggle({ className }: { className?: string }) {
   const t = useT();
@@ -114,7 +114,7 @@ export function SidebarToggle({ className }: { className?: string }) {
 }
 
 /** Session state, in priority order: needs you > working or compacting > unread > PR state > idle (empty circle). */
-function StatusIcon({ s }: { s: SessionView }) {
+function StatusIcon({ s }: { s: SessionSummary }) {
   const icon = (() => {
     if (s.waiting) return <TriangleAlertIcon className="size-3.5 text-warning" />;
     if (s.running || s.compacting)
@@ -143,11 +143,10 @@ const subscribeOrder = (fn: () => void) => {
 const useOrder = () => useSyncExternalStore(subscribeOrder, () => order);
 
 function arrange<T>(items: T[], idOf: (x: T) => string, saved: string[]): T[] {
-  const at = (x: T) => saved.indexOf(idOf(x));
-  const rank = (x: T) => (at(x) < 0 ? -1 : at(x));
+  const rank = new Map(saved.map((id, index) => [id, index]));
   return items
-    .map((x, i) => ({ x, i }))
-    .sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i)
+    .map((x, i) => ({ x, i, rank: rank.get(idOf(x)) ?? -1 }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
     .map((e) => e.x);
 }
 
@@ -262,9 +261,9 @@ function pick(e: React.MouseEvent, id: string, visible: string[]) {
 }
 
 /** Sessions spun off from another one sit right under it; a session whose parent is gone is a root again. */
-function nest(list: SessionView[]) {
+function nest(list: SessionSummary[]) {
   const ids = new Set(list.map((s) => s.meta.id));
-  const out: { s: SessionView; child: boolean }[] = [];
+  const out: { s: SessionSummary; child: boolean }[] = [];
   for (const s of list) {
     if (s.meta.parentId && ids.has(s.meta.parentId)) continue;
     out.push({ s, child: false });
@@ -397,7 +396,7 @@ function SessionRow({
   visible,
   tag,
 }: {
-  s: SessionView;
+  s: SessionSummary;
   active: boolean;
   child?: boolean;
   ids: string[];
@@ -744,9 +743,9 @@ function TopNav({
               <EllipsisIcon className="size-4" />
             </span>
             {t('sidebar.more')}
-            <ChevronRightIcon className="ml-auto size-3.5 text-muted-foreground transition-transform group-data-[state=open]/more:rotate-90" />
+            <ChevronRightIcon className="ml-auto size-3.5 text-muted-foreground transition-transform group-data-[state=open]/more:rotate-90 motion-reduce:transition-none" />
           </CollapsibleTrigger>
-          <CollapsibleContent className="mx-3.5 space-y-0.5 mt-0.5 overflow-hidden border-l border-sidebar-border pl-2 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
+          <CollapsibleContent className="mx-3.5 space-y-0.5 mt-0.5 overflow-hidden border-l border-sidebar-border pl-2 motion-safe:data-[state=closed]:animate-collapsible-up motion-safe:data-[state=open]:animate-collapsible-down">
             {held.map(row)}
           </CollapsibleContent>
         </Collapsible>
@@ -852,7 +851,7 @@ function PinnedGroup({
   current,
   className,
 }: {
-  list: SessionView[];
+  list: SessionSummary[];
   page: string | null;
   current: string | null;
   className?: string;
@@ -889,7 +888,7 @@ function CodeNav() {
   const t = useT();
   const page = usePage();
   const projects = useApp((s) => s.projects);
-  const sessions = useApp((s) => s.sessions);
+  const sessions = useSessionSummaries();
   const current = useApp((s) => s.current);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [folded, setFolded] = useState<Set<string>>(new Set());
@@ -900,17 +899,17 @@ function CodeNav() {
       return n;
     });
   const saved = useOrder();
-  const found = new Map<string, { path: string; list: SessionView[] }>();
+  const found = new Map<string, { path: string; list: SessionSummary[] }>();
   const folder = (path: string) => {
     const key = projectPathKey(path);
     const existing = found.get(key);
     if (existing) return existing;
-    const group = { path, list: [] as SessionView[] };
+    const group = { path, list: [] as SessionSummary[] };
     found.set(key, group);
     return group;
   };
   for (const p of projects) folder(p.path);
-  const all = Object.values(sessions)
+  const all = sessions
     .filter((x) => !x.meta.archived && x.meta.kind === 'code')
     .sort((a, b) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0));
   for (const s of all.filter((x) => !x.meta.pinned)) folder(s.meta.projectPath).list.push(s);
@@ -925,8 +924,8 @@ function CodeNav() {
           const LIMIT = 5;
           const ordered = arrange(list, (x) => x.meta.id, saved.sessions);
           // Split before nesting so an unfinished fork still appears above its merged parent.
-          const unfinished: SessionView[] = [];
-          const merged: SessionView[] = [];
+          const unfinished: SessionSummary[] = [];
+          const merged: SessionSummary[] = [];
           for (const s of ordered) (isSessionMerged(s) ? merged : unfinished).push(s);
           const rows = [unfinished, merged].flatMap((group) => {
             const ids = group.map((s) => s.meta.id);
@@ -946,7 +945,7 @@ function CodeNav() {
                 ids={folderIds}
                 onToggle={() => toggleFolded(key)}
               />
-              <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
+              <CollapsibleContent className="overflow-hidden motion-safe:data-[state=closed]:animate-collapsible-up motion-safe:data-[state=open]:animate-collapsible-down">
                 {shown.map(({ s, child, ids }) => (
                   <SessionRow
                     key={s.meta.id}
@@ -985,7 +984,7 @@ function SessionSection({
   className,
 }: {
   title: string;
-  list: SessionView[];
+  list: SessionSummary[];
   page: string | null;
   current: string | null;
   empty: string;
@@ -1035,12 +1034,10 @@ function SessionSection({
 function WorkNav() {
   const t = useT();
   const page = usePage();
-  const sessions = useApp((s) => s.sessions);
+  const sessions = useSessionSummaries();
   const current = useApp((s) => s.current);
-  const mine = Object.values(sessions).filter(
-    (s) => (s.meta.kind === 'work' || s.meta.kind === 'chat') && !s.meta.archived,
-  );
-  const byRecency = (a: SessionView, b: SessionView) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0);
+  const mine = sessions.filter((s) => (s.meta.kind === 'work' || s.meta.kind === 'chat') && !s.meta.archived);
+  const byRecency = (a: SessionSummary, b: SessionSummary) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0);
   const pinned = mine.filter((s) => s.meta.pinned).sort(byRecency);
   const chats = mine.filter((s) => !s.meta.pinned && s.meta.kind === 'chat').sort(byRecency);
   const tasks = mine.filter((s) => !s.meta.pinned && s.meta.kind === 'work').sort(byRecency);
@@ -1101,7 +1098,7 @@ function UserMenu() {
         <span className="spark shrink-0" />
         <span className="truncate font-medium">Pi Desktop</span>
         {info?.demo && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">DEMO</span>}
-        <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
+        <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-60">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
@@ -1198,7 +1195,7 @@ export function Sidebar() {
           <span
             aria-hidden
             className={cn(
-              'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-background shadow-sm transition-transform duration-200 ease-out',
+              'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-background shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none',
               view === 'code' && 'translate-x-full',
             )}
           />
@@ -1216,7 +1213,7 @@ export function Sidebar() {
         </TabsList>
       </Tabs>
       {/* Re-keyed so the list fades in when the tab changes. */}
-      <div key={view} className="min-h-0 flex-1 animate-in overflow-y-auto pb-3 duration-200 fade-in-0">
+      <div key={view} className="min-h-0 flex-1 overflow-y-auto pb-3 duration-200 fade-in-0 motion-safe:animate-in">
         {view === 'work' ? <WorkNav /> : <CodeNav />}
       </div>
       <RemoteBar />

@@ -432,13 +432,15 @@ describe('Workspace tabs', () => {
     );
     await waitFor(() => expect(within(filesTab).getByTestId(`file:${path}`).textContent).toBe('later'));
     expect(within(filesTab).getByRole('button', { name: 'src/new.ts' })).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId(`code:${path}`).textContent).toBe('start → later'));
     expect(getApp().sessions[id]).toMatchObject({
       running: true,
       activeTab: 'files',
       fileDetail: { path, line: 7 },
       fileTabs: [{ path, pinned: true }],
     });
+    // Changes is hidden, so it catches up when it is shown again.
+    fireEvent.click(screen.getByRole('tab', { name: 'Changes' }));
+    await waitFor(() => expect(screen.getByTestId(`code:${path}`).textContent).toBe('start → later'));
   });
 
   it('does not replace a newly opened file when an older preview refresh finishes', async () => {
@@ -494,7 +496,7 @@ describe('Workspace tabs', () => {
     expect(within(dialog).getByText('+2')).toBeTruthy();
     expect(within(dialog).getByText('−1')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: /#42.*Refresh redirect/ }));
-    const info = screen.getByRole('tabpanel', { name: 'Session overview' });
+    const info = await screen.findByRole('tabpanel', { name: 'Session overview' });
     expect(within(info).getByText('/worktrees/redirect')).toBeTruthy();
     expect(within(info).getByText('Git worktree', { exact: false })).toBeTruthy();
     fireEvent.click(within(info).getByRole('button', { name: /#42/ }));
@@ -512,7 +514,7 @@ describe('Workspace tabs', () => {
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Session overview' })).getByRole('button', { name: /project · topic/ }),
     );
-    expect(screen.getByRole('tabpanel', { name: 'Changes' })).toBeTruthy();
+    expect(await screen.findByRole('tabpanel', { name: 'Changes' })).toBeTruthy();
     expect(screen.getAllByRole('tab', { name: 'Changes' })).toHaveLength(1);
   });
 

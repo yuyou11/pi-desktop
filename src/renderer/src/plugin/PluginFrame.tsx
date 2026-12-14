@@ -8,7 +8,7 @@ import type { DesktopPluginInfo, JsonValue, PluginPage as PluginPageDef, PluginP
 import { Button } from '@/components/ui/button';
 import { bridge, call, errText } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { currentSession, useCurrent } from '@/store/app';
+import { currentSession, useApp } from '@/store/app';
 import { subscribePluginEvent } from './events';
 
 /** How long a page may take to load before it is called unresponsive. */
@@ -44,7 +44,8 @@ type Runner = (method: string, args: unknown[]) => Promise<JsonValue>;
 export function PluginFrame({ plugin, page }: { plugin: DesktopPluginInfo; page: PluginPageDef }) {
   const t = useT();
   const frame = useRef<HTMLIFrameElement | null>(null);
-  const current = useCurrent();
+  const currentId = useApp((state) => (state.current ? state.sessions[state.current]?.meta.id : undefined));
+  const currentTitle = useApp((state) => (state.current ? state.sessions[state.current]?.meta.title : undefined));
   const [loaded, setLoaded] = useState(false);
   const [crashed, setCrashed] = useState(false);
   /** Bumped by "reload": the iframe is remounted from scratch. */
@@ -131,7 +132,7 @@ export function PluginFrame({ plugin, page }: { plugin: DesktopPluginInfo; page:
   // A new session or a new theme reaches the page without a reload.
   useEffect(() => {
     if (loaded) sync();
-  }, [current?.meta.id, current?.meta.title, loaded, sync]);
+  }, [currentId, currentTitle, loaded, sync]);
   useEffect(() => bridge.on('settings:changed', sync), [sync]);
 
   // A page that never finishes loading is broken, not slow: say so and offer a retry.

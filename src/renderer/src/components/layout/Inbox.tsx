@@ -4,14 +4,14 @@ import { ago, fname } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { openSession } from '@/store/actions';
-import { useApp } from '@/store/app';
-import type { SessionView } from '@/store/types';
+import { useSessionSummaries } from '@/store/app';
+import type { SessionSummary } from '@/store/types';
 import { prBadge } from '@shared/pr-status';
 
 /** Waiting on an approval or a question, or finished a turn the user has not looked at yet. */
-const needsReply = (s: SessionView) => !!s.waiting || (s.unread && !s.running);
+const needsReply = (s: SessionSummary) => !!s.waiting || (s.unread && !s.running);
 
-const byRecent = (a: SessionView, b: SessionView) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0);
+const byRecent = (a: SessionSummary, b: SessionSummary) => (b.meta.updatedAt || 0) - (a.meta.updatedAt || 0);
 
 function Row({
   s,
@@ -19,7 +19,7 @@ function Row({
   note,
   badge,
 }: {
-  s: SessionView;
+  s: SessionSummary;
   icon: React.ReactNode;
   note: string;
   badge?: { label: string; className: string };
@@ -56,8 +56,8 @@ function Section({ title, count, children }: { title: string; count: number; chi
 /** Code mode's new-session page: code sessions to answer and PRs not yet merged. */
 export function Inbox() {
   const t = useT();
-  const sessions = useApp((st) => st.sessions);
-  const mine = Object.values(sessions).filter((s) => !s.meta.archived && s.meta.kind === 'code');
+  const sessions = useSessionSummaries();
+  const mine = sessions.filter((s) => !s.meta.archived && s.meta.kind === 'code');
   const replies = mine.filter(needsReply).sort((a, b) => Number(!!b.waiting) - Number(!!a.waiting) || byRecent(a, b));
   const prs = mine.filter((s) => s.pr?.state === 'open').sort(byRecent);
   if (!replies.length && !prs.length) return null;

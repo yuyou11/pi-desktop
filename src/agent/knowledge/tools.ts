@@ -8,7 +8,7 @@ export interface KnowledgeToolHost {
   list(): KnowledgeBase[];
   /** Ids the user attached to this session. */
   selected(): string[];
-  search(ids: string[], query: string): Promise<KnowledgeHit[]>;
+  search(ids: string[], query: string, opts?: { signal?: AbortSignal }): Promise<KnowledgeHit[]>;
 }
 
 function formatHits(hits: KnowledgeHit[]): string {
@@ -44,7 +44,7 @@ export function createKnowledgeExtension(host: KnowledgeToolHost): ExtensionFact
           Type.String({ description: 'Knowledge base name to search; omit to search every attached base' }),
         ),
       }),
-      async execute(_id, { query, base }) {
+      async execute(_id, { query, base }, signal) {
         const attached = host.selected();
         if (attached.length === 0) {
           return { content: [{ type: 'text' as const, text: tr('ag.kbNoSelection') }], details: undefined };
@@ -58,11 +58,20 @@ export function createKnowledgeExtension(host: KnowledgeToolHost): ExtensionFact
             .find((item) => attached.includes(item.id) && (item.name === base || item.id === base));
           if (match) ids = [match.id];
         }
-        const hits = await host.search(ids, query);
-        if (hits.length === 0) {
-          return { content: [{ type: 'text' as const, text: tr('ag.kbSearchEmpty') }], details: undefined };
+        try {
+          const hits = await host.search(ids, query, { signal });
+          if (hits.length === 0) {
+            return { content: [{ type: 'text' as const, text: tr('ag.kbSearchEmpty') }], details: undefined };
+          }
+          return { content: [{ type: 'text' as const, text: formatHits(hits) }], details: undefined };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          return {
+            content: [{ type: 'text' as const, text: tr('ag.kbSearchFailed', { message }) }],
+            details: undefined,
+            isError: true,
+          };
         }
-        return { content: [{ type: 'text' as const, text: formatHits(hits) }], details: undefined };
       },
     });
 

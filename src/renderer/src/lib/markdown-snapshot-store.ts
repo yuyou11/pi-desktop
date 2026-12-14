@@ -2,14 +2,19 @@
 //
 // Reads happen while a session opens, before its rows mount, so a conversation opened in a later
 // run can paint from HTML instead of parsing every finished reply again. Writes are fire-and-forget
-// from the capture effect; the store is pruned to a bounded number of entries, oldest first.
+// from the capture effect; a burst of captures is queued and flushed in one transaction, and the
+// store is pruned to a bounded number of entries, oldest first.
 
 const DB_NAME = 'pi-desktop-markdown';
 const DB_VERSION = 1;
 const STORE = 'snapshots';
 const MAX_ENTRIES = 1200;
-/** The count check is cheap but not free: run it once every N writes. */
+/** The count check is cheap but not free: run it once every N written rows. */
 const PRUNE_EVERY = 40;
+/** A capture effect runs once per message; collecting them briefly turns a burst into one transaction. */
+const FLUSH_DELAY_MS = 200;
+/** Keep one transaction from growing without bound when captures keep coming. */
+const MAX_BATCH = 100;
 
 interface Row {
   key: string;
@@ -17,8 +22,17 @@ interface Row {
   at: number;
 }
 
+interface SnapshotInput {
+  key: string;
+  html: string;
+}
+
 let opening: Promise<IDBDatabase | null> | null = null;
 let writes = 0;
+
+const pending = new Map<string, string>();
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+let flushing: Promise<void> | null = null;
 
 function database(): Promise<IDBDatabase | null> {
   if (opening) return opening;
@@ -76,24 +90,85 @@ export async function readMarkdownSnapshots(keys: string[]): Promise<Map<string,
   return found;
 }
 
-export function writeMarkdownSnapshots(rows: { key: string; html: string }[]) {
+export function writeMarkdownSnapshots(rows: SnapshotInput[]) {
   if (!rows.length) return;
-  void database()
-    .then((db) => {
-      if (!db) return;
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      for (const row of rows) store.put({ key: row.key, html: row.html, at: Date.now() } satisfies Row);
-      tx.oncomplete = () => prune(db);
-    })
-    .catch(() => {
-      // A full or unavailable profile only costs the next parse.
-    });
+  for (const row of rows) pending.set(row.key, row.html);
+  if (pending.size >= MAX_BATCH) {
+    void flushMarkdownSnapshots();
+    return;
+  }
+  scheduleFlush();
 }
 
-function prune(db: IDBDatabase) {
-  writes += 1;
-  if (writes % PRUNE_EVERY !== 0) return;
+/** Write everything queued so far in one transaction. */
+export function flushMarkdownSnapshots(): Promise<void> {
+  if (flushTimer !== undefined) {
+    clearTimeout(flushTimer);
+    flushTimer = undefined;
+  }
+  if (flushing) return flushing;
+  flushing = flushPending()
+    .catch(() => {
+      // A full or unavailable profile only costs the next parse.
+    })
+    .finally(() => {
+      flushing = null;
+      if (pending.size) scheduleFlush();
+    });
+  return flushing;
+}
+
+function scheduleFlush() {
+  if (flushTimer !== undefined || flushing) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = undefined;
+    void flushMarkdownSnapshots();
+  }, FLUSH_DELAY_MS);
+}
+
+async function flushPending() {
+  if (!pending.size) return;
+  const db = await database();
+  if (!db) {
+    pending.clear();
+    return;
+  }
+  while (pending.size) {
+    const batch: SnapshotInput[] = [];
+    for (const [key, html] of pending) {
+      batch.push({ key, html });
+      if (batch.length >= MAX_BATCH) break;
+    }
+    for (const row of batch) pending.delete(row.key);
+    if (!(await writeBatch(db, batch))) return;
+  }
+}
+
+function writeBatch(db: IDBDatabase, rows: SnapshotInput[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(STORE, 'readwrite');
+    } catch {
+      resolve(false);
+      return;
+    }
+    const store = tx.objectStore(STORE);
+    const at = Date.now();
+    for (const row of rows) store.put({ key: row.key, html: row.html, at } satisfies Row);
+    tx.oncomplete = () => {
+      prune(db, rows.length);
+      resolve(true);
+    };
+    tx.onerror = () => resolve(false);
+    tx.onabort = () => resolve(false);
+  });
+}
+
+function prune(db: IDBDatabase, rows: number) {
+  writes += rows;
+  if (writes < PRUNE_EVERY) return;
+  writes %= PRUNE_EVERY;
   let tx: IDBTransaction;
   try {
     tx = db.transaction(STORE, 'readwrite');
