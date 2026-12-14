@@ -1,4 +1,4 @@
-# macOS, Windows and Linux packaging. Run it through `make` (see Makefile) or electron-builder.
+# Windows and Linux packaging. Run it through `make` (see Makefile) or electron-builder.
 #
 # The pi SDK runs inside the agent host (an Electron utilityProcess). It loads its
 # own assets, user extensions (through jiti) and prebuilt .node binaries from
@@ -30,6 +30,10 @@ files:
   - '!**/node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_cuda.so'
   - '!**/node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_tensorrt.so'
   - '!**/node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_shared.so'
+  # node-pty and pi-tui ship prebuilds for every platform. A Windows or Linux package loads only
+  # its own, so the macOS ones are dead weight and are not shipped.
+  - '!**/node_modules/node-pty/prebuilds/darwin-*/**'
+  - '!**/node_modules/@earendil-works/pi-tui/native/darwin/**'
 
 # The window icon on Linux/X11 comes from the packaged app, not from /usr/share/icons.
 extraResources:
