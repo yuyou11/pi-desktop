@@ -534,3 +534,67 @@ describe('Read-only command classification', () => {
     expect(isReadOnlyCommand(cmd)).toBe(false);
   });
 });
+
+describe('Knowledge-base tools', () => {
+  const writeInput = { base: 'Handbook', path: 'notes/a.md', content: 'hello' };
+  const deleteInput = { base: 'Handbook', path: 'notes/a.md' };
+  const knowledge = { prompt: () => null, writable: (base: string) => base === 'Handbook' };
+
+  it('sends knowledge writes through auto review in auto mode', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const loaded = load({ knowledge, review });
+    await expect(loaded.call(writeInput, 'pidesk_kb_write')).resolves.toBeUndefined();
+    expect(review).toHaveBeenCalledOnce();
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('asks the user for a knowledge write when the reviewer is unavailable', async () => {
+    const loaded = load({ knowledge, review: async () => null }, { response: { value: 'Deny' } });
+    await expect(loaded.call(writeInput, 'pidesk_kb_write')).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toEqual([
+      { kind: 'permission', toolCallId: 'call-1', title: 'Write notes/a.md to knowledge base Handbook' },
+    ]);
+  });
+
+  it('always asks the user for a knowledge delete, even in bypass mode and with a permissive review', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const loaded = load({ knowledge, review }, { response: { value: 'Always allow' } });
+    await expect(loaded.call(deleteInput, 'pidesk_kb_delete')).resolves.toBeUndefined();
+    expect(review).not.toHaveBeenCalled();
+    expect(loaded.requests).toEqual([
+      {
+        kind: 'permission',
+        toolCallId: 'call-1',
+        title: 'Delete notes/a.md from knowledge base Handbook',
+        allowAlways: false,
+      },
+    ]);
+    loaded.state.mode = 'bypass';
+    await expect(loaded.call(deleteInput, 'pidesk_kb_delete')).resolves.toBeUndefined();
+    expect(loaded.requests).toHaveLength(2);
+  });
+
+  it('refuses write and delete when the base is read-only or the session is Chat', async () => {
+    const readOnly = load({ knowledge: { prompt: () => null, writable: () => false } });
+    await expect(readOnly.call(writeInput, 'pidesk_kb_write')).resolves.toEqual({
+      block: true,
+      reason: tr('ag.kbNotWritable', { base: 'Handbook' }),
+    });
+    await expect(readOnly.call(deleteInput, 'pidesk_kb_delete')).resolves.toEqual({
+      block: true,
+      reason: tr('ag.kbNotWritable', { base: 'Handbook' }),
+    });
+
+    const chat = load(
+      {
+        state: { mode: 'bypass', profile: 'chat', outputStyle: 'default', allowed: new Set() },
+        knowledge,
+      },
+      { response: { value: 'Deny' } },
+    );
+    const denied = { block: true, reason: tr('ag.chatReadOnly') };
+    await expect(chat.call(writeInput, 'pidesk_kb_write')).resolves.toEqual(denied);
+    await expect(chat.call(deleteInput, 'pidesk_kb_delete')).resolves.toEqual(denied);
+    expect(chat.requests).toHaveLength(0);
+  });
+});

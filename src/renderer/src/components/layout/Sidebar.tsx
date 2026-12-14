@@ -10,6 +10,7 @@ import {
   FolderOpenIcon,
   CodeXmlIcon,
   BookOpenIcon,
+  DownloadIcon,
   FlameIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
@@ -65,6 +66,7 @@ import {
   collapseSidebarIfCompact,
   deleteSessions,
   importDeepSeekHistory,
+  importCherryHistory,
   showTaskWelcome,
   openSession,
   pinSessions,
@@ -1057,6 +1059,13 @@ function WorkNav() {
               hint={t('ds.importHint')}
             >
               {t('ds.import')}
+            </NavItem>
+            <NavItem
+              icon={<DownloadIcon className="size-4" />}
+              onClick={() => void importCherryHistory()}
+              hint={t('cherry.importHint')}
+            >
+              {t('cherry.import')}
             </NavItem>
           </>
         }

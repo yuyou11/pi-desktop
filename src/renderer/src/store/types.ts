@@ -110,6 +110,7 @@ export type Item =
       toolCallId: string;
       title: string;
       commandSummary?: string;
+      allowAlways?: boolean;
       resolved: string | null;
     }
   | {

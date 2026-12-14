@@ -85,7 +85,8 @@ export function handleShortcut(e: KeyboardEvent) {
         if (canChoose && waiting && session) {
           const value = PERMISSION_CHOICES[choice];
           if (waiting.kind === 'perm' && waiting.requestId && value) {
-            perform = () => answerUi(session.meta.id, waiting.key, { value }, value);
+            if (value !== 'Always allow' || waiting.allowAlways !== false)
+              perform = () => answerUi(session.meta.id, waiting.key, { value }, value);
           } else if (waiting.kind === 'ask') {
             const root = document.querySelector(`[data-shortcut-request="${CSS.escape(waiting.key)}"]`);
             const button = shortcutElement(action, root);

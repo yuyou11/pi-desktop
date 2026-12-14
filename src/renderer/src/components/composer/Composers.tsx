@@ -40,6 +40,7 @@ import {
   setWorkFolder,
   showPersonas,
   stop,
+  welcomeDraftKey,
 } from '@/store/actions';
 import { modelName, setApp, setPref, useApp } from '@/store/app';
 import { chooseBase, refreshBranches, useWelcomeBranches } from '@/store/welcome-branches';
@@ -418,6 +419,7 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
   const modelTarget = useShortcutTarget('model', t('shortcuts.model'));
   const attachmentsTarget = useShortcutTarget('attachments', t('composer.addFilesRef'));
   const model = s ? s.model : prefs.model;
+  const knowledgeDraftKey = !s && chat ? welcomeDraftKey() : undefined;
   const placeholder = s?.running
     ? t('composer.placeholderQueue', { mod: modKey })
     : s
@@ -479,7 +481,7 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
           }
         />
         <EffortMenu levels={s ? s.levels : levels} effort={s ? s.thinking : prefs.effort} />
-        {s && <KnowledgeMenu meta={s.meta} />}
+        <KnowledgeMenu meta={s?.meta} draftKey={knowledgeDraftKey} />
         <FastButton model={model} session={s?.meta} />
         <ComposerAction
           label={t(stopMode ? 'composer.stop' : 'composer.sendEnter')}
@@ -516,6 +518,7 @@ export function WorkComposer() {
   const folderTarget = useShortcutTarget('folder', folder || t('composer.tempWorkspaceTip'));
   const modelTarget = useShortcutTarget('model', t('shortcuts.model'));
   const attachmentsTarget = useShortcutTarget('attachments', t('composer.addFiles'));
+  const knowledgeDraftKey = session ? undefined : welcomeDraftKey();
   return (
     <div {...PET_ZONE} className="w-full">
       <ComposerCard
@@ -542,6 +545,7 @@ export function WorkComposer() {
           }
         />
         <EffortMenu levels={levels} effort={prefs.effort} />
+        <KnowledgeMenu meta={session?.meta} draftKey={knowledgeDraftKey} />
         <FastButton model={prefs.model} />
         <ComposerAction label={t('composer.send')} disabled={!ready || busy} onClick={() => void send(false)} />
       </ComposerCard>

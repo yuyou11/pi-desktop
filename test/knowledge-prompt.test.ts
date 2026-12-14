@@ -128,6 +128,13 @@ describe('knowledge prompt injection', () => {
       // Reject the model call: this test is about scope, not embeddings.
       search: (ids, query) =>
         hub.knowledge.search(ids, query, { embed: () => Promise.reject(new Error('no model in test')) }),
+      kind: () => 'chat',
+      write: async () => {
+        throw new Error('not used');
+      },
+      remove: async () => {
+        throw new Error('not used');
+      },
     });
 
     const registered: Array<{ name: string; execute: (id: string, params: unknown) => Promise<unknown> }> = [];
@@ -147,4 +154,30 @@ describe('knowledge prompt injection', () => {
     expect(result.content[0].text.length).toBeGreaterThan(0);
     expect(JSON.stringify(result)).not.toContain(unattached.id);
   }, 30_000);
+
+  it('injects the write instructions only for writable bases in non-chat sessions', async () => {
+    const base = (await hub.knowledge.list())[0];
+    hub.setKnowledge(sessionId, [base.id]);
+    const meta = hub.meta(sessionId);
+
+    await hub.knowledge.update(base.id, { agentAccess: 'write' });
+    expect(hub.knowledgePrompt({ ...meta, kind: 'chat' })).not.toContain('pidesk_kb_write');
+    expect(hub.knowledgePrompt({ ...meta, kind: 'work' })).toContain('pidesk_kb_write');
+    expect(hub.knowledgePrompt({ ...meta, kind: 'code' })).toContain('pidesk_kb_write');
+
+    await hub.knowledge.update(base.id, { agentAccess: 'read' });
+    expect(hub.knowledgePrompt({ ...meta, kind: 'work' })).not.toContain('pidesk_kb_write');
+    hub.setKnowledge(sessionId, []);
+  });
+
+  it('accepts the knowledge bases picked on the new-conversation screen when creating a session', async () => {
+    const base = (await hub.knowledge.list())[0];
+    const created = await hub.create({
+      kind: 'chat',
+      projectPath: null,
+      knowledgeBaseIds: [base.id, 'kb_missing'],
+    });
+    expect(created.knowledgeBaseIds).toEqual([base.id]);
+    expect(hub.knowledgePrompt(created)).toContain('Handbook');
+  });
 });

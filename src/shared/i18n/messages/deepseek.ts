@@ -3,7 +3,7 @@ import { defineMessages } from '../define';
 // Importing a DeepSeek chat-history export, plus the wording the importer writes into the
 // transcript it converts (search steps, a reply the export left out).
 export const deepseek = defineMessages({
-  'ds.import': { en: 'Import chat history…', zh: '导入对话历史…' },
+  'ds.import': { en: 'Import DeepSeek…', zh: '导入 DeepSeek…' },
   'ds.importHint': { en: 'From the DeepSeek app or website', zh: '来自 DeepSeek 应用或网页版' },
   'ds.pickTitle': { en: 'Choose a DeepSeek export', zh: '选择 DeepSeek 导出文件' },
   'ds.pickFilter': { en: 'DeepSeek export', zh: 'DeepSeek 导出包' },

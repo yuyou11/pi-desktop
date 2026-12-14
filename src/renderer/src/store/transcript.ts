@@ -2,6 +2,7 @@
 // SessionView; anything that needs IPC or global UI is returned as an Effect.
 import { decodeUserContent } from '@shared/attachments';
 import { forgeOfUrl } from '@shared/forge';
+import { KB_DELETE_TOOL, KB_WRITE_TOOL } from '@shared/knowledge';
 import { formatIdle, HANDOFF_CUSTOM_TYPE, type HandoffDetails } from '@shared/idle-reset';
 import type {
   AgentMessage,
@@ -906,6 +907,7 @@ export function permissionTitle(tool: ToolState | undefined, raw: string) {
   if (tool.kind === 'bash') return t('perm.runCommand');
   if (tool.kind === 'edit') return t('perm.edit', { path: tool.path ?? '' });
   if (tool.kind === 'write') return t('perm.write', { path: tool.path ?? '' });
+  if (tool.name === KB_WRITE_TOOL || tool.name === KB_DELETE_TOOL) return raw;
   return t('perm.use', { name: tool.name });
 }
 
@@ -926,6 +928,7 @@ export function addUiRequest(s: SessionView, req: UiRequest, view: ViewMode): { 
         toolCallId: req.toolCallId,
         title: req.title,
         commandSummary: req.commandSummary,
+        allowAlways: req.allowAlways,
         resolved: null,
       },
       view,

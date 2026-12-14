@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KnowledgeProgress } from '@shared/knowledge';
@@ -487,5 +487,102 @@ describe('collectSourceFiles', async () => {
   it('accepts one file source as well as a folder', async () => {
     const files = await collectSourceFiles([{ path: join(docsDir, 'auth.md'), kind: 'file', addedAt: 0 }]);
     expect(files.files).toEqual([join(docsDir, 'auth.md')]);
+  });
+});
+
+describe('agent control', () => {
+  it('defaults to read-only and persists the write switch', async () => {
+    const kb = manager();
+    const base = await createBase(kb);
+    expect(base.agentAccess).toBe('read');
+    await expect(kb.writeAgentFile(base.id, 'notes.md', '# Note\n')).rejects.toThrow(/Agent control is off/);
+
+    await kb.update(base.id, { agentAccess: 'write' });
+    expect(kb.get(base.id)?.agentAccess).toBe('write');
+    expect(readRegistry(dataDir).find((item) => item.id === base.id)?.agentAccess).toBe('write');
+  });
+
+  it('adds and replaces files inside raw/ and records new file sources', async () => {
+    const kb = manager();
+    const base = await createBase(kb);
+    await kb.update(base.id, { agentAccess: 'write' });
+    const raw = join(dataDir, 'knowledge', base.id, 'raw');
+
+    const first = await kb.writeAgentFile(base.id, 'docs/new.md', '# New\n\nAlpha knowledge.\n');
+    expect(first).toMatchObject({ path: 'docs/new.md', created: true, indexed: false });
+    expect(readFileSync(join(raw, 'docs/new.md'), 'utf8')).toContain('Alpha knowledge');
+    expect(kb.get(base.id)!.sources).toHaveLength(1);
+
+    const root = await kb.writeAgentFile(base.id, 'root-note.md', 'Root note content.');
+    expect(root.created).toBe(true);
+    expect(kb.get(base.id)!.sources.some((source) => source.kind === 'file' && source.path === 'root-note.md')).toBe(
+      true,
+    );
+
+    const replaced = await kb.writeAgentFile(base.id, 'root-note.md', 'Replaced root content.');
+    expect(replaced.created).toBe(false);
+    expect(readFileSync(join(raw, 'root-note.md'), 'utf8')).toBe('Replaced root content.');
+
+    await expect(kb.writeAgentFile(base.id, '../escape.md', 'x')).rejects.toThrow(/inside|relative/);
+    await expect(kb.writeAgentFile(base.id, 'evil.exe', 'x')).rejects.toThrow(/Unsupported file type/);
+  });
+
+  it('drops stale chunks after an edit and indexes the new text on the next run', async () => {
+    const kb = manager();
+    const base = await createBase(kb);
+    await kb.update(base.id, { agentAccess: 'write' });
+    await kb.index(base.id, { embed: tracker().embed });
+    const before = kb.get(base.id)!.chunkCount;
+
+    await kb.writeAgentFile(base.id, 'docs/auth.md', '# Auth\n\nNew secret rotation policy.\n');
+    expect(kb.get(base.id)!.chunkCount).toBeLessThan(before);
+    expect(kb.get(base.id)!.error).toMatch(/rebuild/);
+
+    await kb.index(base.id, { embed: tracker().embed });
+    const data = await readKbData(dataDir, base.id);
+    expect(data!.chunks.some((chunk) => chunk.content.includes('New secret rotation policy'))).toBe(true);
+  });
+
+  it('reindexes automatically when the embedding model is already available', async () => {
+    const kb = manager();
+    const base = await createBase(kb);
+    await kb.update(base.id, { agentAccess: 'write' });
+    vi.spyOn(kb, 'modelStatus').mockReturnValue({
+      ready: true,
+      downloading: false,
+      bytes: 1,
+      dir: '',
+      missing: [],
+    });
+    const index = vi.spyOn(kb, 'index').mockResolvedValue({
+      files: 1,
+      chunks: 1,
+      durationMs: 0,
+      errors: [],
+      truncated: false,
+      missing: [],
+    });
+
+    const result = await kb.writeAgentFile(base.id, 'docs/auto.md', '# Auto\n');
+    expect(index).toHaveBeenCalledWith(base.id);
+    expect(result.indexed).toBe(true);
+  });
+
+  it('deletes files only with the write switch and clears a removed path when rewritten', async () => {
+    const kb = manager();
+    const base = await createBase(kb);
+    await kb.index(base.id, { embed: tracker().embed });
+    await expect(kb.removeAgentFile(base.id, 'docs/auth.md')).rejects.toThrow(/Agent control is off/);
+
+    await kb.update(base.id, { agentAccess: 'write' });
+    await kb.removeAgentFile(base.id, 'docs/auth.md');
+    const raw = join(dataDir, 'knowledge', base.id, 'raw');
+    expect(existsSync(join(raw, 'docs/auth.md'))).toBe(false);
+    expect(existsSync(join(docsDir, 'auth.md'))).toBe(true);
+    expect((await kb.detail(base.id)).files.some((file) => file.path === 'docs/auth.md')).toBe(false);
+    await expect(kb.removeAgentFile(base.id, 'docs')).rejects.toThrow(/Only files/);
+
+    await kb.writeAgentFile(base.id, 'docs/auth.md', '# Auth\n\nBack again.\n');
+    expect(kb.get(base.id)!.excluded).not.toContain(join(raw, 'docs/auth.md'));
   });
 });

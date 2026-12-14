@@ -44,7 +44,7 @@
 
 | | 做什么 |
 |---|---|
-| 💬 **Chat** | 没有项目的只读对话：选「新对话」直接聊，能读文件、搜网页，但不会改动电脑，也没有右侧工作区；DeepSeek 导出的历史也落在这里。 |
+| 💬 **Chat** | 没有项目的只读对话：选「新对话」直接聊，能读文件、搜网页，但不会改动电脑，也没有右侧工作区；DeepSeek / Cherry Studio 导入的历史也落在这里。 |
 | 💻 **Code** | 在项目的独立 git worktree 里写代码，配有 diff、PR / CI 状态、终端和预览。 |
 | 🗂️ **Work** | 从 Chat 侧的「新任务」进入：在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi Desktop 生成的文件和任务上下文。 |
 | 📚 **知识库** | 把本地文件 / 文件夹导入成知识库自己的副本并建索引（Cherry Studio 式托管），模型用 `pidesk_kb_search` 按需检索并引用行号。嵌入模型是本地 Qwen3-Embedding-0.6B（q8，首次使用下载），BM25 + 向量混合检索；说明见 [docs/knowledge.md](docs/knowledge.md)。 |
@@ -62,6 +62,7 @@
 - 🌐 **远程**：遥控另一台电脑上的 Pi Desktop 或装了 `pi-remote` 的 pi 命令行。
 - 📎 **附件与引用**：粘贴截图、拖入文件，Diff / 文件正文里选代码加评论。
 - 📥 **导入 DeepSeek 对话**：把 DeepSeek 应用 / 网页版导出的 `deepseek_data-*.zip` 转成 Chat 会话，保留思考、联网搜索步骤和上传的图片，导入后可以接着聊。
+- 📥 **导入 Cherry Studio 对话**：从 Cherry Studio v2 的备份 `.zip` 或 `data/cherrystudio.sqlite` 导入普通对话和 Agent 会话，保留当前分支、思考、工具调用与结果、上传的图片和文件。
 
 ## 快速开始
 
@@ -114,7 +115,7 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 - **完全本地**：发布包不含嵌入模型；首次使用从 hf-mirror 下载 `Qwen3-Embedding-0.6B-ONNX`（q8，约 614 MB）到 `~/.pi-desktop/knowledge/models/`，采用 4 路 Range 并行下载并显示进度条。检索不需要联网或 API 密钥。
 - **混合检索**：BM25（中文按二元组切词）+ 向量余弦；没有模型时自动退化为关键词检索。
 - **增量索引**：未改动的文件复用上一次的片段和向量；改了分块设置或点“重建索引”才全部重来。
-- **模型工具**：挂载后向该会话注入知识库提示，并注册 `pidesk_kb_search` / `pidesk_kb_list`；检索结果带文件名和行号。
+- **模型工具**：挂载后向该会话注入知识库提示，并注册 `pidesk_kb_search` / `pidesk_kb_list`；检索结果带文件名和行号。在单个知识库的设置里打开「允许智能体控制」后，Work / Code 会话还能用 `pidesk_kb_write` 增加或替换文件（经过自动审查）、用 `pidesk_kb_delete` 删除文件（每次都要手动同意）；Chat 始终只读。详情见 [docs/knowledge.md](docs/knowledge.md)。
 - **管理页**：支持 PDF / DOCX / HTML / 文本与源码；详情页是按文件夹浏览的文件树，索引时文件夹显示「正在索引中」、文件显示自身百分比，右侧栏做检索测试和分块设置。导入 / 重建在顶部，副本删除会同步清理索引。
 
 旧版本（原地索引）的知识库会在启动时自动把外部来源复制进新的 `raw/` 托管目录，然后需要重建索引；旧索引文件会被丢弃。实现细节和数据布局见 [docs/knowledge.md](docs/knowledge.md)。
@@ -149,6 +150,7 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | `src/agent/knowledge/` | 本地知识库：注册表、导入副本（`raw/`）、PDF/DOCX/HTML 抽取、字符分块、JSON + 向量文件存储、BM25 + Qwen3 混合检索、嵌入子进程与 host 工具（见 [docs/knowledge.md](docs/knowledge.md)） |
 | `src/agent/customize.ts` / `src/agent/agents.ts` | Customize 页后端（技能 / MCP / 插件 / 提示模板读写 pi 自己的文件）；子 agent 身份加载 |
 | `src/agent/deepseek.ts` / `src/agent/zip.ts` | DeepSeek 导出包的解析与转换：只读 zip（stored / deflate / ZIP64），按 `current_message_id` 还原对话分支，附件、思考、联网搜索步骤写成普通 pi 会话 |
+| `src/agent/cherry.ts` | Cherry Studio v2 备份 / 数据库的解析与转换：用 `node:sqlite` 只读打开 `Data/cherrystudio.sqlite`，按 `active_node_id` 还原 topic / agent_session 分支，把思考、工具调用及结果、附件写成普通 pi 会话 |
 | `src/agent/plugins.ts` / `src/agent/plugin-host.ts` | 桌面插件：清单发现与启用/授权登记（`~/.pi-desktop/plugins.json`）；host 入口在 agent 进程里加载并回答页面的调用 |
 | `src/main/plugins.ts` / `src/shared/plugin-sdk.ts` | `pidesk-plugin://` 文件服务（包内路径 + CSP）与页面调用的转发；iframe 里的 `pidesk` API |
 | `src/agent/pr-watch.ts` | host 内的 PR watcher（轮询 `gh pr view` / `glab mr view`，必要时起 turn） |
@@ -309,13 +311,22 @@ Code 会话输入框上方的 PR 条报告当前分支的 PR：状态颜色、`+
 
 ### DeepSeek 对话导入
 
-侧栏 Chat 标签的「导入对话历史…」读取 DeepSeek 应用 / 网页版导出的 `deepseek_data-<日期>.zip`（`manifest.json` 的 `export_format_version` 为 3）：
+侧栏 Chat 标签的「导入 DeepSeek…」读取 DeepSeek 应用 / 网页版导出的 `deepseek_data-<日期>.zip`（`manifest.json` 的 `export_format_version` 为 3）：
 
 - 先扫描整包，弹窗按标题搜索、勾选；已导入过的对话标「已导入」，不会再导一次。
 - 每个对话写成一个普通 pi 会话（`~/.pi-desktop/chats/<id>/`，会话文件与附件都在里面），标题沿用原对话并锁定，导入后可以直接继续聊。
 - 只保留你当时看到的那条分支（从 `current_message_id` 回溯到根）；重新生成的回答是备选，不重复导入。
 - 思考存成 thinking 块（Thinking / Verbose 视图可见）；联网搜索、打开网页、页面内查找、找图写成回答开头的引用行；上传的图片按附件内嵌，其它文件存进会话目录的 `files/`。
 - 转换在 host 里完成，弹窗显示进度；删除会话时连同它的目录一起删除。
+
+### Cherry Studio 对话导入
+
+侧栏 Chat 标签的「导入 Cherry Studio…」读取 Cherry Studio v2 的备份 `cherry-studio.<日期>.<主机>.<设备>.zip`，或直接选择它的 `Data/cherrystudio.sqlite`：
+
+- 支持普通对话（`topic`）和 Agent 会话（`agent_session`）；扫描后在同一个弹窗里按标题搜索、勾选，已导入的标「已导入」且不会再导一次。
+- 只保留当前选中的分支（从 `active_node_id` 沿 `parent_id` 回溯到虚拟根），重新生成的分支不会混进来。
+- 思考、工具调用及结果、代码块、错误和文件都会转成普通 pi 会话：工具调用与结果按往返拆分；上传的图片按附件内嵌，其它文件存进会话目录的 `files/`。
+- 每个对话保存到 `~/.pi-desktop/chats/<id>/`，标题锁定，导入后可以继续聊；旧版 Cherry Studio v1 的 `data.json` / IndexedDB 备份不支持，请用当前版本重新导出备份。
 
 ### 模型的 shell
 

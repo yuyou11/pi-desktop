@@ -119,6 +119,7 @@ function normalizeBase(base: KnowledgeBase): KnowledgeBase | null {
     chunkCount: base.chunkCount ?? 0,
     error: base.error ?? null,
     settings: normalizeSettings(base.settings),
+    agentAccess: base.agentAccess === 'write' ? 'write' : 'read',
     ...(legacy ? { legacy: true } : {}),
   };
 }
@@ -166,6 +167,7 @@ export function newKnowledgeBase(
     model: null,
     dim: null,
     settings,
+    agentAccess: 'read',
     error: null,
   };
 }

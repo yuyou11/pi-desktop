@@ -18,6 +18,8 @@ export interface Draft {
   text: string;
   attachments: Attachment[];
   references: ContextReference[];
+  /** Bases chosen while this is a new-conversation draft; the session takes them on creation. */
+  knowledgeBaseIds: string[];
   /** Bumped by every edit; a paste that lands after the user typed must not clobber the text. */
   revision: number;
   /** Ghost text guessed after the last turn; shown whenever the composer is empty, so deleting an accepted guess brings it back. */
@@ -40,6 +42,7 @@ const blank = (key: string): Draft => ({
   text: '',
   attachments: [],
   references: [],
+  knowledgeBaseIds: [],
   revision: 0,
   suggestion: null,
   preparing: 0,
@@ -135,6 +138,9 @@ export const drafts = {
       d.references = d.references.filter((reference) => reference.id !== id);
       d.revision++;
     });
+  },
+  setKnowledgeBaseIds(key: string, ids: string[]) {
+    edit(key, (d) => void (d.knowledgeBaseIds = [...ids]));
   },
   /** Add imported attachments, skipping duplicates and anything over the limits. */
   accept(key: string, result: AttachmentImportResult | undefined) {

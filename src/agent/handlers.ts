@@ -154,6 +154,8 @@ export function sessionHandlers(
     'sessions:import': withHub((h, file) => h.importSession(file)),
     'deepseek:scan': withHub((h, zip) => h.scanChatExport(zip)),
     'deepseek:import': withHub((h, request) => h.importChats(request)),
+    'cherry:scan': withHub((h, path) => h.scanCherryExport(String(path))),
+    'cherry:import': withHub((h, request) => h.importCherryChats(request)),
     'git:branch': (dir) => git.currentBranch(dir),
     'git:branches': (dir) => git.branches(dir),
     'git:branchBases': (dir) => git.branchBases(dir),

@@ -1616,6 +1616,7 @@ export const PermItem = memo(function PermItem({ sid, item }: { sid: string; ite
   const allow = useShortcutHint('choice1');
   const alwaysAllow = useShortcutHint('choice2');
   const deny = useShortcutHint('choice3');
+  const canAlways = item.allowAlways !== false;
   if (item.resolved)
     return (
       <Resolved
@@ -1666,9 +1667,11 @@ export const PermItem = memo(function PermItem({ sid, item }: { sid: string; ite
         <Button size="sm" onClick={() => answer('Allow')}>
           {t('perm.allow')} {allow && <Kbd className="ml-1">{allow}</Kbd>}
         </Button>
-        <Button size="sm" variant="outline" onClick={() => answer('Always allow')}>
-          {always} {alwaysAllow && <Kbd className="ml-1">{alwaysAllow}</Kbd>}
-        </Button>
+        {canAlways && (
+          <Button size="sm" variant="outline" onClick={() => answer('Always allow')}>
+            {always} {alwaysAllow && <Kbd className="ml-1">{alwaysAllow}</Kbd>}
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={() => answer('Deny')}>
           {t('perm.deny')} {deny && <Kbd className="ml-1">{deny}</Kbd>}
         </Button>

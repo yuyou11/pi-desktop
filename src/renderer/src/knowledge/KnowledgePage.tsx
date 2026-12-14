@@ -13,6 +13,7 @@ import {
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
+  SettingsIcon,
   Trash2Icon,
   TriangleAlertIcon,
 } from 'lucide-react';
@@ -25,9 +26,11 @@ import type {
   KnowledgeHit,
   KnowledgeProgress,
 } from '@shared/knowledge';
-import { KNOWLEDGE_SETTINGS_LIMITS } from '@shared/knowledge';
+import { KNOWLEDGE_SETTINGS_LIMITS, type KnowledgeAgentAccess } from '@shared/knowledge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { BackButton } from '@/customize/ui';
 import { useT } from '@/lib/i18n';
 import { ago, sizeLabel } from '@/lib/format';
@@ -309,7 +312,15 @@ function BaseStatus({ base }: { base: KnowledgeBase }) {
   );
 }
 
-function BaseActions({ base, onRemove }: { base: KnowledgeBase; onRemove: () => void }) {
+function BaseActions({
+  base,
+  onSettings,
+  onRemove,
+}: {
+  base: KnowledgeBase;
+  onSettings: () => void;
+  onRemove: () => void;
+}) {
   const t = useT();
   const kind = useProgressValue(`base-kind:${base.id}`, (p) => (isBaseProgress(p, base.id) ? p.kind : null));
   const busy = base.indexing && kind !== null;
@@ -325,6 +336,15 @@ function BaseActions({ base, onRemove }: { base: KnowledgeBase; onRemove: () => 
         )}
         {importing ? t('kb.importing') : busy ? t('kb.indexing') : base.lastIndexedAt ? t('kb.reindex') : t('kb.index')}
       </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label={t('kb.settingsButton')}
+        title={t('kb.settingsButton')}
+        onClick={onSettings}
+      >
+        <SettingsIcon aria-hidden className="size-4" />
+      </Button>
       <Button size="icon" variant="ghost" aria-label={t('kb.delete')} title={t('kb.delete')} onClick={onRemove}>
         <Trash2Icon aria-hidden className="size-4" />
       </Button>
@@ -332,7 +352,17 @@ function BaseActions({ base, onRemove }: { base: KnowledgeBase; onRemove: () => 
   );
 }
 
-function BaseCard({ base, onOpen, onRemove }: { base: KnowledgeBase; onOpen: () => void; onRemove: () => void }) {
+function BaseCard({
+  base,
+  onOpen,
+  onSettings,
+  onRemove,
+}: {
+  base: KnowledgeBase;
+  onOpen: () => void;
+  onSettings: () => void;
+  onRemove: () => void;
+}) {
   const t = useT();
 
   return (
@@ -354,7 +384,7 @@ function BaseCard({ base, onOpen, onRemove }: { base: KnowledgeBase; onOpen: () 
         </div>
       </button>
 
-      <BaseActions base={base} onRemove={onRemove} />
+      <BaseActions base={base} onSettings={onSettings} onRemove={onRemove} />
     </section>
   );
 }
@@ -588,20 +618,33 @@ function FileBrowser({ detail }: { detail: KnowledgeBaseDetail }) {
   );
 }
 
-function Settings({ detail }: { detail: KnowledgeBaseDetail }) {
+function KnowledgeSettingsDialog({ baseId, onClose }: { baseId: string; onClose: () => void }) {
   const t = useT();
-  const base = detail.base;
-  const [chunkSize, setChunkSize] = useState(String(base.settings.chunkSize));
-  const [chunkOverlap, setChunkOverlap] = useState(String(base.settings.chunkOverlap));
-  const [topK, setTopK] = useState(String(base.settings.topK));
+  const base = useApp((st) =>
+    st.knowledge.detail?.base.id === baseId
+      ? st.knowledge.detail.base
+      : st.knowledge.bases.find((b) => b.id === baseId),
+  );
+  const [chunkSize, setChunkSize] = useState(String(base?.settings.chunkSize ?? ''));
+  const [chunkOverlap, setChunkOverlap] = useState(String(base?.settings.chunkOverlap ?? ''));
+  const [topK, setTopK] = useState(String(base?.settings.topK ?? ''));
+  const [savingAccess, setSavingAccess] = useState(false);
+  const storedChunkSize = base?.settings.chunkSize;
+  const storedChunkOverlap = base?.settings.chunkOverlap;
+  const storedTopK = base?.settings.topK;
 
   useEffect(() => {
-    setChunkSize(String(base.settings.chunkSize));
-    setChunkOverlap(String(base.settings.chunkOverlap));
-    setTopK(String(base.settings.topK));
-  }, [base.id, base.settings.chunkSize, base.settings.chunkOverlap, base.settings.topK]);
+    if (storedChunkSize !== undefined) setChunkSize(String(storedChunkSize));
+  }, [storedChunkSize]);
+  useEffect(() => {
+    if (storedChunkOverlap !== undefined) setChunkOverlap(String(storedChunkOverlap));
+  }, [storedChunkOverlap]);
+  useEffect(() => {
+    if (storedTopK !== undefined) setTopK(String(storedTopK));
+  }, [storedTopK]);
 
   const save = async () => {
+    if (!base) return;
     await updateKnowledgeBase(base.id, {
       settings: {
         chunkSize: Number(chunkSize),
@@ -612,48 +655,114 @@ function Settings({ detail }: { detail: KnowledgeBaseDetail }) {
     toast.success(t('kb.settingsSaved'));
   };
 
+  const setAccess = async (access: KnowledgeAgentAccess) => {
+    if (!base) return;
+    setSavingAccess(true);
+    try {
+      await updateKnowledgeBase(base.id, { agentAccess: access });
+    } finally {
+      setSavingAccess(false);
+    }
+  };
+
+  if (!base) return null;
+  const permissions = [
+    t('kb.permRead'),
+    t(base.agentAccess === 'write' ? 'kb.permWriteOn' : 'kb.permWriteOff'),
+    t('kb.permDelete'),
+    t('kb.permChat'),
+  ];
+
   return (
-    <section className="rounded-xl surface-flat border border-border p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">{t('kb.settings')}</h3>
-        <Button size="sm" variant="ghost" onClick={() => void save()}>
-          {t('kb.saveSettings')}
-        </Button>
-      </div>
-      <div className="space-y-2 mt-3">
-        <label className="space-y-1 block">
-          <span className="text-[11px] text-muted-foreground">{t('kb.chunkSize')}</span>
-          <Input
-            type="number"
-            min={KNOWLEDGE_SETTINGS_LIMITS.chunkSize.min}
-            max={KNOWLEDGE_SETTINGS_LIMITS.chunkSize.max}
-            value={chunkSize}
-            onChange={(event) => setChunkSize(event.target.value)}
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[86vh] flex-col gap-4 overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('kb.settingsTitle')}</DialogTitle>
+          <DialogDescription>{base.name}</DialogDescription>
+        </DialogHeader>
+
+        <section className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-medium">{t('kb.allowAgentControl')}</h3>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t('kb.allowAgentControlHint')}</p>
+          </div>
+          <Switch
+            checked={base.agentAccess === 'write'}
+            disabled={savingAccess}
+            aria-label={t('kb.allowAgentControl')}
+            onCheckedChange={(checked) => void setAccess(checked ? 'write' : 'read')}
           />
-        </label>
-        <label className="space-y-1 block">
-          <span className="text-[11px] text-muted-foreground">{t('kb.chunkOverlap')}</span>
-          <Input
-            type="number"
-            min={KNOWLEDGE_SETTINGS_LIMITS.chunkOverlap.min}
-            max={KNOWLEDGE_SETTINGS_LIMITS.chunkOverlap.max}
-            value={chunkOverlap}
-            onChange={(event) => setChunkOverlap(event.target.value)}
-          />
-        </label>
-        <label className="space-y-1 block">
-          <span className="text-[11px] text-muted-foreground">{t('kb.topK')}</span>
-          <Input
-            type="number"
-            min={KNOWLEDGE_SETTINGS_LIMITS.topK.min}
-            max={KNOWLEDGE_SETTINGS_LIMITS.topK.max}
-            value={topK}
-            onChange={(event) => setTopK(event.target.value)}
-          />
-        </label>
-      </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">{t('kb.settingsHint')}</p>
-    </section>
+        </section>
+
+        <section className="border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">{t('kb.settings')}</h3>
+            <Button size="sm" variant="ghost" onClick={() => void save()}>
+              {t('kb.saveSettings')}
+            </Button>
+          </div>
+          <div className="space-y-2 mt-3">
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-muted-foreground">{t('kb.chunkSize')}</span>
+              <Input
+                type="number"
+                min={KNOWLEDGE_SETTINGS_LIMITS.chunkSize.min}
+                max={KNOWLEDGE_SETTINGS_LIMITS.chunkSize.max}
+                value={chunkSize}
+                onChange={(event) => setChunkSize(event.target.value)}
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-muted-foreground">{t('kb.chunkOverlap')}</span>
+              <Input
+                type="number"
+                min={KNOWLEDGE_SETTINGS_LIMITS.chunkOverlap.min}
+                max={KNOWLEDGE_SETTINGS_LIMITS.chunkOverlap.max}
+                value={chunkOverlap}
+                onChange={(event) => setChunkOverlap(event.target.value)}
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-muted-foreground">{t('kb.topK')}</span>
+              <Input
+                type="number"
+                min={KNOWLEDGE_SETTINGS_LIMITS.topK.min}
+                max={KNOWLEDGE_SETTINGS_LIMITS.topK.max}
+                value={topK}
+                onChange={(event) => setTopK(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">{t('kb.settingsHint')}</p>
+        </section>
+
+        <section className="border-t border-border pt-3">
+          <h3 className="text-sm font-medium">{t('kb.about')}</h3>
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[11px]">
+            <dt className="text-muted-foreground">{t('kb.aboutId')}</dt>
+            <dd className="min-w-0 font-mono break-all">{base.id}</dd>
+            <dt className="text-muted-foreground">{t('kb.aboutCreated')}</dt>
+            <dd>{ago(base.createdAt)}</dd>
+            <dt className="text-muted-foreground">{t('kb.detailSources')}</dt>
+            <dd>{t('kb.sources', { count: base.sources.length })}</dd>
+            <dt className="text-muted-foreground">{t('kb.aboutContents')}</dt>
+            <dd>
+              {t('kb.files', { count: base.fileCount })} · {t('kb.chunks', { count: base.chunkCount })}
+            </dd>
+            <dt className="text-muted-foreground">{t('kb.aboutIndexed')}</dt>
+            <dd>{base.lastIndexedAt ? t('kb.indexedAt', { when: ago(base.lastIndexedAt) }) : t('kb.neverIndexed')}</dd>
+            <dt className="text-muted-foreground">{t('kb.aboutModel')}</dt>
+            <dd>{t('kb.modelName')}</dd>
+          </dl>
+          <h4 className="mt-3 text-[11px] font-medium">{t('kb.aboutPermissions')}</h4>
+          <ul className="space-y-0.5 mt-1 list-disc pl-4 text-[11px] text-muted-foreground">
+            {permissions.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -808,7 +917,7 @@ function DetailIndexAction({ base }: { base: KnowledgeBase }) {
   );
 }
 
-function Detail({ detail }: { detail: KnowledgeBaseDetail }) {
+function Detail({ detail, onSettings }: { detail: KnowledgeBaseDetail; onSettings: () => void }) {
   const t = useT();
   const base = detail.base;
   const model = useApp((st) => st.knowledge.model);
@@ -872,6 +981,15 @@ function Detail({ detail }: { detail: KnowledgeBaseDetail }) {
             <Button
               size="icon-sm"
               variant="ghost"
+              aria-label={t('kb.settingsButton')}
+              title={t('kb.settingsButton')}
+              onClick={onSettings}
+            >
+              <SettingsIcon aria-hidden className="size-4" />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
               aria-label={t('kb.delete')}
               title={t('kb.delete')}
               onClick={() => void remove()}
@@ -895,7 +1013,6 @@ function Detail({ detail }: { detail: KnowledgeBaseDetail }) {
           <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80 lg:overflow-y-auto">
             {!model?.ready && <ModelCard compact />}
             <SearchTest detail={detail} />
-            <Settings detail={detail} />
           </aside>
         </div>
       </div>
@@ -909,13 +1026,25 @@ export function KnowledgePage() {
   const detailId = useApp((st) => st.knowledge.detailId);
   const detail = useApp((st) => st.knowledge.detail);
   const [loaded, setLoaded] = useState(false);
+  const [settingsId, setSettingsId] = useState<string | null>(null);
 
   // The page is remounted on navigation; the host owns the list, so read it fresh.
   useEffect(() => {
     void loadKnowledge().finally(() => setLoaded(true));
   }, []);
 
-  if (detailId && detail && detail.base.id === detailId) return <Detail detail={detail} />;
+  const settingsDialog = settingsId ? (
+    <KnowledgeSettingsDialog baseId={settingsId} onClose={() => setSettingsId(null)} />
+  ) : null;
+
+  if (detailId && detail && detail.base.id === detailId) {
+    return (
+      <>
+        <Detail detail={detail} onSettings={() => setSettingsId(detail.base.id)} />
+        {settingsDialog}
+      </>
+    );
+  }
 
   const remove = async (base: KnowledgeBase) => {
     const ok = await dialogs.confirm(t('kb.delete'), t('kb.deleteConfirm', { name: base.name }), t('kb.delete'), true);
@@ -923,45 +1052,49 @@ export function KnowledgePage() {
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-6 py-8">
-        <BackButton onClick={closeKnowledge}>{t('kb.back')}</BackButton>
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold">{t('kb.title')}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t('kb.subtitle')}</p>
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-6 py-8">
+          <BackButton onClick={closeKnowledge}>{t('kb.back')}</BackButton>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold">{t('kb.title')}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t('kb.subtitle')}</p>
+            </div>
+            <Button onClick={() => void createKnowledgeBase()}>
+              <PlusIcon aria-hidden className="size-4" />
+              {t('kb.add')}
+            </Button>
           </div>
-          <Button onClick={() => void createKnowledgeBase()}>
-            <PlusIcon aria-hidden className="size-4" />
-            {t('kb.add')}
-          </Button>
-        </div>
 
-        <ModelCard />
+          <ModelCard />
 
-        <div className="space-y-3 mt-4 pb-10">
-          {bases.length === 0
-            ? loaded && (
-                <div className="rounded-xl surface-flat border border-dashed border-border px-6 py-10 text-center">
-                  <BookOpenIcon aria-hidden className="mx-auto size-6 text-muted-foreground" />
-                  <p className="mt-3 text-sm font-medium">{t('kb.empty')}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{t('kb.emptyHint')}</p>
-                  <Button className="mt-4" variant="secondary" onClick={() => void createKnowledgeBase()}>
-                    <PlusIcon aria-hidden className="size-4" />
-                    {t('kb.add')}
-                  </Button>
-                </div>
-              )
-            : bases.map((base) => (
-                <BaseCard
-                  key={base.id}
-                  base={base}
-                  onOpen={() => void openKnowledgeBase(base.id)}
-                  onRemove={() => void remove(base)}
-                />
-              ))}
+          <div className="space-y-3 mt-4 pb-10">
+            {bases.length === 0
+              ? loaded && (
+                  <div className="rounded-xl surface-flat border border-dashed border-border px-6 py-10 text-center">
+                    <BookOpenIcon aria-hidden className="mx-auto size-6 text-muted-foreground" />
+                    <p className="mt-3 text-sm font-medium">{t('kb.empty')}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{t('kb.emptyHint')}</p>
+                    <Button className="mt-4" variant="secondary" onClick={() => void createKnowledgeBase()}>
+                      <PlusIcon aria-hidden className="size-4" />
+                      {t('kb.add')}
+                    </Button>
+                  </div>
+                )
+              : bases.map((base) => (
+                  <BaseCard
+                    key={base.id}
+                    base={base}
+                    onOpen={() => void openKnowledgeBase(base.id)}
+                    onSettings={() => setSettingsId(base.id)}
+                    onRemove={() => void remove(base)}
+                  />
+                ))}
+          </div>
         </div>
       </div>
-    </div>
+      {settingsDialog}
+    </>
   );
 }

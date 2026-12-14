@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
-import { join, relative, resolve, sep, isAbsolute } from 'node:path';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, extname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import type {
   KnowledgeBase,
   KnowledgeBaseDetail,
@@ -18,9 +18,11 @@ import { KNOWLEDGE_TOP_K } from '@shared/knowledge';
 import { createEmbedder, type Embedder } from './embed-client';
 import {
   KB_CHUNKS_FILE,
+  KB_MAX_TEXT_BYTES,
   KB_META_FILE,
   KB_MODEL_ID,
   KB_PROGRESS_INTERVAL_MS,
+  KB_TEXT_EXTS,
   KB_VECTOR_DIM,
   KB_VECTORS_FILE,
   kbModelDir,
@@ -228,6 +230,7 @@ export class KnowledgeManager {
         base.error = 'Chunking changed; rebuild the index.';
       }
     }
+    if (patch.agentAccess !== undefined) base.agentAccess = patch.agentAccess === 'write' ? 'write' : 'read';
     base.updatedAt = Date.now();
     this.persist();
     return this.get(id)!;
@@ -316,6 +319,79 @@ export class KnowledgeManager {
     base.updatedAt = Date.now();
     this.persist();
     return this.get(id)!;
+  }
+
+  /**
+   * Agent tool: add or replace one text file inside the base. Requires the
+   * user's per-base write switch; the same path replaces the existing copy.
+   */
+  async writeAgentFile(
+    id: string,
+    path: string,
+    content: string,
+  ): Promise<{ path: string; created: boolean; indexed: boolean }> {
+    const base = this.requireAgentWritable(id);
+    if (this.jobs.has(id) || this.importing.has(id)) throw new Error('Indexing or importing is running');
+    if (typeof content !== 'string') throw new Error('Content must be text');
+    if (Buffer.byteLength(content, 'utf8') > KB_MAX_TEXT_BYTES) {
+      throw new Error('File is larger than the knowledge-base text limit');
+    }
+    const rel = agentPath(path);
+    const ext = extname(rel).toLowerCase();
+    if (!KB_TEXT_EXTS.has(ext)) throw new Error(`Unsupported file type: ${ext || rel}`);
+    const raw = kbRawDir(this.dataDir, id);
+    const target = safeJoin(raw, rel);
+    if (target === resolve(raw)) throw new Error('Path must name a file');
+    const existing = await stat(target).catch(() => null);
+    if (existing?.isDirectory()) throw new Error('A folder already exists at that path');
+    const created = !existing;
+    await mkdir(dirname(target), { recursive: true });
+    const tmp = `${target}.agent-${randomUUID().slice(0, 8)}`;
+    try {
+      await writeFile(tmp, content, 'utf8');
+      await rename(tmp, target);
+    } catch (err) {
+      await rm(tmp, { force: true });
+      throw err;
+    }
+    base.excluded = base.excluded.filter((item) => resolve(item) !== target);
+    if (!base.sources.some((source) => sourceCovers(raw, source, target))) {
+      base.sources.push({ path: rel, kind: 'file', addedAt: Date.now() });
+    }
+    const hadIndex = base.lastIndexedAt !== null;
+    base.updatedAt = Date.now();
+    // The old chunks belong to the replaced text; drop them before the next search.
+    await this.dropIndexed(id, (chunk) => chunk.source === target);
+    this.persist();
+    let indexed = false;
+    if (this.modelStatus().ready) {
+      try {
+        await this.index(id);
+        indexed = true;
+      } catch {
+        // index() records the failure on the base; the file itself is saved.
+      }
+    } else if (hadIndex) {
+      base.error = 'Content changed; rebuild the index.';
+      base.updatedAt = Date.now();
+      this.persist();
+    }
+    return { path: rel, created, indexed };
+  }
+
+  /** Agent tool: delete one file. The tool's permission gate always asks the user first. */
+  async removeAgentFile(id: string, path: string): Promise<{ path: string }> {
+    this.requireAgentWritable(id);
+    if (this.jobs.has(id) || this.importing.has(id)) throw new Error('Indexing or importing is running');
+    const rel = agentPath(path);
+    const raw = kbRawDir(this.dataDir, id);
+    const target = safeJoin(raw, rel);
+    if (target === resolve(raw)) throw new Error('Path must name a file');
+    const info = await stat(target).catch(() => null);
+    if (!info) throw new Error(`File not found: ${rel}`);
+    if (!info.isFile()) throw new Error('Only files can be deleted');
+    await this.removeFile(id, rel);
+    return { path: rel };
   }
 
   remove(id: string): void {
@@ -534,6 +610,12 @@ export class KnowledgeManager {
     return base;
   }
 
+  private requireAgentWritable(id: string): StoredBase {
+    const base = this.require(id);
+    if (base.agentAccess !== 'write') throw new Error('Agent control is off for this knowledge base');
+    return base;
+  }
+
   private persist(): void {
     writeRegistry(this.dataDir, this.bases);
     this.events.changed();
@@ -583,4 +665,26 @@ function safeJoin(root: string, path: string): string {
 function isInside(root: string, target: string): boolean {
   const rel = relative(resolve(root), resolve(target));
   return rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep) && !isAbsolute(rel));
+}
+
+/** A POSIX path relative to the base's raw/ folder; traversal and absolute paths are refused. */
+function agentPath(input: string): string {
+  const cleaned = String(input ?? '')
+    .replace(/\\/g, '/')
+    .trim();
+  if (!cleaned) throw new Error('Path cannot be empty');
+  if (cleaned.startsWith('/') || /^[A-Za-z]:/.test(cleaned)) {
+    throw new Error('Path must be relative to the knowledge base');
+  }
+  const segments = cleaned.split('/').filter((segment) => segment !== '' && segment !== '.');
+  if (segments.length === 0 || segments.some((segment) => segment === '..')) {
+    throw new Error('Path must stay inside the knowledge base');
+  }
+  return segments.join('/');
+}
+
+/** Whether an existing source would already include a file at `target` on the next index. */
+function sourceCovers(raw: string, source: KnowledgeSource, target: string): boolean {
+  const sourcePath = safeJoin(raw, source.path);
+  return source.kind === 'folder' ? isInside(sourcePath, target) : sourcePath === target;
 }

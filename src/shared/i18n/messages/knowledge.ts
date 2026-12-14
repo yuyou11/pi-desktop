@@ -84,6 +84,8 @@ export const knowledge = defineMessages({
   },
 
   'kb.settings': { en: 'Chunking and retrieval', zh: '分块与检索' },
+  'kb.settingsTitle': { en: 'Knowledge base settings', zh: '知识库设置' },
+  'kb.settingsButton': { en: 'Settings', zh: '设置' },
   'kb.chunkSize': { en: 'Chunk size (characters)', zh: '分块大小（字符）' },
   'kb.chunkOverlap': { en: 'Overlap (characters)', zh: '重叠（字符）' },
   'kb.topK': { en: 'Passages per search', zh: '每次检索片段数' },
@@ -97,6 +99,38 @@ export const knowledge = defineMessages({
     en: 'Smaller chunks are more precise; larger ones keep more context.',
     zh: '片段越小越精确，越大保留的上下文越多。',
   },
+
+  'kb.agentAccess': { en: 'Agent access', zh: '智能体权限' },
+  'kb.allowAgentControl': { en: 'Allow agents to control this knowledge base', zh: '允许智能体控制此知识库' },
+  'kb.allowAgentControlHint': {
+    en: 'Work and Code agents may add or replace files; Auto mode reviews each change. Deleting files always asks you first. Chat is read-only.',
+    zh: 'Work 和 Code 模式的智能体可以增加或替换文件，Auto 模式会审查每次改动；删除文件始终先问你。Chat 模式只读。',
+  },
+
+  'kb.about': { en: 'About', zh: '关于' },
+  'kb.aboutId': { en: 'ID', zh: 'ID' },
+  'kb.aboutCreated': { en: 'Created', zh: '创建于' },
+  'kb.aboutContents': { en: 'Contents', zh: '内容' },
+  'kb.aboutIndexed': { en: 'Last indexed', zh: '上次索引' },
+  'kb.aboutModel': { en: 'Embedding model', zh: '嵌入模型' },
+  'kb.aboutPermissions': { en: 'Agent permissions', zh: '智能体权限' },
+  'kb.permRead': {
+    en: 'Read and search: any session with this base attached',
+    zh: '读取与检索：已挂载此知识库的任意会话',
+  },
+  'kb.permWriteOn': {
+    en: 'Add or replace files: Work/Code agents, auto-reviewed',
+    zh: '增加或替换文件：允许 Work/Code 智能体，经自动审查',
+  },
+  'kb.permWriteOff': {
+    en: 'Add or replace files: off (agents can only read)',
+    zh: '增加或替换文件：已关闭（智能体只能读取）',
+  },
+  'kb.permDelete': {
+    en: 'Delete files: always requires your approval',
+    zh: '删除文件：始终需要你手动同意',
+  },
+  'kb.permChat': { en: 'Chat sessions: read-only', zh: 'Chat 会话：只读' },
 
   'kb.searchTest': { en: 'Search test', zh: '检索测试' },
   'kb.searchPlaceholder': { en: 'Ask the knowledge base…', zh: '在知识库中检索…' },
@@ -132,6 +166,10 @@ export const knowledge = defineMessages({
     en: 'The user attached these local knowledge bases to this conversation: {bases}. Before answering a question that depends on their contents, call pidesk_kb_search and cite the file and line numbers it returns. If nothing useful comes back, say so instead of guessing. pidesk_kb_list shows what is attached.',
     zh: '用户为本次对话挂载了这些本地知识库：{bases}。回答依赖其中内容的问题前，先调用 pidesk_kb_search，并引用它返回的文件与行号；检索不到有用内容时直接说明，不要猜测。pidesk_kb_list 可查看已挂载的知识库。',
   },
+  'ag.knowledgeWritePrompt': {
+    en: 'You may also add or replace files in these knowledge bases: {bases}. Use pidesk_kb_write with a relative path and the full text content; the same path replaces the existing file. Use pidesk_kb_delete to delete a file; every deletion waits for the user to approve it. Changes pass auto review. Chat sessions are read-only.',
+    zh: '你也可以在这些知识库中增加或替换文件：{bases}。用 pidesk_kb_write 传入相对路径和完整文本内容，同一路径会替换已有文件；用 pidesk_kb_delete 删除文件，删除始终等待用户同意。改动会经过自动审查。Chat 会话只读。',
+  },
   'ag.kbNoSelection': {
     en: 'No knowledge base is attached to this conversation.',
     zh: '本对话没有挂载知识库。',
@@ -143,5 +181,49 @@ export const knowledge = defineMessages({
   'ag.kbSearchFailed': {
     en: 'Knowledge search failed: {message}',
     zh: '知识库检索失败：{message}',
+  },
+  'ag.kbBaseNotFound': {
+    en: 'No attached knowledge base named “{base}”.',
+    zh: '没有名为“{base}”的已挂载知识库。',
+  },
+  'ag.kbNotWritable': {
+    en: 'Agent control is off for “{base}”, so only the user can change it.',
+    zh: '“{base}”未开启智能体控制，只有用户可以修改。',
+  },
+  'ag.kbWriteFile': {
+    en: 'Write {path} to knowledge base {base}',
+    zh: '向知识库 {base} 写入 {path}',
+  },
+  'ag.kbDeleteFile': {
+    en: 'Delete {path} from knowledge base {base}',
+    zh: '从知识库 {base} 删除 {path}',
+  },
+  'ag.kbWriteCreated': {
+    en: 'Created {path} in {base}.',
+    zh: '已在 {base} 中创建 {path}。',
+  },
+  'ag.kbWriteReplaced': {
+    en: 'Replaced {path} in {base}.',
+    zh: '已替换 {base} 中的 {path}。',
+  },
+  'ag.kbWriteIndexed': {
+    en: 'The index is updated.',
+    zh: '索引已更新。',
+  },
+  'ag.kbWriteNeedsIndex': {
+    en: 'The file is saved but not indexed yet; rebuild the index to search it.',
+    zh: '文件已保存但尚未索引；重建索引后可检索。',
+  },
+  'ag.kbWriteFailed': {
+    en: 'Knowledge base write failed: {message}',
+    zh: '知识库写入失败：{message}',
+  },
+  'ag.kbDeleteDone': {
+    en: 'Deleted {path} from {base}.',
+    zh: '已从 {base} 删除 {path}。',
+  },
+  'ag.kbDeleteFailed': {
+    en: 'Knowledge base delete failed: {message}',
+    zh: '知识库删除失败：{message}',
   },
 });

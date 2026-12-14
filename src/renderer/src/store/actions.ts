@@ -1363,6 +1363,7 @@ function newSessionModelOptions({ prefs, models }: AppState) {
 async function createSession(firstPrompt: string, draftKey: string) {
   const st = getApp();
   const work = st.view === 'work';
+  const knowledgeBaseIds = getDraft(draftKey).knowledgeBaseIds;
   // The Chat side's landing page starts a chat; the Work task page starts a task in its folder.
   const chat = work && st.welcomeKind !== 'work';
   const code = st.view === 'code';
@@ -1379,6 +1380,7 @@ async function createSession(firstPrompt: string, draftKey: string) {
     mode: st.prefs.mode,
     outputStyle: st.prefs.outputStyle,
     personaId: st.prefs.personaId,
+    ...(knowledgeBaseIds.length > 0 ? { knowledgeBaseIds } : {}),
   });
   setApp((x) => {
     x.sessions[meta.id] ??= emptySession(meta);
@@ -2732,7 +2734,35 @@ export async function importDeepSeekHistory() {
       toast.info(t('ds.importedNone'));
       return;
     }
-    const metas = await dialogs.chatImport(zip, summary);
+    const metas = await dialogs.chatImport('deepseek', zip, summary);
+    setApp((st) => void (st.chatImport = null));
+    if (!metas?.length) return;
+    setApp((st) => {
+      for (const meta of metas) {
+        st.sessions[meta.id] ??= emptySession(meta);
+        if (st.sessions[meta.id]) st.sessions[meta.id].meta = meta;
+      }
+    });
+    toast.success(t('ds.imported', { count: metas.length }));
+    await openSession(metas[0].id);
+  } catch (err) {
+    fail(err);
+  }
+}
+
+/** Import conversations from a Cherry Studio backup or database as Chat sessions. */
+export async function importCherryHistory() {
+  // The backup is read by the host that runs the conversations; a remote one cannot see this disk.
+  if (getApp().remote) return void toast.warning(t('cherry.remote'));
+  try {
+    const path = await call('cherry:pick');
+    if (!path) return;
+    const summary = await call('cherry:scan', path);
+    if (!summary.chats.some((chat) => !chat.imported)) {
+      toast.info(t('ds.importedNone'));
+      return;
+    }
+    const metas = await dialogs.chatImport('cherry', path, summary);
     setApp((st) => void (st.chatImport = null));
     if (!metas?.length) return;
     setApp((st) => {

@@ -1452,6 +1452,17 @@ const handlers: MainHandlers = {
     const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     return result.canceled ? null : (result.filePaths[0] ?? null);
   },
+  // The backup or database is chosen on this machine, next to the window asking for it.
+  'cherry:pick': async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? win;
+    const options: Electron.OpenDialogOptions = {
+      title: tr('cherry.pickTitle'),
+      properties: ['openFile'],
+      filters: [{ name: tr('cherry.pickFilter'), extensions: ['zip', 'sqlite', 'sqlite3', 'db'] }],
+    };
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  },
   'attachments:clipboard': () =>
     clipboardAttachments(
       () => (clipboard as unknown as { read(): Promise<ClipboardItemLike[]> }).read(),

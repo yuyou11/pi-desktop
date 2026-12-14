@@ -2,9 +2,10 @@
 // The Chat side's landing page starts a chat, not a Work task: a chat has no folder, no worktree
 // and no workspace panels, so pressing Enter there must not open the right column.
 import { invoke } from './renderer-dom';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { OpenSessionResult, SessionMeta } from '../src/shared/protocol';
+import type { KnowledgeBase } from '../src/shared/knowledge';
 
 vi.mock(import('@/components/workspace/Workspace'), () => ({
   NewWorkspaceTabButton: () => <></>,
@@ -63,6 +64,7 @@ beforeEach(() => {
     st.settings.pet = false;
     st.sessions = {};
     st.current = null;
+    st.knowledge.bases = [];
   });
   showWelcome();
 });
@@ -140,3 +142,55 @@ it('shows each welcome for its own side', async () => {
   expect(screen.getByPlaceholderText('How can I help you today?')).toBeTruthy();
   expect(screen.getByText('Ideas for you')).toBeTruthy();
 });
+
+it.each(['chat', 'work'] as const)(
+  'lets the %s welcome attach knowledge bases before the session exists',
+  async (kind) => {
+    const kb = {
+      id: 'kb1',
+      name: 'Handbook',
+      sources: [],
+      excluded: [],
+      createdAt: 0,
+      updatedAt: 0,
+      lastIndexedAt: null,
+      fileCount: 1,
+      chunkCount: 3,
+      model: null,
+      dim: null,
+      settings: { chunkSize: 1024, chunkOverlap: 200, topK: 6, minScore: 0 },
+      agentAccess: 'read',
+    } as KnowledgeBase;
+    const meta = {
+      ...chatMeta,
+      id: `${kind}-1`,
+      kind,
+      ...(kind === 'work' ? { projectPath: '/work/task-1', cwd: '/work/task-1' } : {}),
+      knowledgeBaseIds: ['kb1'],
+    } as SessionMeta;
+    invoke.mockImplementation(async (channel) => {
+      if (channel === 'sessions:create') return meta;
+      if (channel === 'sessions:open') return openResult(meta);
+      if (channel === 'sessions:prompt') return { disposition: 'sent' };
+      if (channel === 'artifacts:list' || channel === 'git:branches') return [];
+      return null;
+    });
+    setApp((st) => {
+      st.knowledge.bases = [kb];
+    });
+    if (kind === 'work') showTaskWelcome();
+    render(
+      <TooltipProvider>
+        <Main />
+      </TooltipProvider>,
+    );
+    await act(async () => {});
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Knowledge' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Handbook' }));
+    expect(activeDraft()?.knowledgeBaseIds).toEqual(['kb1']);
+    drafts.setText(activeDraft()!.key, 'Use the handbook');
+    await send();
+    const created = invoke.mock.calls.find(([channel]) => channel === 'sessions:create')?.[1];
+    expect(created).toMatchObject({ kind, knowledgeBaseIds: ['kb1'] });
+  },
+);

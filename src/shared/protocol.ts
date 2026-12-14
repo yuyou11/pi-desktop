@@ -12,6 +12,7 @@ import type { PrBarSettings } from './pr-bar-settings';
 import type { Attachment, DecodedUserContent, PromptSubmission } from './attachments';
 import type { PresentedFile } from './presented';
 import type { DeepSeekExportSummary, DeepSeekImportRequest } from './deepseek';
+import type { CherryExportSummary, CherryImportRequest } from './cherry';
 import type { Forge } from './forge';
 import type { PeerMessage } from './peer-message';
 import type { PetDef } from './pets';
@@ -199,6 +200,8 @@ export interface SessionMeta {
   imported?: boolean;
   /** The DeepSeek export conversation this session was imported from (see `@shared/deepseek`). */
   deepSeekId?: string;
+  /** The Cherry Studio conversation this session was imported from (`topic:<id>` or `agent:<id>`). */
+  cherryStudioId?: string;
   /** The session this one was spun off from (a suggested task), for the sidebar. */
   parentId?: string;
   /** Runs in a worktree the user made themselves: Pi Desktop never deletes it. */
@@ -230,6 +233,8 @@ export interface CreateSessionOptions {
   baseRef?: string;
   /** Persona card the session adopts; null or omitted means no persona. */
   personaId?: string | null;
+  /** Knowledge bases chosen on the new-conversation screen; unknown ids are dropped. */
+  knowledgeBaseIds?: string[];
   parentId?: string;
 }
 
@@ -899,6 +904,8 @@ export type UiRequest =
       title: string;
       /** One plain-language sentence describing the command's effect. */
       commandSummary?: string;
+      /** False when one-off approval is required; hides the “Always allow” choice. */
+      allowAlways?: boolean;
     }
   | { id: string; kind: 'plan'; toolCallId: string; title: string }
   | { id: string; kind: 'questions'; toolCallId: string; title: string; questions: Question[] }
@@ -966,7 +973,7 @@ export type HostEvent =
     ))
   /** Progress of an in-flight import before there is a session id. */
   | { type: 'pr_import'; requestId: string; stage: FromPrStage }
-  /** How far the DeepSeek chat import has got; the picker shows it while it waits. */
+  /** How far a chat-history import has got; the picker shows it while it waits. */
   | { type: 'chat_import'; done: number; total: number }
   /** Start-up progress of a session; null once it is ready. */
   | { type: 'setup'; sessionId: string; steps: SetupStep[] | null }
@@ -1609,6 +1616,12 @@ export interface Api {
   'deepseek:scan'(zip: string): DeepSeekExportSummary;
   /** Import the chosen conversations as Chat sessions. */
   'deepseek:import'(request: DeepSeekImportRequest): SessionMeta[];
+  /** Let the user pick a Cherry Studio backup (.zip) or cherrystudio.sqlite; null when cancelled. */
+  'cherry:pick'(): string | null;
+  /** What that backup or database holds, for the import picker. */
+  'cherry:scan'(path: string): CherryExportSummary;
+  /** Import the chosen Cherry Studio conversations as Chat sessions. */
+  'cherry:import'(request: CherryImportRequest): SessionMeta[];
   'agents:list'(): AgentCatalog;
   /** Tools worth suggesting in an allowlist: the built-ins plus whatever open sessions have loaded (MCP included). */
   'agents:tools'(): ToolOption[];
@@ -1835,6 +1848,8 @@ export const HOST_CHANNELS = [
   'sessions:import',
   'deepseek:scan',
   'deepseek:import',
+  'cherry:scan',
+  'cherry:import',
   'git:branch',
   'git:branches',
   'git:branchBases',
@@ -1979,6 +1994,7 @@ export const MAIN_CHANNELS = [
   'attachments:pick',
   'attachments:clipboard',
   'deepseek:pick',
+  'cherry:pick',
   'app:openTargets',
   'terminal:shells',
   'terminal:list',

@@ -1,7 +1,8 @@
 import { Type } from 'typebox';
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent';
-import { KB_LIST_TOOL, KB_SEARCH_TOOL, type KnowledgeBase } from '@shared/knowledge';
+import { KB_DELETE_TOOL, KB_LIST_TOOL, KB_SEARCH_TOOL, KB_WRITE_TOOL, type KnowledgeBase } from '@shared/knowledge';
 import { tr } from '@shared/i18n/runtime';
+import type { SessionKind } from '@shared/protocol';
 import type { KnowledgeHit } from './search';
 
 export interface KnowledgeToolHost {
@@ -9,6 +10,12 @@ export interface KnowledgeToolHost {
   /** Ids the user attached to this session. */
   selected(): string[];
   search(ids: string[], query: string, opts?: { signal?: AbortSignal }): Promise<KnowledgeHit[]>;
+  /** Chat sessions can never change a base, whatever its write switch says. */
+  kind(): SessionKind;
+  /** Add or replace one file; the manager enforces the base's write switch too. */
+  write(id: string, path: string, content: string): Promise<{ path: string; created: boolean; indexed: boolean }>;
+  /** Delete one file; the permission gate has already asked the user. */
+  remove(id: string, path: string): Promise<{ path: string }>;
 }
 
 function formatHits(hits: KnowledgeHit[]): string {
@@ -21,6 +28,16 @@ function formatHits(hits: KnowledgeHit[]): string {
         '\n```',
     )
     .join('\n\n');
+}
+
+function failure(text: string) {
+  return { content: [{ type: 'text' as const, text }], details: undefined, isError: true };
+}
+
+/** One attached base by name or id; naming a base outside the attachment never widens access. */
+function attachedBase(host: KnowledgeToolHost, nameOrId: string): KnowledgeBase | undefined {
+  const attached = host.selected();
+  return host.list().find((item) => attached.includes(item.id) && (item.name === nameOrId || item.id === nameOrId));
 }
 
 /**
@@ -96,6 +113,65 @@ export function createKnowledgeExtension(host: KnowledgeToolHost): ExtensionFact
           )
           .join('\n');
         return { content: [{ type: 'text' as const, text }], details: undefined };
+      },
+    });
+
+    pi.registerTool({
+      name: KB_WRITE_TOOL,
+      label: 'Knowledge write',
+      annotations: { destructiveHint: true },
+      description:
+        'Add or replace a text file in a knowledge base attached to this conversation. The same path replaces the existing file. Requires the user to have enabled agent control for that base; unavailable in Chat.',
+      parameters: Type.Object({
+        base: Type.String({ description: 'Knowledge base name to write into' }),
+        path: Type.String({ description: 'Relative path inside the knowledge base, e.g. notes/todo.md' }),
+        content: Type.String({ description: 'Full UTF-8 text content of the file' }),
+      }),
+      async execute(_id, { base, path, content }) {
+        if (host.kind() === 'chat') return failure(tr('ag.chatReadOnly'));
+        const target = attachedBase(host, base);
+        if (!target) return failure(tr('ag.kbBaseNotFound', { base }));
+        if (target.agentAccess !== 'write') return failure(tr('ag.kbNotWritable', { base: target.name }));
+        try {
+          const result = await host.write(target.id, path, content);
+          const saved = tr(result.created ? 'ag.kbWriteCreated' : 'ag.kbWriteReplaced', {
+            base: target.name,
+            path: result.path,
+          });
+          const indexNote = tr(result.indexed ? 'ag.kbWriteIndexed' : 'ag.kbWriteNeedsIndex');
+          return { content: [{ type: 'text' as const, text: `${saved} ${indexNote}` }], details: undefined };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          return failure(tr('ag.kbWriteFailed', { message }));
+        }
+      },
+    });
+
+    pi.registerTool({
+      name: KB_DELETE_TOOL,
+      label: 'Knowledge delete',
+      annotations: { destructiveHint: true },
+      description:
+        'Delete a file from a knowledge base attached to this conversation. The user must approve every deletion. Requires the user to have enabled agent control for that base; unavailable in Chat.',
+      parameters: Type.Object({
+        base: Type.String({ description: 'Knowledge base name to delete from' }),
+        path: Type.String({ description: 'Relative path of the file inside the knowledge base' }),
+      }),
+      async execute(_id, { base, path }) {
+        if (host.kind() === 'chat') return failure(tr('ag.chatReadOnly'));
+        const target = attachedBase(host, base);
+        if (!target) return failure(tr('ag.kbBaseNotFound', { base }));
+        if (target.agentAccess !== 'write') return failure(tr('ag.kbNotWritable', { base: target.name }));
+        try {
+          const result = await host.remove(target.id, path);
+          return {
+            content: [{ type: 'text' as const, text: tr('ag.kbDeleteDone', { base: target.name, path: result.path }) }],
+            details: undefined,
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          return failure(tr('ag.kbDeleteFailed', { message }));
+        }
       },
     });
   };

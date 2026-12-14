@@ -111,6 +111,7 @@ import { diffStats } from '@shared/tool-previews';
 import { decodeTaskMessage, encodeTaskMessage, isTaskMessage } from '@shared/task-message';
 import { BUILTIN_PET_IDS } from '@shared/pets';
 import type { DeepSeekExportSummary, DeepSeekImportRequest } from '@shared/deepseek';
+import type { CherryExportSummary, CherryImportRequest } from '@shared/cherry';
 import { DEFAULT_SETTINGS, normalizeSettings } from '@shared/settings';
 import { HANDOFF_CUSTOM_TYPE, MINUTE_MS, IDLE_RESET_MIN_TOKENS, idleResetMinutes, modelKey } from '@shared/idle-reset';
 import { buildHandoff, declaredCacheMinutes } from './handoff';
@@ -129,6 +130,7 @@ import { writeBuiltinSkills } from './builtin-skills';
 import { scaffoldPlugin } from './plugin-scaffold';
 import { validatePromptPayload } from './attachments';
 import { importDeepSeekChats, scanDeepSeekExport } from './deepseek';
+import { importCherryChats, scanCherryExport } from './cherry';
 import { KnowledgeManager } from './knowledge/manager';
 import { createKnowledgeExtension } from './knowledge/tools';
 import toolsPrompt from './tools-prompt.md?raw';
@@ -767,6 +769,11 @@ export class SessionHub {
       updatedAt: Date.now(),
       pr: null,
       personaId: opts.personaId ?? null,
+      ...(opts.knowledgeBaseIds?.length
+        ? {
+            knowledgeBaseIds: [...new Set(opts.knowledgeBaseIds)].filter((id) => this.knowledge.get(id) !== undefined),
+          }
+        : {}),
       ...(opts.parentId ? { parentId: opts.parentId } : {}),
     } satisfies Partial<SessionMeta>;
     let meta: SessionMeta;
@@ -1077,6 +1084,9 @@ export class SessionHub {
               selected: () => this.meta(live.id).knowledgeBaseIds ?? [],
               // The base's own topK applies in chat too, not only in the search test.
               search: (ids, query, opts) => this.knowledge.search(ids, query, { signal: opts?.signal }),
+              kind: () => this.meta(live.id).kind,
+              write: (id, path, content) => this.knowledge.writeAgentFile(id, path, content),
+              remove: (id, path) => this.knowledge.removeAgentFile(id, path),
             }),
           ],
           // Pi Desktop's own extensions; pi's <agentDir>/extensions still load as before.
@@ -1138,6 +1148,18 @@ export class SessionHub {
       knowledge: {
         // Read fresh every turn, so attaching a base in the composer takes effect on the next message.
         prompt: () => hub.knowledgePrompt(hub.meta(live.id)),
+        // The permission gate reads this before a write/delete tool reaches the user.
+        writable: (base: string) => {
+          const m = hub.meta(live.id);
+          if (m.kind === 'chat') return false;
+          const attached = m.knowledgeBaseIds ?? [];
+          return hub.knowledge
+            .list()
+            .some(
+              (item) =>
+                attached.includes(item.id) && (item.name === base || item.id === base) && item.agentAccess === 'write',
+            );
+        },
       },
       review: (call, cwd, signal) => hub.reviewCall(live, call, cwd, signal),
       prAutomation: () => live.prAutomation && live.prTurnAllowed?.() === true,
@@ -2612,12 +2634,15 @@ export class SessionHub {
   knowledgePrompt(m: SessionMeta): string | null {
     const ids = m.knowledgeBaseIds ?? [];
     if (ids.length === 0) return null;
-    const names = ids
+    const bases = ids
       .map((id) => this.knowledge.get(id))
-      .filter((base): base is NonNullable<typeof base> => Boolean(base))
-      .map((base) => base.name);
-    if (names.length === 0) return null;
-    return tr('ag.knowledgePrompt', { bases: names.join(', ') });
+      .filter((base): base is NonNullable<typeof base> => Boolean(base));
+    if (bases.length === 0) return null;
+    const prompt = tr('ag.knowledgePrompt', { bases: bases.map((base) => base.name).join(', ') });
+    if (m.kind === 'chat') return prompt;
+    const writable = bases.filter((base) => base.agentAccess === 'write').map((base) => base.name);
+    if (writable.length === 0) return prompt;
+    return `${prompt}\n\n${tr('ag.knowledgeWritePrompt', { bases: writable.join(', ') })}`;
   }
 
   /** Attach knowledge bases to a conversation (or clear them with an empty list). */
@@ -3623,6 +3648,66 @@ export class SessionHub {
         updatedAt: chat.updatedAt,
         pr: null,
         deepSeekId: chat.sourceId,
+        ...(chat.pinned ? { pinned: true } : {}),
+      };
+      added.push(meta);
+    }
+    if (!added.length) return [];
+    this.metas.push(...added);
+    this.metas.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    this.save();
+    for (const meta of added) this.emitMeta(meta);
+    return added;
+  }
+
+  // ------------------------------------------------------------ Cherry Studio chat import
+
+  /** What a Cherry Studio backup holds, with the conversations already in the sidebar marked. */
+  scanCherryExport(path: string): CherryExportSummary {
+    const known = new Set(this.metas.map((m) => m.cherryStudioId).filter(Boolean) as string[]);
+    return scanCherryExport(path, known);
+  }
+
+  /** Import the chosen Cherry Studio conversations as Chat sessions. */
+  async importCherryChats(request: CherryImportRequest): Promise<SessionMeta[]> {
+    const rootDir = appChatsDir(this.opts.dataDir);
+    fs.mkdirSync(rootDir, { recursive: true });
+    const known = new Set(this.metas.map((m) => m.cherryStudioId).filter(Boolean) as string[]);
+    const chats = await importCherryChats({
+      path: request.path,
+      ids: request.ids,
+      rootDir,
+      onProgress: (done, total) => this.emit({ type: 'chat_import', done, total }),
+    });
+    const added: SessionMeta[] = [];
+    for (const chat of chats) {
+      // The converter writes before the host can skip: take back the folder a duplicate left behind.
+      if (known.has(chat.sourceId)) {
+        fs.rmSync(chat.cwd, { recursive: true, force: true });
+        continue;
+      }
+      const meta: SessionMeta = {
+        id: crypto.randomUUID(),
+        kind: 'chat',
+        // The conversation's own title belongs to the user's history: never rename it automatically.
+        title: chat.title,
+        autoName: false,
+        titleLocked: true,
+        autoNamed: false,
+        nameAttempted: true,
+        projectPath: chat.cwd,
+        cwd: chat.cwd,
+        branch: null,
+        baseBranch: null,
+        baseCommit: null,
+        worktree: false,
+        mode: 'auto',
+        outputStyle: 'default',
+        sessionFile: chat.sessionFile,
+        createdAt: chat.createdAt,
+        updatedAt: chat.updatedAt,
+        pr: null,
+        cherryStudioId: chat.sourceId,
         ...(chat.pinned ? { pinned: true } : {}),
       };
       added.push(meta);

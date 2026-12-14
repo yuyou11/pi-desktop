@@ -15,6 +15,7 @@ import { customize } from './customize';
 import { remote } from './remote';
 import { channels } from './channels';
 import { deepseek } from './deepseek';
+import { cherry } from './cherry';
 import { models } from './models';
 import { common } from './common';
 import { composer } from './composer';
@@ -45,6 +46,7 @@ export const MESSAGES = {
   ...remote,
   ...channels,
   ...deepseek,
+  ...cherry,
   ...models,
   ...common,
   ...composer,

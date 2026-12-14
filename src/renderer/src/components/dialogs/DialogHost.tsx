@@ -55,21 +55,19 @@ function PromptDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'prompt' }> 
   );
 }
 
-/** The conversations of a DeepSeek export: pick some, import them, see the host's progress. */
+/** The conversations of an export: pick some, import them, see the host's progress. */
 function ChatImportDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'chatImport' }> }) {
   const t = useT();
   const progress = useApp((st) => st.chatImport);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(spec.summary.chats.filter((chat) => !chat.imported).map((chat) => chat.id)),
+    () => new Set(spec.chats.filter((chat) => !chat.imported).map((chat) => chat.id)),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const open = spec.summary.chats.filter((chat) => !chat.imported);
+  const open = spec.chats.filter((chat) => !chat.imported);
   const needle = query.trim().toLowerCase();
-  const shown = needle
-    ? spec.summary.chats.filter((chat) => chat.title.toLowerCase().includes(needle))
-    : spec.summary.chats;
+  const shown = needle ? spec.chats.filter((chat) => chat.title.toLowerCase().includes(needle)) : spec.chats;
   const toggle = (id: string) =>
     setSelected((current) => {
       const next = new Set(current);
@@ -81,7 +79,11 @@ function ChatImportDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'chatImp
     setBusy(true);
     setError(null);
     try {
-      spec.resolve(await call('deepseek:import', { zip: spec.zip, ids: [...selected] }));
+      const metas =
+        spec.source === 'cherry'
+          ? await call('cherry:import', { path: spec.path, ids: [...selected] })
+          : await call('deepseek:import', { zip: spec.path, ids: [...selected] });
+      spec.resolve(metas);
     } catch (err) {
       setError(errText(err));
       setBusy(false);
@@ -91,7 +93,7 @@ function ChatImportDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'chatImp
     <Dialog open onOpenChange={(o) => !o && !busy && spec.resolve(null)}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{t('ds.title')}</DialogTitle>
+          <DialogTitle>{t(spec.source === 'cherry' ? 'cherry.title' : 'ds.title')}</DialogTitle>
         </DialogHeader>
         <div className="flex items-center gap-2">
           <Input
@@ -115,9 +117,7 @@ function ChatImportDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'chatImp
             </Button>
           </div>
         </div>
-        {spec.summary.account && (
-          <p className="text-xs text-muted-foreground">{t('ds.account', { account: spec.summary.account })}</p>
-        )}
+        {spec.account && <p className="text-xs text-muted-foreground">{t('ds.account', { account: spec.account })}</p>}
         <div className="-mx-1 max-h-[46vh] overflow-y-auto px-1">
           {shown.map((chat) => (
             <label
@@ -134,7 +134,14 @@ function ChatImportDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'chatImp
                 aria-label={chat.title}
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{chat.title}</span>
+                <span className="block truncate">
+                  {chat.title}
+                  {chat.kind === 'agent' && (
+                    <span className="ml-1.5 rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {t('cherry.kindAgent')}
+                    </span>
+                  )}
+                </span>
                 <span className="block truncate text-xs text-muted-foreground">
                   {t('ds.chatMeta', { messages: chat.messages, files: chat.attachments })} ·{' '}
                   {new Date(chat.updatedAt).toLocaleDateString()}
@@ -153,7 +160,9 @@ function ChatImportDialog({ spec }: { spec: Extract<DialogSpec, { kind: 'chatImp
           {busy ? (
             <>
               <LoaderCircleIcon aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
-              {progress ? t('ds.importing', { done: progress.done, total: progress.total }) : t('ds.title')}
+              {progress
+                ? t('ds.importing', { done: progress.done, total: progress.total })
+                : t(spec.source === 'cherry' ? 'cherry.title' : 'ds.title')}
             </>
           ) : (
             t('ds.selected', { count: selected.size })

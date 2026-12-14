@@ -1,6 +1,6 @@
 // Promise-based dialogs: `await dialogs.prompt(...)` from anywhere, rendered by <DialogHost/>.
 import { create } from 'zustand';
-import type { DeepSeekExportSummary } from '@shared/deepseek';
+import type { ChatImportChatSummary, ChatImportSource } from '@shared/chat-import';
 import type { SessionMeta } from '@shared/protocol';
 
 export type DialogSpec =
@@ -23,8 +23,11 @@ export type DialogSpec =
   | { kind: 'choose'; title: string; options: { label: string; hint?: string }[]; resolve: (v: number | null) => void }
   | {
       kind: 'chatImport';
-      zip: string;
-      summary: DeepSeekExportSummary;
+      source: ChatImportSource;
+      /** The picked archive or database file. */
+      path: string;
+      account: string | null;
+      chats: ChatImportChatSummary[];
       resolve: (v: SessionMeta[] | null) => void;
     };
 
@@ -48,7 +51,18 @@ export const dialogs = {
     open<boolean>((resolve) => ({ kind: 'confirm', title, body, action, destructive, resolve })),
   choose: (title: string, options: { label: string; hint?: string }[]) =>
     open<number | null>((resolve) => ({ kind: 'choose', title, options, resolve })),
-  /** Pick which conversations of a DeepSeek export to import; the dialog imports them and resolves the new sessions. */
-  chatImport: (zip: string, summary: DeepSeekExportSummary) =>
-    open<SessionMeta[] | null>((resolve) => ({ kind: 'chatImport', zip, summary, resolve })),
+  /** Pick which conversations of an export to import; the dialog imports them and resolves the new sessions. */
+  chatImport: (
+    source: ChatImportSource,
+    path: string,
+    summary: { account: string | null; chats: ChatImportChatSummary[] },
+  ) =>
+    open<SessionMeta[] | null>((resolve) => ({
+      kind: 'chatImport',
+      source,
+      path,
+      account: summary.account,
+      chats: summary.chats,
+      resolve,
+    })),
 };

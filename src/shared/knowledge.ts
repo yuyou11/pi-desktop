@@ -14,6 +14,13 @@ export const KNOWLEDGE_TOP_K = 6;
 /** Tool names the knowledge extension registers (also allowlisted for Chat). */
 export const KB_SEARCH_TOOL = 'pidesk_kb_search';
 export const KB_LIST_TOOL = 'pidesk_kb_list';
+/** Write/delete tools are never available in Chat; delete always asks the user. */
+export const KB_WRITE_TOOL = 'pidesk_kb_write';
+export const KB_DELETE_TOOL = 'pidesk_kb_delete';
+
+/** What an agent may do with a base it has attached: only read, or also add/replace files. */
+export const KNOWLEDGE_AGENT_ACCESS = ['read', 'write'] as const;
+export type KnowledgeAgentAccess = (typeof KNOWLEDGE_AGENT_ACCESS)[number];
 
 /** A source is either one file or a folder, copied into the base's own folder. */
 export type KnowledgeSourceKind = 'file' | 'folder';
@@ -80,6 +87,8 @@ export interface KnowledgeBase {
   model: string | null;
   dim: number | null;
   settings: KnowledgeSettings;
+  /** The user's switch for this base: agents always read, but only write when this is 'write'. */
+  agentAccess: KnowledgeAgentAccess;
   /** Last indexing error, so the manager page can explain a failed run. */
   error?: string | null;
   /** An index rebuild is running right now. */
@@ -189,6 +198,7 @@ export interface KnowledgeDraft {
 export interface KnowledgePatch {
   name?: string;
   settings?: Partial<KnowledgeSettings>;
+  agentAccess?: KnowledgeAgentAccess;
 }
 
 /** One search request, shared by the page's search test and the host tools. */

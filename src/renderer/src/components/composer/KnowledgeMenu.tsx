@@ -11,22 +11,30 @@ import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/store/app';
 import { setSessionKnowledge, showKnowledge } from '@/store/actions';
+import { drafts, useDrafts } from '@/store/drafts';
 import type { SessionMeta } from '@shared/protocol';
 import { FootButton } from './Menus';
 
 /**
- * Attach local knowledge bases to this conversation. The host stores the
- * selection on the session meta and turns on the knowledge prompt for the next
- * turn, so switching applies without reopening the session.
+ * Attach local knowledge bases to this conversation. Once a session exists the
+ * host stores the selection on its meta and turns on the knowledge prompt for
+ * the next turn, so switching applies without reopening the session. On a
+ * new-conversation screen the composer draft holds the selection until the
+ * first message creates the session.
  */
-export function KnowledgeMenu({ meta }: { meta: SessionMeta }) {
+export function KnowledgeMenu({ meta, draftKey }: { meta?: SessionMeta; draftKey?: string }) {
   const t = useT();
   const bases = useApp((st) => st.knowledge.bases);
-  if (bases.length === 0) return null;
+  const draftSelected = useDrafts((st) => (draftKey ? st.drafts[draftKey]?.knowledgeBaseIds : undefined));
+  if (bases.length === 0 || (!meta && !draftKey)) return null;
 
-  const selected = meta.knowledgeBaseIds ?? [];
-  const toggle = (id: string) =>
-    setSessionKnowledge(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  const known = new Set(bases.map((base) => base.id));
+  const selected = (meta ? (meta.knowledgeBaseIds ?? []) : (draftSelected ?? [])).filter((id) => known.has(id));
+  const set = (ids: string[]) => {
+    if (meta) setSessionKnowledge(ids);
+    else if (draftKey) drafts.setKnowledgeBaseIds(draftKey, ids);
+  };
+  const toggle = (id: string) => set(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
 
   return (
     <DropdownMenu>
@@ -44,7 +52,7 @@ export function KnowledgeMenu({ meta }: { meta: SessionMeta }) {
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           {t('kb.attachTitle')}
         </DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => setSessionKnowledge([])}>
+        <DropdownMenuItem onSelect={() => set([])}>
           <span className="min-w-0 flex-1 truncate">{t('kb.attachNone')}</span>
           {selected.length === 0 && <CheckIcon aria-hidden className="size-3.5" />}
         </DropdownMenuItem>

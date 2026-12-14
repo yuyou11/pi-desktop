@@ -30,7 +30,7 @@ import { READ_SESSION_TOOL, RENAME_SESSION_TOOL } from '@shared/desktop-activity
 import { SEND_MESSAGE_TOOL } from '@shared/peer-message';
 import { MAX_PRESENTED_FILES, type PresentedFile } from '@shared/presented';
 import { TODO_ENTRY_TYPE, TODO_STATUSES, TODO_TOOL } from '@shared/todo-message';
-import { KB_LIST_TOOL, KB_SEARCH_TOOL } from '@shared/knowledge';
+import { KB_DELETE_TOOL, KB_LIST_TOOL, KB_SEARCH_TOOL, KB_WRITE_TOOL } from '@shared/knowledge';
 import { requestText } from './naming';
 import type { PeerSession } from './session-peers';
 import { TASK_NOTIFICATION_TYPE, type TaskNotification } from '@shared/task-message';
@@ -186,6 +186,8 @@ export interface KitHost {
   /** The knowledge-base section for this turn, or null while no base is attached. */
   knowledge?: {
     prompt(): string | null;
+    /** Whether this session's agent may change the attached base after the write switch. */
+    writable?(base: string): boolean;
   };
   /** The project this session runs in (Work or Code): its standing context each turn, and its memory; omit it for sessions in no project. */
   project?: {
@@ -588,14 +590,22 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       title: string,
       key?: string,
       commandSummary?: string,
+      opts?: { allowAlways?: boolean },
     ) => {
       const answer = await host.ask(
-        { kind: 'permission', toolCallId, title, ...(commandSummary ? { commandSummary } : {}) },
+        {
+          kind: 'permission',
+          toolCallId,
+          title,
+          ...(commandSummary ? { commandSummary } : {}),
+          ...(opts?.allowAlways === false ? { allowAlways: false } : {}),
+        },
         ctx.signal,
       );
       if (answer.cancelled && !answer.value)
         return { block: true, reason: 'Approval required but nobody answered the prompt.' };
       if (answer.value === 'Always allow') {
+        if (opts?.allowAlways === false) return undefined;
         if (key) state.allowed.add(key);
         else setMode?.('acceptEdits'); // "always allow" on an edit = accept edits for this session
         return undefined;
@@ -610,8 +620,16 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       if (state.profile === 'chat' && !CHAT_TOOL_NAMES.includes(name))
         return { block: true, reason: tr('ag.chatReadOnly') };
       const mode = parentPermissions?.mode ?? state.mode;
-      if (mode === 'bypass' && !parentPermissions) return undefined;
       const input = event.input as Record<string, unknown>;
+      const kbBase = typeof input.base === 'string' ? input.base : '';
+      // A base without the user's write switch is read-only for this session, before any approval prompt.
+      if (
+        (name === KB_WRITE_TOOL || name === KB_DELETE_TOOL) &&
+        host.knowledge?.writable &&
+        !host.knowledge.writable(kbBase)
+      ) {
+        return { block: true, reason: tr('ag.kbNotWritable', { base: kbBase }) };
+      }
 
       /**
        * Auto mode: a model reviews the calls the rules leave to the user, so ordinary work can go ahead
@@ -659,6 +677,17 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           };
         }
       }
+      // Knowledge-base files are never auto-deleted: every call asks the user, whatever the mode or review.
+      if (name === KB_DELETE_TOOL) {
+        return ask(
+          ctx,
+          event.toolCallId,
+          tr('ag.kbDeleteFile', { base: kbBase, path: String(input.path ?? '') }),
+          undefined,
+          undefined,
+          { allowAlways: false },
+        );
+      }
       if (mode === 'bypass') return undefined;
 
       // Work stays in its own folder. A subagent can use its parent's scope grants, but `ask`
@@ -681,6 +710,11 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       if (scope?.kind === 'ask') return reviewThenAsk(scope.title, scope.key);
       if (parentPermissions || mode === 'plan' || readOnlyTool || (scope?.kind === 'granted' && !isShell))
         return undefined;
+
+      if (name === KB_WRITE_TOOL) {
+        if (state.allowed.has(`tool:${name}`)) return undefined;
+        return reviewThenAsk(tr('ag.kbWriteFile', { base: kbBase, path: String(input.path ?? '') }), `tool:${name}`);
+      }
 
       if (isEdit) {
         const abs = resolve(ctx.cwd, String(input.path ?? ''));
