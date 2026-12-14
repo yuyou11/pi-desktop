@@ -58,8 +58,16 @@ export const Empty = ({ children }: { children: ReactNode }) => (
   <div className="px-4 py-6 text-center text-sm text-muted-foreground">{children}</div>
 );
 
-export const BackButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-  <Button variant="ghost" size="sm" className="mb-3 -ml-2 text-muted-foreground" onClick={onClick}>
+export const BackButton = ({
+  onClick,
+  children,
+  className,
+}: {
+  onClick: () => void;
+  children: ReactNode;
+  className?: string;
+}) => (
+  <Button variant="ghost" size="sm" className={cn('mb-3 -ml-2 text-muted-foreground', className)} onClick={onClick}>
     <ArrowLeftIcon className="size-4" />
     {children}
   </Button>

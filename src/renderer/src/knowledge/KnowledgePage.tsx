@@ -938,64 +938,68 @@ function Detail({ detail, onSettings }: { detail: KnowledgeBaseDetail; onSetting
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-6 py-6">
-        <BackButton onClick={closeKnowledgeDetail}>{t('kb.back')}</BackButton>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="min-w-0 truncate text-lg font-semibold">{base.name}</h2>
+        <div className="flex items-start gap-3">
+          <BackButton onClick={closeKnowledgeDetail} className="mb-0">
+            {t('kb.back')}
+          </BackButton>
+          <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="min-w-0 truncate text-lg font-semibold">{base.name}</h2>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={t('kb.rename')}
+                  title={t('kb.rename')}
+                  onClick={() => void rename()}
+                >
+                  <PencilIcon aria-hidden className="size-3" />
+                </Button>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('kb.files', { count: base.fileCount })} · {t('kb.chunks', { count: base.chunkCount })} ·{' '}
+                {base.lastIndexedAt ? t('kb.indexedAt', { when: ago(base.lastIndexedAt) }) : t('kb.neverIndexed')}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={t('kb.rename')}
-                title={t('kb.rename')}
-                onClick={() => void rename()}
+                size="sm"
+                variant="secondary"
+                disabled={running}
+                onClick={() => void addKnowledgeSources(base.id, 'file')}
               >
-                <PencilIcon aria-hidden className="size-3" />
+                <PlusIcon aria-hidden className="size-3.5" />
+                {t('kb.addFiles')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={running}
+                onClick={() => void addKnowledgeSources(base.id, 'folder')}
+              >
+                <FolderOpenIcon aria-hidden className="size-3.5" />
+                {t('kb.addFolder')}
+              </Button>
+              <DetailIndexAction base={base} />
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('kb.settingsButton')}
+                title={t('kb.settingsButton')}
+                onClick={onSettings}
+              >
+                <SettingsIcon aria-hidden className="size-4" />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('kb.delete')}
+                title={t('kb.delete')}
+                onClick={() => void remove()}
+              >
+                <Trash2Icon aria-hidden className="size-4" />
               </Button>
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('kb.files', { count: base.fileCount })} · {t('kb.chunks', { count: base.chunkCount })} ·{' '}
-              {base.lastIndexedAt ? t('kb.indexedAt', { when: ago(base.lastIndexedAt) }) : t('kb.neverIndexed')}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={running}
-              onClick={() => void addKnowledgeSources(base.id, 'file')}
-            >
-              <PlusIcon aria-hidden className="size-3.5" />
-              {t('kb.addFiles')}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={running}
-              onClick={() => void addKnowledgeSources(base.id, 'folder')}
-            >
-              <FolderOpenIcon aria-hidden className="size-3.5" />
-              {t('kb.addFolder')}
-            </Button>
-            <DetailIndexAction base={base} />
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={t('kb.settingsButton')}
-              title={t('kb.settingsButton')}
-              onClick={onSettings}
-            >
-              <SettingsIcon aria-hidden className="size-4" />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={t('kb.delete')}
-              title={t('kb.delete')}
-              onClick={() => void remove()}
-            >
-              <Trash2Icon aria-hidden className="size-4" />
-            </Button>
           </div>
         </div>
 
