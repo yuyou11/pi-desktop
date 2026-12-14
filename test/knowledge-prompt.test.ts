@@ -87,7 +87,8 @@ afterAll(async () => {
 describe('knowledge prompt injection', () => {
   it('adds the knowledge tool instructions only while a base is attached', async () => {
     const before = systemPromptOf(sessionId);
-    expect(before).not.toContain('pidesk_kb_search');
+    const attachedMarker = 'The user attached these local knowledge bases';
+    expect(before).not.toContain(attachedMarker);
 
     const base = await hub.knowledge.create({ name: 'Handbook', imports: [{ path: docs, kind: 'folder' }] });
     hub.setKnowledge(sessionId, [base.id]);
@@ -96,15 +97,17 @@ describe('knowledge prompt injection', () => {
     await hub.prompt(sessionId, { text: 'what expires?', attachments: [] }, 'steer');
     await waitForSettle(settledBefore);
     const attached = systemPromptOf(sessionId);
+    expect(attached).toContain(attachedMarker);
     expect(attached).toContain('pidesk_kb_search');
     expect(attached).toContain('Handbook');
+    expect(attached).toContain('raw/');
 
     hub.setKnowledge(sessionId, []);
     const settledBeforeDetach = settled.filter((id) => id === sessionId).length;
     await hub.prompt(sessionId, { text: 'thanks', attachments: [] }, 'steer');
     await waitForSettle(settledBeforeDetach);
     const detached = systemPromptOf(sessionId);
-    expect(detached).not.toContain('pidesk_kb_search');
+    expect(detached).not.toContain(attachedMarker);
     expect(detached).not.toContain('Handbook');
   }, 60_000);
 

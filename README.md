@@ -115,7 +115,7 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 - **完全本地**：发布包不含嵌入模型；首次使用从 hf-mirror 下载 `Qwen3-Embedding-0.6B-ONNX`（q8，约 614 MB）到 `~/.pi-desktop/knowledge/models/`，采用 4 路 Range 并行下载并显示进度条。检索不需要联网或 API 密钥。
 - **混合检索**：BM25（中文按二元组切词）+ 向量余弦；没有模型时自动退化为关键词检索。
 - **增量索引**：未改动的文件复用上一次的片段和向量；改了分块设置或点“重建索引”才全部重来。
-- **模型工具**：挂载后向该会话注入知识库提示，并注册 `pidesk_kb_search` / `pidesk_kb_list`；检索结果带文件名和行号。在单个知识库的设置里打开「允许智能体控制」后，Work / Code 会话还能用 `pidesk_kb_write` 增加或替换文件（经过自动审查）、用 `pidesk_kb_delete` 删除文件（每次都要手动同意）；Chat 始终只读。详情见 [docs/knowledge.md](docs/knowledge.md)。
+- **模型工具**：挂载后向该会话注入知识库提示，并注册 `pidesk_kb_search` / `pidesk_kb_list`；检索结果带文件名和行号。在单个知识库的设置里打开「允许智能体控制」后，Work / Code 会话还能用 `pidesk_kb_write` 增加或替换文件（经过自动审查）、用 `pidesk_kb_delete` 删除文件（每次都要手动同意）；Chat 始终只读。知识库目录受路径门禁保护，普通文件工具和 shell 不能直接读写，提示词也要求模型使用这组工具。详情见 [docs/knowledge.md](docs/knowledge.md)。
 - **管理页**：支持 PDF / DOCX / HTML / 文本与源码；详情页是按文件夹浏览的文件树，索引时文件夹显示「正在索引中」、文件显示自身百分比，右侧栏做检索测试和分块设置。导入 / 重建在顶部，副本删除会同步清理索引。
 
 旧版本（原地索引）的知识库会在启动时自动把外部来源复制进新的 `raw/` 托管目录，然后需要重建索引；旧索引文件会被丢弃。实现细节和数据布局见 [docs/knowledge.md](docs/knowledge.md)。

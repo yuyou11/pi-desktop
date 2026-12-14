@@ -1057,6 +1057,35 @@ describe('code sessions', { timeout: 120_000 }, () => {
     expect(driver.hub.meta(id).mode).toBe('plan');
   });
 
+  it('blocks direct writes into managed knowledge files even in bypass mode', async () => {
+    const project = makeProject('kb-path-gate');
+    const provider = 'kb-path-gate';
+    const faux = fauxProvider({ provider, models: [{ id: 'm' }] });
+    const target = path.join(tmp, 'data', 'knowledge', 'gate', 'raw', 'note.md');
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall('write', { path: target, content: 'bypass' }), { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Done.'),
+    ]);
+    driver.hub.models.registerNativeProvider(faux.provider);
+    const { id } = await driver.hub.create({
+      kind: 'code',
+      projectPath: project,
+      worktree: false,
+      model: provider + '/m',
+      mode: 'bypass',
+      title: 'knowledge path gate',
+      autoName: false,
+    });
+    driver.hub.update(id, { autoUpdateMetadata: false });
+
+    const result = await driver.run(id, 'Write that knowledge file.');
+
+    const write = result.tools.find((tool) => tool.toolName === 'write');
+    expect(write?.isError).toBe(true);
+    expect(JSON.stringify(write?.result)).toContain('pidesk_kb_search');
+    expect(fs.existsSync(target)).toBe(false);
+  });
+
   it('auto mode sends non-read-only commands through review (git push)', async () => {
     const { meta } = await codeSession();
     const r = await driver.run(meta.id, '提交并创建 PR');

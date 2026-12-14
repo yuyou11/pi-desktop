@@ -133,6 +133,7 @@ import { importDeepSeekChats, scanDeepSeekExport } from './deepseek';
 import { importCherryChats, scanCherryExport } from './cherry';
 import { KnowledgeManager } from './knowledge/manager';
 import { createKnowledgeExtension } from './knowledge/tools';
+import { KB_DIR_NAME } from './knowledge/constants';
 import toolsPrompt from './tools-prompt.md?raw';
 import workPrompt from './work-prompt.md?raw';
 import chatPrompt from './chat-prompt.md?raw';
@@ -1137,6 +1138,7 @@ export class SessionHub {
       state: live.kit,
       cwd: this.meta(live.id).cwd,
       scope: hub.workScope(live.id),
+      protectedPaths: [path.join(this.opts.dataDir, KB_DIR_NAME)],
       persona: {
         // Read fresh every turn: editing or removing the card applies to its sessions at once.
         card: () => hub.personas.get(hub.meta(live.id).personaId),
@@ -1694,6 +1696,7 @@ export class SessionHub {
             state: kit,
             parentPermissions: live.kit,
             scope: this.workScope(live.id),
+            protectedPaths: [path.join(this.opts.dataDir, KB_DIR_NAME)],
             review: (call, cwd, signal) => this.reviewCall(live, call, cwd, signal),
             ask: (request, signal) => this.ask(live, request, signal),
           }),

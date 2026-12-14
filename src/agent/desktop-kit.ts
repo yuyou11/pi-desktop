@@ -48,7 +48,7 @@ import {
   type SettingsHost,
 } from './manage-tools';
 import type { WebSearch } from './web-search';
-import { checkScope, type WorkScope } from './work-scope';
+import { checkScope, commandPaths, contains, type WorkScope } from './work-scope';
 import type { ReviewDecision } from './auto-review';
 import { applyTurnPrompt } from './turn-prompt';
 import type { PersonaCard } from '@shared/personas';
@@ -119,6 +119,8 @@ export interface KitHost {
   cwd?: string;
   /** Work only: where the session may write and read; anything else is asked first. */
   scope?: WorkScope;
+  /** App-managed folders the generic file and shell tools must not touch; dedicated tools own them. */
+  protectedPaths?: readonly string[];
   /** Auto mode: a model's verdict on a call that no rule settles; null when review is off or it could not answer, and the user is asked. */
   review?(call: { tool: string; input: unknown }, cwd: string, signal?: AbortSignal): Promise<ReviewDecision | null>;
   /** True while a PR watcher turn is running; its git/gh commands were enabled by the PR bar. */
@@ -268,6 +270,27 @@ const READ_ONLY_TOOLS = new Set([
 ]);
 const EDIT_TOOLS = new Set(['edit', 'write']);
 export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'powershell', 'pidesk_bg_shell']);
+/** Built-in file tools whose `path` argument must stay out of protected app folders. */
+const PATH_TOOL_NAMES = new Set(['read', 'grep', 'find', 'ls', 'edit', 'write']);
+
+/** Relative path-looking tokens in a shell command, for the protected-path gate. */
+const RELATIVE_PATH_TOKEN = /(?:^|[\s"'=(<>|;&,])((?:\.{1,2}[\\/]|[A-Za-z0-9_@%+.-]+[\\/])[^\s"'<>|;&)(,]*)/g;
+
+/** True when a path is inside a protected folder, or is a folder containing one (a recursive search would enter it). */
+function overlapsProtected(path: string, roots: readonly string[]): boolean {
+  return roots.some((root) => contains(root, path) || contains(path, root));
+}
+
+/** Paths a shell command can reach, including plain relative paths `commandPaths` does not keep. */
+function commandPathTargets(command: string, base: string): string[] {
+  const targets = commandPaths(command, base, true);
+  for (const match of command.matchAll(RELATIVE_PATH_TOKEN)) {
+    const token = match[1].replace(/[.:]+$/, '');
+    if (!token || token.startsWith('~') || token.includes('://')) continue;
+    targets.push(resolve(base, token));
+  }
+  return targets;
+}
 
 // Commands that only inspect state. Anything else (including running tests) counts as execution.
 const SAFE_COMMANDS = new Set([
@@ -621,6 +644,23 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         return { block: true, reason: tr('ag.chatReadOnly') };
       const mode = parentPermissions?.mode ?? state.mode;
       const input = event.input as Record<string, unknown>;
+      const protectedPaths = host.protectedPaths ?? [];
+      if (protectedPaths.length) {
+        const blocked = { block: true, reason: tr('ag.knowledgePathBlocked') };
+        if (PATH_TOOL_NAMES.has(name)) {
+          const target = resolve(ctx.cwd, typeof input.path === 'string' && input.path.trim() ? input.path : '.');
+          if (overlapsProtected(target, protectedPaths)) return blocked;
+        } else if (SHELL_TOOL_NAMES.has(name)) {
+          const command = String(input.command ?? '');
+          const workdir =
+            typeof input.workdir === 'string' && input.workdir.trim() ? resolve(ctx.cwd, input.workdir) : undefined;
+          // A shared shell may have been moved by an earlier `cd`; relative paths resolve from there.
+          const base = workdir ?? (name === 'bash' ? shellBackend.cwd : undefined) ?? ctx.cwd;
+          if (protectedPaths.some((root) => contains(root, base))) return blocked;
+          const targets = [...(workdir ? [workdir] : []), ...commandPathTargets(command, base)];
+          if (targets.some((target) => overlapsProtected(target, protectedPaths))) return blocked;
+        }
+      }
       const kbBase = typeof input.base === 'string' ? input.base : '';
       // A base without the user's write switch is read-only for this session, before any approval prompt.
       if (

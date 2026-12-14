@@ -163,12 +163,16 @@ export const knowledge = defineMessages({
 
   // ---- agent prompt and tool results
   'ag.knowledgePrompt': {
-    en: 'The user attached these local knowledge bases to this conversation: {bases}. Before answering a question that depends on their contents, call pidesk_kb_search and cite the file and line numbers it returns. If nothing useful comes back, say so instead of guessing. pidesk_kb_list shows what is attached.',
-    zh: '用户为本次对话挂载了这些本地知识库：{bases}。回答依赖其中内容的问题前，先调用 pidesk_kb_search，并引用它返回的文件与行号；检索不到有用内容时直接说明，不要猜测。pidesk_kb_list 可查看已挂载的知识库。',
+    en: "The user attached these local knowledge bases to this conversation: {bases}. Before answering a question that depends on their contents, call pidesk_kb_search and cite the file and line numbers it returns. If nothing useful comes back, say so instead of guessing. pidesk_kb_list shows what is attached. Do not open the knowledge bases' files or folders on disk (including their managed raw/ copies) with read, grep or the shell; the app manages those files.",
+    zh: '用户为本次对话挂载了这些本地知识库：{bases}。回答依赖其中内容的问题前，先调用 pidesk_kb_search，并引用它返回的文件与行号；检索不到有用内容时直接说明，不要猜测。pidesk_kb_list 可查看已挂载的知识库。不要用 read、grep 或 shell 直接打开知识库的文件或文件夹（包括应用托管的 raw/ 副本），这些文件由应用管理。',
   },
   'ag.knowledgeWritePrompt': {
-    en: 'You may also add or replace files in these knowledge bases: {bases}. Use pidesk_kb_write with a relative path and the full text content; the same path replaces the existing file. Use pidesk_kb_delete to delete a file; every deletion waits for the user to approve it. Changes pass auto review. Chat sessions are read-only.',
-    zh: '你也可以在这些知识库中增加或替换文件：{bases}。用 pidesk_kb_write 传入相对路径和完整文本内容，同一路径会替换已有文件；用 pidesk_kb_delete 删除文件，删除始终等待用户同意。改动会经过自动审查。Chat 会话只读。',
+    en: "You may also add or replace files in these knowledge bases: {bases}. Use pidesk_kb_write with a relative path and the full text content; the same path replaces the existing file. Use pidesk_kb_delete to delete a file; every deletion waits for the user to approve it. Changes pass auto review. Chat sessions are read-only. Never edit the knowledge bases' files on disk directly with edit, write or the shell.",
+    zh: '你也可以在这些知识库中增加或替换文件：{bases}。用 pidesk_kb_write 传入相对路径和完整文本内容，同一路径会替换已有文件；用 pidesk_kb_delete 删除文件，删除始终等待用户同意。改动会经过自动审查。Chat 会话只读。不要用 edit、write 或 shell 直接修改磁盘上的知识库文件。',
+  },
+  'ag.knowledgePathBlocked': {
+    en: 'Knowledge-base files are managed by Pi Desktop and cannot be read or changed with generic file or shell tools. Use pidesk_kb_search / pidesk_kb_list to read them, and pidesk_kb_write / pidesk_kb_delete to change them.',
+    zh: '知识库文件由 Pi Desktop 管理，不能用普通文件或 shell 工具直接读写。读取请用 pidesk_kb_search / pidesk_kb_list，修改请用 pidesk_kb_write / pidesk_kb_delete。',
   },
   'ag.kbNoSelection': {
     en: 'No knowledge base is attached to this conversation.',

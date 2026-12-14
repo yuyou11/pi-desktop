@@ -1,6 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import { resolve } from 'node:path';
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   CHAT_TOOL_NAMES,
   createDesktopKit,
@@ -618,5 +620,76 @@ describe('Knowledge-base tools', () => {
     await expect(chat.call(writeInput, 'pidesk_kb_write')).resolves.toEqual(denied);
     await expect(chat.call(deleteInput, 'pidesk_kb_delete')).resolves.toEqual(denied);
     expect(chat.requests).toHaveLength(0);
+  });
+});
+
+describe('Knowledge-base path gate', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(resolve(os.tmpdir(), 'kb-gate-')));
+  const knowledge = resolve(root, 'knowledge');
+  const project = resolve(root, 'project');
+  const raw = resolve(knowledge, 'kb', 'raw');
+  const doc = resolve(raw, 'doc.md');
+  fs.mkdirSync(raw, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(doc, 'managed');
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const guarded = (overrides: Partial<KitHost> = {}) =>
+    load({
+      cwd: project,
+      protectedPaths: [knowledge],
+      state: { mode: 'bypass', profile: 'code', outputStyle: 'default', allowed: new Set() },
+      ...overrides,
+    });
+  const blocked = () => ({ block: true, reason: tr('ag.knowledgePathBlocked') });
+
+  it('blocks direct file tools before review or approval', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const kit = guarded({ review });
+    const calls: [string, Record<string, unknown>][] = [
+      ['read', { path: doc }],
+      ['grep', { pattern: 'managed', path: doc }],
+      ['find', { pattern: '*.md', path: knowledge }],
+      ['ls', { path: knowledge }],
+      ['edit', { path: doc, edits: [] }],
+      ['write', { path: doc, content: 'changed' }],
+    ];
+    for (const [tool, input] of calls) await expect(kit.call(input, tool)).resolves.toEqual(blocked());
+    expect(kit.requests).toHaveLength(0);
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it('blocks a search rooted above the managed folder so it cannot walk into it', async () => {
+    const kit = guarded();
+    await expect(kit.call({ pattern: 'managed', path: root }, 'grep')).resolves.toEqual(blocked());
+    await expect(kit.call({ pattern: '*', path: root }, 'find')).resolves.toEqual(blocked());
+  });
+
+  it('blocks shell commands and workdirs that reach the managed folder', async () => {
+    const kit = guarded();
+    await expect(kit.call({ command: `cat ${doc}` })).resolves.toEqual(blocked());
+    await expect(kit.call({ command: `rg managed ${knowledge}` })).resolves.toEqual(blocked());
+    await expect(kit.call({ command: 'ls', workdir: knowledge })).resolves.toEqual(blocked());
+    await expect(kit.call({ command: `cat ${doc}` }, 'pidesk_bg_shell')).resolves.toEqual(blocked());
+  });
+
+  it('blocks a relative shell path from an ancestor folder but not an ordinary word', async () => {
+    const kit = load({
+      cwd: root,
+      protectedPaths: [knowledge],
+      state: { mode: 'bypass', profile: 'code', outputStyle: 'default', allowed: new Set() },
+    });
+    await expect(kit.call({ command: 'cat knowledge/kb/raw/doc.md' })).resolves.toEqual(blocked());
+    await expect(kit.call({ command: 'echo knowledge' })).resolves.toBeUndefined();
+  });
+
+  it('leaves the project and ordinary shell commands alone', async () => {
+    const kit = guarded();
+    const note = resolve(project, 'note.md');
+    fs.writeFileSync(note, 'project');
+    await expect(kit.call({ path: note }, 'read')).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'echo project' })).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'git status' })).resolves.toBeUndefined();
+    expect(kit.requests).toHaveLength(0);
   });
 });
