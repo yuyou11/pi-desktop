@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useDefaultLayout, usePanelRef } from 'react-resizable-panels';
 import { CommandPalette } from '@/components/dialogs/CommandPalette';
 import { SessionSwitcher } from '@/components/dialogs/SessionSwitcher';
@@ -25,6 +25,9 @@ export function App() {
   const collapsed = useApp((s) => s.sidebarCollapsed);
   const sidebar = usePanelRef();
   const shell = useDefaultLayout({ id: 'shell' });
+  // Width transitions start only after the saved layout has been applied, so a sidebar restored
+  // collapsed does not animate shut on boot.
+  const [sidebarAnimated, setSidebarAnimated] = useState(false);
 
   useEffect(() => {
     const offHost = bridge.on('host:event', handleHostEvent);
@@ -68,25 +71,44 @@ export function App() {
     if (!collapsed && p.isCollapsed()) p.expand();
   }, [collapsed, sidebar]);
 
+  useEffect(() => {
+    // Two frames: the first lets the initial collapse/expand commit and paint before the
+    // transition is allowed to run.
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setSidebarAnimated(true));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      if (second) cancelAnimationFrame(second);
+    };
+  }, []);
+
   return (
     <TooltipProvider delayDuration={TOOLTIP_DEFAULT_DELAY}>
       <div className="h-screen w-screen" data-platform={bridge.platform}>
         <ResizablePanelGroup
           orientation="horizontal"
           id="shell"
+          data-shell-split=""
           defaultLayout={shell.defaultLayout}
           onLayoutChanged={shell.onLayoutChanged}
         >
           <ResizablePanel
             id="sidebar"
             panelRef={sidebar}
+            data-sidebar=""
+            data-sidebar-animated={sidebarAnimated ? '' : undefined}
             defaultSize={300}
             minSize={240}
             maxSize={480}
             collapsible
             collapsedSize={0}
+            style={{ overflow: 'hidden' }}
             onResize={(size) => {
-              const isCollapsed = size.inPixels < 1;
+              // The panel's own state, not the measured width: during the width transition the
+              // ResizeObserver sees intermediate pixels that are not a request to reopen.
+              const isCollapsed = sidebar.current?.isCollapsed() ?? size.inPixels < 1;
               if (isCollapsed !== getApp().sidebarCollapsed) toggleSidebar(isCollapsed);
             }}
           >

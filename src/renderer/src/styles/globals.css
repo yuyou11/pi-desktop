@@ -154,6 +154,23 @@
   }
 }
 
+/* The sidebar gives its width to the conversation, and takes it back, over the same short
+   transition. The transition is held back until the saved layout has settled, and skipped while
+   a separator is being dragged. */
+[data-shell-split] > [data-panel][data-sidebar][data-sidebar-animated] {
+  transition: flex-grow 220ms ease;
+}
+
+[data-shell-split]:has([data-separator='active']) > [data-panel][data-sidebar] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shell-split] > [data-panel][data-sidebar] {
+    transition: none;
+  }
+}
+
 /* Radix keeps portal content mounted for its exit animation, so a closed frame must stop taking
    clicks — but stay visible: hiding it outright would swallow the retract. Tooltips are the exception:
    their anchor can disappear mid-exit, and the detached frame would show at the document origin. */
