@@ -1687,13 +1687,14 @@ export class SessionHub {
         cwd,
         agentDir: this.agentDir,
         settingsManager,
-        // Read the parent's approval settings live. Capability stays read-only, new grants stay
-        // local, and questions and permission prompts go to the parent session.
+        // Read the parent's approval settings live (mode, grants and auto reviewer). Capability stays
+        // read-only, new grants stay local, and questions and permission prompts go to the parent.
         extensionFactories: [
           createDesktopKit({
             state: kit,
             parentPermissions: live.kit,
             scope: this.workScope(live.id),
+            review: (call, cwd, signal) => this.reviewCall(live, call, cwd, signal),
             ask: (request, signal) => this.ask(live, request, signal),
           }),
           createToolSearchExtension(),

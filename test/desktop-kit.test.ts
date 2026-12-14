@@ -359,6 +359,28 @@ describe('Subagent permission inheritance', () => {
       expect(kit.requests).toHaveLength(0);
     },
   );
+
+  it('inherits the parent auto-mode reviewer for out-of-scope read-only calls', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const kit = subagent(undefined, { review });
+    kit.parentPermissions.mode = 'auto';
+
+    await expect(kit.call({ path }, 'read')).resolves.toBeUndefined();
+
+    expect(review).toHaveBeenCalledExactlyOnceWith({ tool: 'read', input: { path } }, cwd, undefined);
+    expect(kit.requests).toHaveLength(0);
+  });
+
+  it('keeps the subagent read-only limit ahead of the inherited reviewer', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const kit = subagent(undefined, { review });
+    kit.parentPermissions.mode = 'auto';
+
+    await expect(kit.call({ path }, 'write')).resolves.toMatchObject({ block: true });
+
+    expect(review).not.toHaveBeenCalled();
+    expect(kit.requests).toHaveLength(0);
+  });
 });
 
 describe('Auto mode review', () => {

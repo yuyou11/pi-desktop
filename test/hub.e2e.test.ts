@@ -917,6 +917,58 @@ describe('code sessions', { timeout: 120_000 }, () => {
     ]);
   });
 
+  it('subagent: auto mode inherits the parent reviewer', async () => {
+    const workDir = fs.mkdtempSync(path.join(tmp, 'review-work-'));
+    const otherDir = fs.mkdtempSync(path.join(tmp, 'review-other-'));
+    const outside = path.join(otherDir, 'outside.txt');
+    fs.writeFileSync(outside, 'Approved by the inherited reviewer.');
+    const parent = fauxProvider({ provider: 'review-parent', models: [{ id: 'm' }] });
+    const child = fauxProvider({ provider: 'review-child', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(parent.provider);
+    driver.hub.models.registerNativeProvider(child.provider);
+    driver.hub.saveAgent({
+      name: 'review-reader',
+      description: 'Read-only review inheritance test',
+      body: 'Read the requested file and report.',
+      model: 'review-child/m',
+    });
+    const { id } = await driver.hub.create({
+      kind: 'work',
+      projectPath: workDir,
+      model: 'review-parent/m',
+      mode: 'auto',
+      title: 'Subagent review',
+      autoName: false,
+    });
+    driver.hub.update(id, { autoUpdateMetadata: false });
+    const read = (file: string) =>
+      fauxAssistantMessage(fauxToolCall('read', { path: file }), { stopReason: 'toolUse' });
+    parent.setResponses([
+      fauxAssistantMessage(
+        fauxToolCall('pidesk_task', {
+          description: 'Read an external file',
+          prompt: 'Read the external file.',
+          subagent_type: 'review-reader',
+        }),
+        { stopReason: 'toolUse' },
+      ),
+      // The reviewer runs as a one-off call on the parent's model between the parent's two turns.
+      fauxAssistantMessage('{"risk":"low","decision":"allow"}'),
+      fauxAssistantMessage('Done.'),
+    ]);
+    child.setResponses([read(outside), fauxAssistantMessage('The file was readable.')]);
+    const answer = vi.fn<Answer>(() => ({ cancelled: true }));
+
+    const result = await driver.run(id, 'Read the external file.', answer);
+
+    const task = result.tools.find((tool) => tool.toolName === 'pidesk_task');
+    expect(task?.isError).toBe(false);
+    expect(task?.result?.details?.stats).toMatchObject({ reads: 1, failed: 0 });
+    expect(task?.result?.details?.text).toBe('The file was readable.');
+    expect(result.ui).toHaveLength(0);
+    expect(answer).not.toHaveBeenCalled();
+  });
+
   it('subagent: a background planner returns its report without entering plan approval', async () => {
     const parent = fauxProvider({ provider: 'delegate-test', models: [{ id: 'm' }] });
     const child = fauxProvider({ provider: 'planner-test', models: [{ id: 'm' }] });
