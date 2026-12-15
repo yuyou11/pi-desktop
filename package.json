@@ -14,7 +14,7 @@
   "main": "out/main/index.mjs",
   "scripts": {
     "dev": "electron-vite dev",
-    "start": "electron-vite preview",
+    "start": "node scripts/isolated-app.mjs preview",
     "demo": "electron-vite preview -- --demo",
     "build": "npm run build:plugin && electron-vite build",
     "build:plugin": "vite build -c plugin/vite.config.mts",

@@ -1639,8 +1639,8 @@ if (
   app.commandLine.appendSwitch('disable-features', [...disabled, 'WaylandWpColorManagerV1'].join(','));
 }
 
-// The lock is per Electron profile. `make dev` / `make demo` give each run its own profile (see
-// scripts/isolated-app.mjs); everything else shares the installed app's, so a second copy quits.
+// The lock is per Electron profile. `make dev` / `make demo` / `npm start` give each run its own
+// profile (see scripts/isolated-app.mjs); everything else shares the installed app's, so a second copy quits.
 const primary = app.requestSingleInstanceLock();
 if (!primary) {
   console.log('[main] another instance is already running; this one will quit');

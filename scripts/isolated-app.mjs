@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-const MODES = ['dev', 'demo'];
+const MODES = ['dev', 'demo', 'preview'];
 const mode = process.argv[2];
 if (!MODES.includes(mode)) {
   console.error(`usage: node scripts/isolated-app.mjs <${MODES.join('|')}>`);
@@ -16,12 +16,15 @@ if (!MODES.includes(mode)) {
 
 // PI_DESKTOP_HOME wins, so `PI_DESKTOP_HOME=~/.pi-desktop node scripts/isolated-app.mjs dev`
 // can still use the real sessions; the profile stays under that folder either way.
+// `preview` (`npm start`) reads the real default app data but keeps its own Electron profile,
+// so a hidden preview or the installed app never holds its single-instance lock.
 const configured = process.env.PI_DESKTOP_HOME?.trim();
 const home = configured
   ? path.resolve(configured === '~' ? os.homedir() : configured.replace(/^~(?=[\\/])/, os.homedir()))
-  : path.join(os.homedir(), `.pi-desktop-${mode}`);
-const userData = path.join(home, 'electron');
+  : path.join(os.homedir(), mode === 'preview' ? '.pi-desktop' : `.pi-desktop-${mode}`);
+const userData = path.join(home, mode === 'preview' ? 'electron-preview' : 'electron');
 const isDemo = mode === 'demo';
+const isPreview = isDemo || mode === 'preview';
 // electron-vite forwards everything after `--` to Electron; the app reads `--demo` itself.
 // `make demo` builds first, so preview does not build a second time.
 const bin = path.join(
@@ -30,7 +33,7 @@ const bin = path.join(
 );
 const args = [
   bin,
-  isDemo ? 'preview' : 'dev',
+  isPreview ? 'preview' : 'dev',
   ...(isDemo ? ['--skipBuild'] : []),
   '--',
   ...(isDemo ? ['--demo'] : []),
