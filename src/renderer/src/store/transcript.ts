@@ -459,6 +459,13 @@ export function toolEnd(
       const rel = relPath(s.meta.cwd, t.path);
       recordSessionChange(s, rel, t.kind, t.args, preview, t.id);
     }
+  } else if (
+    !ev.isError &&
+    bareName(t.name) === 'browser_task' &&
+    Array.isArray(ev.result?.content) &&
+    ev.result.content.some((block: any) => block?.type === 'image')
+  ) {
+    t.preview = previews.read(t.args, ev.result ?? {}, false);
   }
   if (t.kind === 'websearch' && !ev.isError) t.count = ev.result?.details?.hits?.length ?? ev.result?.details?.hitCount;
   if (bareName(ev.toolName) === CODEMODE_TOOL) {

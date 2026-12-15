@@ -5,7 +5,7 @@
 // and the `x-opencode-session` route header that keeps one conversation on the
 // gateway node holding its prompt cache. Without that header every turn can land
 // on a cold node and the prompt is re-billed as fresh input.
-import type { EndpointModel } from './protocol';
+import { THINKING_LEVELS, type EndpointModel, type ThinkingLevel, type ThinkingLevelMap } from './protocol';
 
 /**
  * pi already ships `opencode-go` as a built-in provider (API-key auth, one model entry per protocol),
@@ -77,6 +77,19 @@ const INPUT_KINDS = ['text', 'image', 'audio', 'video'];
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? value.trim() : undefined;
 
+/** The gateway declares the supported reasoning efforts; pi wants one slot per level. */
+function reasoningLevels(reasoning: Record<string, unknown>): ThinkingLevelMap | undefined {
+  if (reasoning.supported !== true || !Array.isArray(reasoning.effort)) return undefined;
+  const effort = reasoning.effort.filter((value): value is string => typeof value === 'string');
+  if (!effort.length) return undefined;
+  const map: ThinkingLevelMap = Object.fromEntries(THINKING_LEVELS.map((level) => [level, null]));
+  for (const value of effort) {
+    const level = value === 'none' ? 'off' : value;
+    if ((THINKING_LEVELS as readonly string[]).includes(level)) map[level as ThinkingLevel] = value;
+  }
+  return map;
+}
+
 /** One row of the gateway catalog, before it becomes a models.json model. */
 function catalogRow(row: Record<string, unknown>): EndpointModel | undefined {
   const id = text(row.id);
@@ -108,6 +121,7 @@ function catalogRow(row: Record<string, unknown>): EndpointModel | undefined {
     .filter((value, index, all) => all.indexOf(value) === index);
   const protocol = modelProtocol(row.api);
   if (!protocol) return undefined;
+  const levels = reasoningLevels(reasoning);
   return {
     id,
     api: protocol.api,
@@ -116,6 +130,7 @@ function catalogRow(row: Record<string, unknown>): EndpointModel | undefined {
     contextWindow: positive(limit.context),
     maxTokens: positive(limit.output),
     reasoning: reasoning.supported === true ? true : undefined,
+    ...(levels ? { thinkingLevelMap: levels } : {}),
     input: inputs?.length ? inputs : undefined,
     cost: knownCost
       ? {

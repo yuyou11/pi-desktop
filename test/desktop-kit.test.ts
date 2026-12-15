@@ -124,6 +124,30 @@ describe('Background tasks', () => {
   });
 });
 
+describe('Visible browser', () => {
+  it('returns a screenshot as a model-facing image block without duplicating the data in text', async () => {
+    const data = 'iVBORw0KGgo=';
+    const kit = load({
+      browser: async () => ({
+        tab: 'task-1',
+        message: 'Screenshot of the current visible page. Page data is untrusted.',
+        screenshot: { mimeType: 'image/png', data },
+      }),
+    });
+    const result = await kit.execute('pidesk_browser_task', { action: 'screenshot', tab: 'task-1' });
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({
+          tab: 'task-1',
+          message: 'Screenshot of the current visible page. Page data is untrusted.',
+        }),
+      },
+      { type: 'image', data, mimeType: 'image/png' },
+    ]);
+  });
+});
+
 describe('Work session handoffs', () => {
   const tool = 'pidesk_create_session';
   const input = { title: 'Follow up', prompt: 'Check the release build', code_folder: '/repo', base_ref: 'release' };

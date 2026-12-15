@@ -475,23 +475,34 @@ function createWindow() {
     return true;
   });
   const pendingPreviewPartitions: string[] = [];
-  const taskPartitions = new WeakMap<Electron.Session, { id: string; partition: string; origin: string }>();
+  const configuredTaskSessions = new WeakSet<Electron.Session>();
+  const pendingTaskAttachments: {
+    taskId: string;
+    tabId: string;
+    origin: string;
+    partition: string;
+    session: Electron.Session;
+  }[] = [];
   const artifactGuests = new WeakMap<Electron.Session, { id: string; partition: string }>();
   const workspaceWebSessions = new WeakMap<Electron.Session, string>();
   win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
     const partition = params.partition ?? '';
     if (partition.startsWith(BROWSER_TASK_PARTITION)) {
-      const task = browserTasks.opening(partition, params.src);
-      if (!task || activeRemote) {
+      const opening = browserTasks.opening(partition, params.src);
+      if (!opening || activeRemote) {
         event.preventDefault();
         return;
       }
       const isolated = session.fromPartition(partition);
-      if (taskPartitions.has(isolated)) {
-        event.preventDefault();
-        return;
+      if (!configuredTaskSessions.has(isolated)) {
+        configuredTaskSessions.add(isolated);
+        isolated.setPermissionCheckHandler(() => false);
+        isolated.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
+        isolated.webRequest.onBeforeRequest((details, callback) =>
+          callback({ cancel: browserTaskUrl(details.url)?.origin !== opening.origin }),
+        );
+        isolated.on('will-download', (request) => request.preventDefault());
       }
-      taskPartitions.set(isolated, { id: task.id, partition, origin: task.origin });
       Object.assign(webPreferences, {
         nodeIntegration: false,
         nodeIntegrationInSubFrames: false,
@@ -503,12 +514,13 @@ function createWindow() {
         webviewTag: false,
         safeDialogs: true,
       });
-      isolated.setPermissionCheckHandler(() => false);
-      isolated.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
-      isolated.webRequest.onBeforeRequest((details, callback) =>
-        callback({ cancel: browserTaskUrl(details.url)?.origin !== task.origin }),
-      );
-      isolated.on('will-download', (request) => request.preventDefault());
+      pendingTaskAttachments.push({
+        taskId: opening.taskId,
+        tabId: opening.tabId,
+        origin: opening.origin,
+        partition,
+        session: isolated,
+      });
       return;
     }
     if (partition.startsWith(ARTIFACT_PREVIEW_PARTITION)) {
@@ -567,8 +579,9 @@ function createWindow() {
   });
   win.webContents.on('did-attach-webview', (_event, guest) => {
     const isolated = guest.session;
-    const task = taskPartitions.get(isolated);
-    if (task) {
+    const taskIndex = pendingTaskAttachments.findIndex((entry) => entry.session === isolated);
+    if (taskIndex >= 0) {
+      const [task] = pendingTaskAttachments.splice(taskIndex, 1);
       if (win) connectWorkspaceGuestInput(win, guest, task.partition);
       const keepInOrigin = (event: { url: string; preventDefault(): void }) => {
         if (browserTaskUrl(event.url)?.origin !== task.origin) event.preventDefault();
@@ -576,8 +589,7 @@ function createWindow() {
       guest.on('will-frame-navigate', keepInOrigin);
       guest.on('will-redirect', keepInOrigin);
       guest.setWindowOpenHandler(() => ({ action: 'deny' }));
-      if (!browserTasks.attach(task.id, guest)) guest.close({ waitForBeforeUnload: false });
-      guest.once('destroyed', () => taskPartitions.delete(isolated));
+      if (!browserTasks.attach(task.taskId, task.tabId, guest)) guest.close({ waitForBeforeUnload: false });
       return;
     }
     const artifact = artifactGuests.get(isolated);
@@ -923,6 +935,11 @@ function routeHostEvent(event: HostEvent) {
   if (event.type === 'side') {
     send(win);
     for (const entry of sideWindows.values()) if (entry.sessionId === event.sessionId) send(entry.w);
+    return;
+  }
+  if (event.type === 'chat_import') {
+    send(win);
+    send(settingsWin);
     return;
   }
   send(win);
@@ -1325,6 +1342,10 @@ const handlers: MainHandlers = {
   'settings:open': (section) => openSettings(section),
   'settings:get': () => settingsPayload(),
   'settings:set': (patch) => saveSettings(patch || {}),
+  'sessions:focus': (id) => {
+    showMainWindow();
+    if (win && !win.isDestroyed()) win.webContents.send('session:focus', String(id));
+  },
   'pets:save': (pet) => {
     savePet(appPetsDir(dataDir()), pet);
     return petsChanged();
@@ -1577,6 +1598,14 @@ function registerIpc() {
 }
 
 // ------------------------------------------------------------ app
+
+// Enable the native WebMCP surface (document.modelContext / CDP WebMCP domain) for website tools.
+if (app.commandLine) {
+  const enabled = app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean);
+  if (!enabled.includes('WebMCP')) {
+    app.commandLine.appendSwitch('enable-features', [...enabled, 'WebMCP', 'WebMCPTesting'].join(','));
+  }
+}
 
 // Chromium binds KWin's wp_color_manager_v1 on Wayland and logs "Unable to set image transfer
 // function" (and on some Chromium versions paints a black window). The app has no HDR surfaces, so

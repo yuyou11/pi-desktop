@@ -1492,6 +1492,8 @@ export interface Api {
   'terminal:close'(id: string): void;
   'sessions:openIn'(id: string, target: OpenTarget, rel?: string): void;
   'sessions:openPath'(id: string, rel: string, reveal: boolean): void;
+  /** Bring the main window forward and open a session there (e.g. one just imported from Settings). */
+  'sessions:focus'(id: string): void;
 
   // ---- forwarded to the agent host
   'sessions:list'(): SessionSummary[];
@@ -1956,6 +1958,7 @@ export const MAIN_CHANNELS = [
   'settings:open',
   'settings:get',
   'settings:set',
+  'sessions:focus',
   'pets:save',
   'pets:remove',
   'personas:pickCover',

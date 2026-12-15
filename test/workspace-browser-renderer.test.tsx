@@ -89,7 +89,14 @@ it('loads the saved artifact, ignores stale results and replaces its guest only 
 });
 
 it('asks before opening and preserves the task webview through a handoff', async () => {
-  const task: BrowserTaskView = { id: 'task', url, origin: new URL(url).origin, phase: 'approval' };
+  const task: BrowserTaskView = {
+    id: 'task',
+    url,
+    origin: new URL(url).origin,
+    phase: 'approval',
+    tabs: [{ tabId: 'page-1', url, active: true, privateMode: false }],
+    activeTabId: 'page-1',
+  };
   let current: BrowserTaskView | null = task;
   setApp((state) => {
     state.sessions[sid] = emptySession({ id: sid, cwd: '/project', kind: 'code' } as SessionMeta);

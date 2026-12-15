@@ -10,7 +10,6 @@ import {
   FolderOpenIcon,
   CodeXmlIcon,
   BookOpenIcon,
-  DownloadIcon,
   FlameIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
@@ -20,7 +19,6 @@ import {
   ListChecksIcon,
   MessageCircleIcon,
   MessageSquarePlusIcon,
-  FileDownIcon,
   MonitorSmartphoneIcon,
   MoonIcon,
   MoreHorizontalIcon,
@@ -65,8 +63,6 @@ import {
   archiveSessions,
   collapseSidebarIfCompact,
   deleteSessions,
-  importDeepSeekHistory,
-  importCherryHistory,
   showTaskWelcome,
   openSession,
   pinSessions,
@@ -1052,20 +1048,6 @@ function WorkNav() {
           <>
             <NavItem icon={<ListChecksIcon className="size-4" />} onClick={showTaskWelcome}>
               {t('main.newTask')}
-            </NavItem>
-            <NavItem
-              icon={<FileDownIcon className="size-4" />}
-              onClick={() => void importDeepSeekHistory()}
-              hint={t('ds.importHint')}
-            >
-              {t('ds.import')}
-            </NavItem>
-            <NavItem
-              icon={<DownloadIcon className="size-4" />}
-              onClick={() => void importCherryHistory()}
-              hint={t('cherry.importHint')}
-            >
-              {t('cherry.import')}
             </NavItem>
           </>
         }

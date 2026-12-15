@@ -34,6 +34,8 @@ import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import { buildMessage, decodeUserContent } from '@shared/attachments';
 import { todoMessage } from '@shared/todo-message';
 import { desktopCodemode } from './desktop-codemode';
+import { discoverModels } from './endpoints';
+import { opencodeGoProvider } from './opencode-go-catalog';
 import type {
   AgentDraft,
   AgentMessage,
@@ -357,6 +359,16 @@ function subagentStepLabel(name: string, args: any) {
   }
 }
 
+/** API families whose official catalog can be read for display names. */
+const OFFICIAL_NAME_PROTOCOLS = [
+  'openai-completions',
+  'openai-responses',
+  'anthropic-messages',
+  'google-generative-ai',
+  'mistral-conversations',
+] as const;
+const OFFICIAL_NAME_TIMEOUT_MS = 8_000;
+
 export interface HubOptions {
   browser?(
     sid: string,
@@ -477,6 +489,8 @@ export class SessionHub {
   private sideRuns = new Map<SideChat, AbortController>();
   /** Model catalog refreshes are serialized: a refresh reloads models.json, so two in flight can drop a provider. */
   private modelRefresh: Promise<unknown> = Promise.resolve();
+  /** Display names synced from each provider's own model list, keyed by `provider\0model`. */
+  private readonly officialModelNames = new Map<string, string>();
   /**
    * One PR watcher per live Code session. GitHub is the event source: the bar reads its status,
    * and the session's switches decide which of its changes are worth a turn of their own.
@@ -539,6 +553,8 @@ export class SessionHub {
       modelsPath: path.join(this.agentDir, 'models.json'),
       signal: AbortSignal.timeout(15_000),
     });
+    // OpenCode Go's gateway publishes newer model revisions than pi's bundled catalog.
+    this.models.registerNativeProvider(opencodeGoProvider());
     if (this.opts.demoModel) registerDemoModel(this.models);
     this.settings = SettingsManager.create(os.homedir(), this.agentDir);
     this.admin = new ModelAdmin({
@@ -548,25 +564,82 @@ export class SessionHub {
       refresh: (options) => this.refreshModels(options),
       deviceId: () => this.settings.getOrCreateDeviceId(),
       emit: (event) => this.emit(event),
+      officialName: (provider, model) => this.officialModelNames.get(`${provider}\0${model}`),
     });
     recordRequests(this.models, this.requests, undefined, {
       modelForSession: (id) => this.metas.find((m) => m.id === id)?.fastModel,
       capability: (key) => this.admin.fastCapability(key),
     });
-    // Model catalogs refresh in the background, like pi's RPC mode.
-    void this.refreshModels({ signal: AbortSignal.timeout(15_000) }).catch(() => {});
+    // Refresh every provider's catalog in the background on each launch. The new lists
+    // replace the cached ones silently; failures keep the cache and are never reported.
+    void this.refreshModels({ force: true, signal: AbortSignal.timeout(15_000) })
+      .then((result) => {
+        if (!result.aborted && !this.shuttingDown) this.resourceChanged('models');
+      })
+      .catch(() => {});
     this.scheduleIdlePrs(IDLE_FIRST_MS);
   }
 
   /** Queue a catalog refresh behind any other refresh (each one reloads models.json). */
-  refreshModels(options: { allowNetwork?: boolean; providers?: string[]; signal?: AbortSignal } = {}) {
-    const run = () => {
+  refreshModels(options: { allowNetwork?: boolean; providers?: string[]; force?: boolean; signal?: AbortSignal } = {}) {
+    const run = async () => {
       this.admin.refreshFastCapabilities();
-      return this.models.refresh(options);
+      const result = await this.models.refresh(options);
+      const networkAllowed = options.allowNetwork ?? process.env.PI_OFFLINE === undefined;
+      if (networkAllowed) await this.syncOfficialModelNames(options.providers);
+      return result;
     };
     const next = this.modelRefresh.then(run, run);
     this.modelRefresh = next.catch(() => {});
     return next;
+  }
+
+  /**
+   * Key-activated providers publish their own `/models` names; sync those display names
+   * over pi's catalog. Requests stay best effort: failures keep the current names.
+   */
+  private async syncOfficialModelNames(only?: readonly string[]) {
+    const selected = only ? new Set(only) : null;
+    await Promise.all(
+      this.models.getProviders().map(async (provider) => {
+        const id = provider.id;
+        if (id === 'demo' || id === 'opencode-go' || (selected && !selected.has(id))) return;
+        if (this.models.isUsingOAuth(id)) return;
+        const models = this.models.getModels(id);
+        const protocols = OFFICIAL_NAME_PROTOCOLS.filter((api) => models.some((model) => model.api === api));
+        if (!protocols.length) return;
+        const auth = await this.models
+          .getAuth(id, { signal: AbortSignal.timeout(OFFICIAL_NAME_TIMEOUT_MS) })
+          .catch(() => undefined);
+        const apiKey = auth?.auth.apiKey;
+        if (!apiKey) return;
+        const headers = auth?.auth.headers
+          ? Object.fromEntries(
+              Object.entries(auth.auth.headers).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string',
+              ),
+            )
+          : undefined;
+        for (const api of protocols) {
+          const baseUrl = (provider.baseUrl ?? models.find((model) => model.api === api)?.baseUrl ?? '').trim();
+          if (!baseUrl || baseUrl.includes('{')) continue;
+          const found = await discoverModels({
+            baseUrl,
+            api,
+            apiKey,
+            headers,
+            signal: AbortSignal.timeout(OFFICIAL_NAME_TIMEOUT_MS),
+          });
+          let synced = 0;
+          for (const model of found.models) {
+            if (!model.name) continue;
+            this.officialModelNames.set(`${id}\0${model.id}`, model.name);
+            synced++;
+          }
+          if (synced > 0) break;
+        }
+      }),
+    ).catch(() => {});
   }
 
   private emit(event: HostEvent) {
@@ -632,7 +705,7 @@ export class SessionHub {
     return {
       provider: m.provider,
       id: m.id,
-      name: m.name,
+      name: this.officialModelNames.get(`${m.provider}\0${m.id}`) ?? m.name,
       contextWindow: m.contextWindow,
       maxTokens: m.maxTokens,
       reasoning: m.reasoning,

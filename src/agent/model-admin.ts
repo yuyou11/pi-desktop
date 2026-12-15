@@ -37,10 +37,17 @@ export interface ModelAdminOptions {
   /** The hub's runtime, which owns credentials and the composed providers. */
   models: () => ModelRuntime;
   /** Serialized catalog refresh: two concurrent refreshes can drop a freshly added provider. */
-  refresh: (options: { allowNetwork?: boolean; providers?: string[]; signal?: AbortSignal }) => Promise<unknown>;
+  refresh: (options: {
+    allowNetwork?: boolean;
+    providers?: string[];
+    force?: boolean;
+    signal?: AbortSignal;
+  }) => Promise<unknown>;
   /** Stable app installation id, used by the OpenAI/Codex login flows. */
   deviceId: () => string;
   emit: (event: HostEvent) => void;
+  /** Display name from the provider's own catalog, when one was synced. */
+  officialName?: (provider: string, model: string) => string | undefined;
 }
 
 const label = (source: string | undefined, fallback?: string): string | undefined => {
@@ -205,14 +212,22 @@ export class ModelAdmin {
           Number(a.custom) - Number(b.custom) ||
           a.name.localeCompare(b.name),
       );
-    const endpoints = this.endpoints.list(
-      builtinIds,
-      (id) => {
-        const auth = status(id);
-        return { keySet: auth.configured, keySource: auth.source };
-      },
-      (modelId, providerId) => this.dev.lookup(modelId, providerId),
-    );
+    const endpoints = this.endpoints
+      .list(
+        builtinIds,
+        (id) => {
+          const auth = status(id);
+          return { keySet: auth.configured, keySource: auth.source };
+        },
+        (modelId, providerId) => this.dev.lookup(modelId, providerId),
+      )
+      .map((endpoint) => ({
+        ...endpoint,
+        models: endpoint.models.map((model) => {
+          const name = this.opts.officialName?.(endpoint.id, model.id);
+          return name && name !== model.name ? { ...model, name } : model;
+        }),
+      }));
     const { error } = this.endpoints.read();
     // Availability failures are background noise, not configuration problems.
     const configErrors = (models.getError() ?? '')
@@ -236,7 +251,7 @@ export class ModelAdmin {
     await this.run(async () => {
       await Promise.all([
         this.dev.refresh().catch(() => {}),
-        this.opts.refresh({ signal: AbortSignal.timeout(30_000) }).catch(() => {}),
+        this.opts.refresh({ force: true, signal: AbortSignal.timeout(30_000) }).catch(() => {}),
       ]);
       this.changed();
     });
@@ -410,8 +425,8 @@ export class ModelAdmin {
     if (!provider) throw new Error(tr('ag.unknownProvider', { id: providerId }));
     return {
       baseUrl: provider.baseUrl ?? '',
-      models: models.getModels(providerId).map((model) =>
-        alignModel(
+      models: models.getModels(providerId).map((model) => {
+        const aligned = alignModel(
           {
             id: model.id,
             name: model.name,
@@ -427,8 +442,10 @@ export class ModelAdmin {
             source: 'endpoint',
           } satisfies EndpointModel,
           this.dev.lookup(model.id, providerId),
-        ),
-      ),
+        );
+        const name = this.opts.officialName?.(providerId, model.id);
+        return name && name !== aligned.name ? { ...aligned, name } : aligned;
+      }),
     };
   }
 

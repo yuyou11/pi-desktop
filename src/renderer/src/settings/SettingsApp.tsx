@@ -7,6 +7,7 @@ import {
   BriefcaseIcon,
   CodeIcon,
   DatabaseIcon,
+  DownloadIcon,
   FolderIcon,
   InfoIcon,
   KeyboardIcon,
@@ -53,6 +54,7 @@ import { PET_SOUND_EVENTS, SOUND_EVENTS } from '@shared/sounds';
 import { useCopy } from '@/components/common/Copy';
 import { WindowControls } from '@/components/common/WindowControls';
 import { NativeTooltip } from '@/components/common/NativeTooltip';
+import { DialogHost } from '@/components/dialogs/DialogHost';
 import { Segmented } from '@/components/common/Segmented';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -63,6 +65,7 @@ import { TOOLTIP_DEFAULT_DELAY, TooltipProvider } from '@/components/ui/tooltip'
 import { Tip } from '@/components/common/Tip';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { notifyResource, subscribeResource } from '@/store/resources';
+import { setApp } from '@/store/app';
 import { Toaster } from 'sonner';
 import { bridge, call, errText, isMac, isRemote } from '@/lib/api';
 import { useLocale, useT } from '@/lib/i18n';
@@ -87,6 +90,7 @@ import { ModelPicker } from './ModelPicker';
 import { ModelsSection } from './ModelsSection';
 import { PrivacySection } from './PrivacySection';
 import { ChannelsSection } from './ChannelsSection';
+import { DataSection } from './SettingsDataSection';
 import { StorageSection } from './StorageSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { UpdateSection } from './UpdateSection';
@@ -105,6 +109,7 @@ type Section =
   | 'projects'
   | 'privacy'
   | 'channels'
+  | 'data'
   | 'storage'
   | 'about';
 /** A group inside a section: a leaf of the sidebar tree that scrolls to the group's DOM id (`group-<id>`). */
@@ -154,9 +159,12 @@ const SECTIONS: { id: Section; label: MessageKey | null; icon: ReactNode; groups
   },
   { id: 'privacy', label: 'settings.section.privacy', icon: <ShieldCheckIcon className="size-4" /> },
   { id: 'channels', label: 'im.section', icon: <MessageCircleIcon className="size-4" /> },
+  { id: 'data', label: 'settings.section.data', icon: <DownloadIcon className="size-4" /> },
   { id: 'storage', label: 'settings.section.storage', icon: <DatabaseIcon className="size-4" /> },
   { id: 'about', label: 'settings.section.about', icon: <InfoIcon className="size-4" /> },
 ];
+/** Sections with a group list start folded; the top-level sections are what the sidebar shows first. */
+const FOLDED_BY_DEFAULT: ReadonlySet<Section> = new Set(SECTIONS.filter((x) => x.groups).map((x) => x.id));
 // `keys` was the old section id: keep old links working.
 const normalizeSection = (s: string): Section => (s === 'keys' ? 'models' : (s as Section));
 const isSection = (s: string): s is Section => SECTIONS.some((x) => x.id === s || (x.id === 'models' && s === 'keys'));
@@ -443,7 +451,7 @@ export function SettingsApp() {
     isSection(location.hash.slice(1)) ? normalizeSection(location.hash.slice(1)) : 'appearance',
   );
   /** Sections whose group list the user folded away; the rest show their groups. */
-  const [folded, setFolded] = useState<ReadonlySet<Section>>(new Set());
+  const [folded, setFolded] = useState<ReadonlySet<Section>>(() => new Set(FOLDED_BY_DEFAULT));
   /** A group to scroll to once its section has rendered; a fresh object each click so the same group can be hit twice. */
   const [jump, setJump] = useState<{ group: string } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -476,6 +484,7 @@ export function SettingsApp() {
     () =>
       bridge.on('host:event', (ev) => {
         if (ev.type === 'changed') notifyResource(ev.resource);
+        else if (ev.type === 'chat_import') setApp((st) => void (st.chatImport = { done: ev.done, total: ev.total }));
       }),
     [],
   );
@@ -1081,6 +1090,8 @@ export function SettingsApp() {
     body = <PrivacySection />;
   } else if (section === 'channels') {
     body = <ChannelsSection />;
+  } else if (section === 'data') {
+    body = <DataSection />;
   } else if (section === 'projects') {
     const worktreePath = settings.worktreeDir || info?.defaultWorktreeDir || '';
     const pickWorktree = async () => {
@@ -1380,6 +1391,7 @@ export function SettingsApp() {
         <Toaster position="bottom-right" theme={settings.resolvedTheme ?? 'light'} />
       </div>
       <NativeTooltip />
+      <DialogHost />
     </TooltipProvider>
   );
 }

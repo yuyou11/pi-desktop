@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { browserTaskPartition, type BrowserTaskDecision, type BrowserTaskView } from '@shared/browser-task';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { bridge, call, isRemote } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { fail, syncBrowserTaskTab } from '@/store/actions';
@@ -56,8 +57,8 @@ export function BrowserTaskDock({ sid, approval }: { sid: string; approval: Brow
 
 export function BrowserTaskPane({ sid, task, visible }: { sid: string; task: BrowserTaskView; visible: boolean }) {
   const t = useT();
-  const guest = useRef<HTMLElement | null>(null);
-  const partition = browserTaskPartition(task.id);
+  const guests = useRef(new Map<string, HTMLElement>());
+  const activeTabId = task.activeTabId ?? task.tabs[0]?.tabId ?? null;
   useLayoutEffect(() => {
     void call('browser-task:visible', sid, task.id, visible).catch(fail);
     return () => {
@@ -67,9 +68,13 @@ export function BrowserTaskPane({ sid, task, visible }: { sid: string; task: Bro
   useEffect(
     () =>
       bridge.on('workspace-web:focus', (target) => {
-        if (visible && target === partition && document.hasFocus()) guest.current?.focus();
+        if (!visible || !document.hasFocus()) return;
+        for (const tab of task.tabs) {
+          if (browserTaskPartition(task.id, tab.privateMode) !== target) continue;
+          if (guests.current.get(tab.tabId)?.getClientRects().length) guests.current.get(tab.tabId)?.focus();
+        }
       }),
-    [partition, visible],
+    [task.id, task.tabs, visible],
   );
   return (
     <div className="flex size-full min-h-0 flex-col">
@@ -93,15 +98,25 @@ export function BrowserTaskPane({ sid, task, visible }: { sid: string; task: Bro
           {t('browserTask.cancel')}
         </Button>
       </div>
-      <webview
-        ref={(node) => {
-          guest.current = node;
-        }}
-        src={task.url}
-        partition={partition}
-        className="min-h-0 flex-1 bg-white"
-        aria-label={t('browserTask.title')}
-      />
+      <div className="relative min-h-0 flex-1">
+        {task.tabs.map((tab) => (
+          <webview
+            key={tab.tabId}
+            ref={(node) => {
+              if (node) guests.current.set(tab.tabId, node);
+              else guests.current.delete(tab.tabId);
+            }}
+            src={tab.url}
+            partition={browserTaskPartition(task.id, tab.privateMode)}
+            aria-hidden={tab.tabId !== activeTabId}
+            className={cn(
+              'absolute inset-0 size-full border-0 bg-white',
+              tab.tabId !== activeTabId && 'pointer-events-none opacity-0',
+            )}
+            aria-label={t('browserTask.title')}
+          />
+        ))}
+      </div>
     </div>
   );
 }

@@ -1120,7 +1120,7 @@ function ToolDetail({ sid, tool, rowIds }: { sid: string; tool: ToolState; rowId
         preview={tool.preview}
         path={tool.path ?? ''}
         sid={sid}
-        onOpenImage={(src) => void openFileRef(tool.path!, undefined, src)}
+        onOpenImage={tool.path ? (src) => void openFileRef(tool.path!, undefined, src) : undefined}
       />
     );
   if (tool.kind === 'bash') return <TermOutput cmd={tool.cmd} dir={tool.dir} out={tool.output ?? ''} />;

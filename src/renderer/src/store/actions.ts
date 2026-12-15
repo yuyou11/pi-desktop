@@ -2722,62 +2722,6 @@ export async function importCliSession() {
   }
 }
 
-/** Import conversations from a DeepSeek chat-history export as Chat sessions. */
-export async function importDeepSeekHistory() {
-  // The archive is read by the host that runs the conversations; a remote one cannot see this disk.
-  if (getApp().remote) return void toast.warning(t('ds.remote'));
-  try {
-    const zip = await call('deepseek:pick');
-    if (!zip) return;
-    const summary = await call('deepseek:scan', zip);
-    if (!summary.chats.some((chat) => !chat.imported)) {
-      toast.info(t('ds.importedNone'));
-      return;
-    }
-    const metas = await dialogs.chatImport('deepseek', zip, summary);
-    setApp((st) => void (st.chatImport = null));
-    if (!metas?.length) return;
-    setApp((st) => {
-      for (const meta of metas) {
-        st.sessions[meta.id] ??= emptySession(meta);
-        if (st.sessions[meta.id]) st.sessions[meta.id].meta = meta;
-      }
-    });
-    toast.success(t('ds.imported', { count: metas.length }));
-    await openSession(metas[0].id);
-  } catch (err) {
-    fail(err);
-  }
-}
-
-/** Import conversations from a Cherry Studio backup or database as Chat sessions. */
-export async function importCherryHistory() {
-  // The backup is read by the host that runs the conversations; a remote one cannot see this disk.
-  if (getApp().remote) return void toast.warning(t('cherry.remote'));
-  try {
-    const path = await call('cherry:pick');
-    if (!path) return;
-    const summary = await call('cherry:scan', path);
-    if (!summary.chats.some((chat) => !chat.imported)) {
-      toast.info(t('ds.importedNone'));
-      return;
-    }
-    const metas = await dialogs.chatImport('cherry', path, summary);
-    setApp((st) => void (st.chatImport = null));
-    if (!metas?.length) return;
-    setApp((st) => {
-      for (const meta of metas) {
-        st.sessions[meta.id] ??= emptySession(meta);
-        if (st.sessions[meta.id]) st.sessions[meta.id].meta = meta;
-      }
-    });
-    toast.success(t('ds.imported', { count: metas.length }));
-    await openSession(metas[0].id);
-  } catch (err) {
-    fail(err);
-  }
-}
-
 /** Save what the Projects page edits; the list the host answers with replaces the one in the store. */
 export async function updateWorkProject(path: string, patch: WorkProjectPatch) {
   try {

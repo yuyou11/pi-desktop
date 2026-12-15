@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createAssistantMessageEventStream, type AssistantMessage } from '@earendil-works/pi-ai';
+import { createAssistantMessageEventStream, InMemoryModelsStore, type AssistantMessage } from '@earendil-works/pi-ai';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { opencodeGoProvider } from '../src/agent/opencode-go-catalog';
 import { opencodeSessionValue } from '../src/agent/request-hook/opencode';
 import { recordRequests } from '../src/agent/request-hook/hook';
 import { RequestLog } from '../src/agent/request-hook/log';
@@ -72,6 +73,7 @@ describe('OpenCode Go catalog', () => {
       contextWindow: 1000000,
       maxTokens: 384000,
       reasoning: true,
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
       input: ['text', 'image'],
       cost: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
       source: 'endpoint',
@@ -127,6 +129,93 @@ describe('OpenCode Go catalog', () => {
     expect(gateways.map(isOpencodeGoUrl)).toEqual([true, true, true, true]);
     const others = ['https://api.openai.com/v1', 'https://opencode.ai/', 'not a url', undefined];
     expect(others.map(isOpencodeGoUrl)).toEqual([false, false, false, false]);
+  });
+});
+
+describe('live OpenCode Go catalog refresh', () => {
+  const payload = {
+    object: 'list',
+    data: [
+      {
+        id: 'deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash 1214',
+        type: 'chat',
+        owned_by: 'opencode',
+        canonical_id: 'deepseek/deepseek-v4.1-flash-1214',
+        family: 'deepseek-flash',
+        modalities: { input: ['text', 'image/png'], output: ['text'] },
+        capabilities: { tools: { supported: true }, reasoning: { supported: true, effort: ['low', 'high', 'max'] } },
+        limit: { context: 1_000_000, output: 384_000 },
+        cost: { text: { input: { price: 0.15, cache: { read: 0.003 } }, output: { price: 0.6 } } },
+        api: {
+          'chat-completions': {
+            base_url: 'https://opencode.ai/inference/go/openai/v1',
+            compatibility: { reasoning_field: 'reasoning_content' },
+          },
+        },
+        recommended_api: 'chat-completions',
+      },
+      {
+        id: 'minimax-m4',
+        name: 'MiniMax M4',
+        type: 'chat',
+        owned_by: 'opencode',
+        canonical_id: 'minimax/MiniMax-M4',
+        family: 'minimax-m',
+        modalities: { input: ['text', 'image/png'], output: ['text'] },
+        capabilities: { reasoning: { supported: true, effort: ['low', 'medium', 'high', 'xhigh', 'max'] } },
+        limit: { context: 1_000_000, output: 262_144 },
+        cost: { text: { input: { price: 0.8, cache: { read: 0.05 } }, output: { price: 3.1 } } },
+        api: { 'chat-completions': { base_url: 'https://opencode.ai/inference/go/openai/v1' } },
+        recommended_api: 'chat-completions',
+      },
+    ],
+  };
+
+  it('replaces the bundled revision with the live catalog and keeps prior data on failure', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ocgo-live-'));
+    const authPath = path.join(dir, 'auth.json');
+    fs.writeFileSync(authPath, JSON.stringify({ 'opencode-go': { type: 'api_key', key: 'sk-test' } }));
+    const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
+    const runtime = await ModelRuntime.create({
+      authPath,
+      modelsPath: path.join(dir, 'models.json'),
+      modelsStore: new InMemoryModelsStore(),
+      refreshOnCreate: false,
+    });
+    let seenAuth: string | null = null;
+    let fail = false;
+    const fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seenAuth = new Headers(init?.headers).get('authorization');
+      if (fail) return new Response('unavailable', { status: 503 });
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof globalThis.fetch;
+    runtime.registerNativeProvider(opencodeGoProvider({ catalogUrl: 'https://opencode.test/models', fetch }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const first = await runtime.refresh({ providers: ['opencode-go'], allowNetwork: true, force: true });
+    expect(first.errors.size).toBe(0);
+    expect(seenAuth).toBe('Bearer sk-test');
+    expect(runtime.getModel('opencode-go', 'deepseek-v4.1-flash')).toMatchObject({
+      name: 'DeepSeek V4.1 Flash 1214',
+      compat: { thinkingFormat: 'deepseek', requiresReasoningContentOnAssistantMessages: true },
+      thinkingLevelMap: { off: null, low: 'low', high: 'high', max: 'max' },
+    });
+    expect(runtime.getModel('opencode-go', 'minimax-m4')).toMatchObject({
+      name: 'MiniMax M4',
+      contextWindow: 1_000_000,
+      maxTokens: 262_144,
+      reasoning: true,
+      thinkingLevelMap: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+    });
+    // A bundled model the live catalog no longer names keeps working.
+    expect(runtime.getModel('opencode-go', 'deepseek-v4-pro')).toBeDefined();
+
+    fail = true;
+    const second = await runtime.refresh({ providers: ['opencode-go'], allowNetwork: true, force: true });
+    expect(second.errors.has('opencode-go')).toBe(true);
+    expect(runtime.getModel('opencode-go', 'deepseek-v4.1-flash')?.name).toBe('DeepSeek V4.1 Flash 1214');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 

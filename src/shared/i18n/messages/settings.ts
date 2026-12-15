@@ -8,8 +8,16 @@ export const settings = defineMessages({
   'settings.section.models': { en: 'Models', zh: '模型管理' },
   'settings.section.projects': { en: 'Projects & folders', zh: '项目与文件夹' },
   'settings.section.remote': { en: 'Remote', zh: '远程' },
+  'settings.section.data': { en: 'Data', zh: '数据' },
   'settings.section.storage': { en: 'Object storage', zh: '对象存储' },
   'settings.section.about': { en: 'About', zh: '关于' },
+
+  'settings.data.sub': {
+    en: 'Import conversation history from other apps.',
+    zh: '从其他应用导入对话历史。',
+  },
+  'settings.data.import': { en: 'Import chat history', zh: '导入对话历史' },
+  'settings.data.importing': { en: 'Importing…', zh: '导入中…' },
 
   'profile.title': { en: 'About you', zh: '关于我' },
   'profile.sub': {
