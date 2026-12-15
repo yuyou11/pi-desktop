@@ -14,14 +14,18 @@ import {
   DefaultResourceLoader,
   parseFrontmatter,
   SettingsManager,
+  type LoadedMcpConfig,
 } from '@earendil-works/pi-coding-agent';
-import { DEFAULT_MCP_EXPOSURE, MCP_EXPOSURES } from '@shared/protocol';
+import { DEFAULT_MCP_EXPOSURE, MCP_EXPOSURES, MCP_PROTOCOLS } from '@shared/protocol';
 import { PLUGIN_RESOURCE_KINDS } from '@shared/protocol';
 import type {
   ConnectorDraft,
   ConnectorInfo,
+  ConnectorTool,
   CustomizeCatalog,
   CustomizeScope,
+  McpExposure,
+  McpProtocol,
   PluginInfo,
   PluginResource,
   PluginResourceKind,
@@ -41,6 +45,8 @@ export interface CustomizeEnv {
   projectTrusted: boolean;
   /** The user declined the offer to import Claude Code's skills. */
   claudeSkillsDeclined: boolean;
+  /** Tools currently offered by a server in connected sessions (or the last tools Pi Desktop saved). */
+  mcpTools?: (server: string) => ConnectorTool[];
 }
 
 /** Same home folder pi uses to find `~/.agents/skills`. */
@@ -322,39 +328,82 @@ export function readCustomizeFile(file: string): string {
 
 // ------------------------------------------------------------ connectors (MCP servers)
 
-function collectConnectors(env: CustomizeEnv): ConnectorInfo[] {
-  const cache = readJson(path.join(env.agentDir, 'mcp-cache.json')).servers ?? {};
-  const out: ConnectorInfo[] = [];
-  const scopes: ('user' | 'project')[] = env.project ? ['user', 'project'] : ['user'];
-  for (const scope of scopes) {
-    const servers = readJson(mcpFile(env, scope)).mcpServers;
-    if (!servers || typeof servers !== 'object') continue;
-    for (const [name, raw] of Object.entries<any>(servers)) {
-      if (!raw || typeof raw !== 'object') continue;
-      const http = typeof raw.url === 'string';
-      const stdio = typeof raw.command === 'string';
-      // A project entry without command/url only overrides a user entry; it is not a server of its own.
-      if (!http && !stdio) continue;
-      out.push({
-        name,
-        scope,
-        transport: http ? 'http' : 'stdio',
-        target: http ? raw.url : [raw.command, ...(Array.isArray(raw.args) ? raw.args : [])].join(' '),
-        command: stdio ? raw.command : undefined,
-        args: stdio && Array.isArray(raw.args) ? raw.args.map(String) : undefined,
-        url: http ? raw.url : undefined,
-        pairs: Object.entries<any>((http ? raw.headers : raw.env) ?? {}).map(
-          ([k, v]) => `${k}${http ? ': ' : '='}${v}`,
-        ),
-        description: typeof raw.description === 'string' ? raw.description : undefined,
-        enabled: raw.enabled !== false,
-        exposure: MCP_EXPOSURES.includes(raw.exposure) ? raw.exposure : DEFAULT_MCP_EXPOSURE,
-        tools: (cache[name]?.tools ?? []).map((t: any) => ({
-          name: String(t.name),
-          description: String(t.description ?? ''),
-        })),
-      });
+type RawServer = Record<string, any>;
+const isRecord = (value: unknown): value is RawServer => !!value && typeof value === 'object' && !Array.isArray(value);
+/** A project entry without an endpoint only overrides the global server's settings. */
+const OVERRIDE_KEYS = ['enabled', 'exposure', 'toolExposure'] as const;
+const hasEndpoint = (raw: RawServer) => typeof raw.url === 'string' || typeof raw.command === 'string';
+const isOverrideEntry = (raw: RawServer) =>
+  raw.command === undefined && raw.url === undefined && raw.type === undefined;
+
+interface EffectiveConnector {
+  name: string;
+  scope: 'user' | 'project';
+  config: RawServer;
+  overridden: boolean;
+}
+
+/** The servers pi loads: project entries replace global ones, bare entries override settings. */
+function effectiveConnectors(env: CustomizeEnv): EffectiveConnector[] {
+  const out = new Map<string, EffectiveConnector>();
+  const userServers = readJson(mcpFile(env, 'user')).mcpServers;
+  if (isRecord(userServers)) {
+    for (const [name, raw] of Object.entries(userServers)) {
+      if (isRecord(raw) && hasEndpoint(raw)) out.set(name, { name, scope: 'user', config: raw, overridden: false });
     }
+  }
+  if (!env.project) return [...out.values()];
+  const projectServers = readJson(mcpFile(env, 'project')).mcpServers;
+  if (!isRecord(projectServers)) return [...out.values()];
+  for (const [name, raw] of Object.entries(projectServers)) {
+    if (!isRecord(raw)) continue;
+    if (isOverrideEntry(raw)) {
+      const base = out.get(name);
+      if (!base || base.scope !== 'user') continue;
+      const merged = { ...base.config };
+      for (const key of OVERRIDE_KEYS) if (key in raw) merged[key] = raw[key];
+      out.set(name, { ...base, config: merged, overridden: true });
+    } else if (hasEndpoint(raw)) {
+      out.set(name, { name, scope: 'project', config: raw, overridden: false });
+    }
+  }
+  return [...out.values()];
+}
+
+/** Effective MCP servers for a project, without loading skills, plugins or prompts. */
+export function connectors(env: CustomizeEnv): ConnectorInfo[] {
+  const out: ConnectorInfo[] = [];
+  for (const { name, scope, config: raw, overridden } of effectiveConnectors(env)) {
+    const http = typeof raw.url === 'string';
+    const stdio = typeof raw.command === 'string';
+    const toolExposure = isRecord(raw.toolExposure)
+      ? Object.fromEntries(
+          Object.entries(raw.toolExposure).filter((entry): entry is [string, McpExposure] =>
+            (MCP_EXPOSURES as readonly string[]).includes(entry[1]),
+          ),
+        )
+      : undefined;
+    out.push({
+      name,
+      scope,
+      overridden,
+      transport: http ? 'http' : 'stdio',
+      target: http ? raw.url : [raw.command, ...(Array.isArray(raw.args) ? raw.args : [])].join(' '),
+      command: stdio ? raw.command : undefined,
+      args: stdio && Array.isArray(raw.args) ? raw.args.map(String) : undefined,
+      url: http ? raw.url : undefined,
+      pairs: Object.entries<any>((http ? raw.headers : raw.env) ?? {}).map(([k, v]) => `${k}${http ? ': ' : '='}${v}`),
+      description: typeof raw.description === 'string' ? raw.description : undefined,
+      enabled: raw.enabled !== false,
+      exposure: MCP_EXPOSURES.includes(raw.exposure) ? raw.exposure : DEFAULT_MCP_EXPOSURE,
+      ...(typeof raw.timeout === 'number' ? { timeout: raw.timeout } : {}),
+      ...(MCP_PROTOCOLS.includes(raw.protocol) ? { protocol: raw.protocol as McpProtocol } : {}),
+      ...(stdio && typeof raw.cwd === 'string' ? { cwd: raw.cwd } : {}),
+      ...(toolExposure && Object.keys(toolExposure).length ? { toolExposure } : {}),
+      ...(http && typeof raw.auth?.provider === 'string' ? { auth: { provider: raw.auth.provider } } : {}),
+      ...(http && isRecord(raw.oauth) ? { oauth: raw.oauth } : {}),
+      tools: env.mcpTools?.(name) ?? [],
+    });
   }
   return out;
 }
@@ -364,51 +413,168 @@ const splitPair = (line: string, sep: string): [string, string] | null => {
   return i > 0 ? [line.slice(0, i).trim(), line.slice(i + 1).trim()] : null;
 };
 
-export function saveConnector(env: CustomizeEnv, draft: ConnectorDraft) {
+export function saveConnector(env: CustomizeEnv, draft: ConnectorDraft): Promise<CustomizeCatalog> {
   const name = draft.name.trim();
   if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(tr('ag.nameRuleShort'));
   const file = mcpFile(env, draft.scope);
   const config = readJson(file);
-  const servers: Record<string, any> =
-    config.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {};
+  const servers: Record<string, RawServer> = isRecord(config.mcpServers) ? config.mcpServers : {};
   const key = (n: string) => n.replace(/-/g, '_').toLowerCase();
-  const clash = Object.keys(servers).find((n) => key(n) === key(name) && n !== (draft.originalName ?? ''));
+  const otherFile =
+    draft.scope === 'user' && env.project
+      ? mcpFile(env, 'project')
+      : draft.scope === 'project'
+        ? mcpFile(env, 'user')
+        : null;
+  const otherServers = otherFile ? readJson(otherFile).mcpServers : undefined;
+  const names = [...Object.keys(servers), ...(isRecord(otherServers) ? Object.keys(otherServers) : [])];
+  const clash = names.find((n) => n !== name && n !== (draft.originalName ?? '') && key(n) === key(name));
   if (clash) throw new Error(tr('ag.connectorExists', { name: clash }));
   const previous = draft.originalName ? servers[draft.originalName] : undefined;
-  const entry: Record<string, any> = {};
+  const previousIsHttp = isRecord(previous) && typeof previous.url === 'string';
+  // Start from the stored entry so fields this form does not edit (protocol, unknown future keys) survive.
+  const entry: RawServer = isRecord(previous) ? { ...previous } : {};
+  const fromPairs = (sep: string) =>
+    Object.fromEntries((draft.pairs ?? []).map((l) => splitPair(l, sep)).filter((p): p is [string, string] => !!p));
   if (draft.transport === 'http') {
     const url = draft.url?.trim() ?? '';
     if (!/^https?:\/\//i.test(url)) throw new Error(tr('ag.needHttpUrl'));
     entry.url = url;
-    const headers = Object.fromEntries(
-      (draft.pairs ?? []).map((l) => splitPair(l, ':')).filter((p): p is [string, string] => !!p),
-    );
+    for (const k of ['command', 'args', 'env', 'cwd']) delete entry[k];
+    if (!previousIsHttp) {
+      delete entry.type;
+      delete entry.auth;
+      delete entry.oauth;
+    }
+    const headers = fromPairs(':');
     if (Object.keys(headers).length) entry.headers = headers;
-    // Keep what the form does not edit (OAuth settings and the like).
-    for (const k of ['auth', 'oauth']) if (previous?.[k]) entry[k] = previous[k];
+    else delete entry.headers;
+    if (draft.auth !== undefined) {
+      const provider = draft.auth?.provider?.trim();
+      if (provider) entry.auth = { provider };
+      else delete entry.auth;
+    }
+    if (draft.oauth !== undefined) {
+      if (draft.oauth === null) delete entry.oauth;
+      else if (isRecord(draft.oauth)) entry.oauth = draft.oauth;
+      else throw new Error(tr('ag.badOAuth'));
+    }
+    if (draft.scope === 'project' && entry.auth) throw new Error(tr('ag.authGlobalOnly'));
   } else {
     const command = draft.command?.trim() ?? '';
     if (!command) throw new Error(tr('ag.needCommand'));
     entry.command = command;
     if (draft.args?.length) entry.args = draft.args;
-    const env_ = Object.fromEntries(
-      (draft.pairs ?? []).map((l) => splitPair(l, '=')).filter((p): p is [string, string] => !!p),
-    );
+    else delete entry.args;
+    for (const k of ['url', 'headers', 'auth', 'oauth']) delete entry[k];
+    if (previousIsHttp) delete entry.type;
+    const env_ = fromPairs('=');
     if (Object.keys(env_).length) entry.env = env_;
-    if (previous?.cwd) entry.cwd = previous.cwd;
+    else delete entry.env;
+    if (draft.cwd !== undefined) {
+      if (draft.cwd === null || !draft.cwd.trim()) delete entry.cwd;
+      else entry.cwd = draft.cwd.trim();
+    }
   }
   if (draft.description?.trim()) entry.description = draft.description.trim();
+  else delete entry.description;
   // The default is left out of the file, like pi's own config.
-  if (draft.exposure && draft.exposure !== DEFAULT_MCP_EXPOSURE) entry.exposure = draft.exposure;
-  else if (!draft.exposure && previous?.exposure !== undefined) entry.exposure = previous.exposure;
-  for (const k of ['enabled', 'toolExposure', 'timeout']) if (previous?.[k] !== undefined) entry[k] = previous[k];
+  if (draft.exposure !== undefined) {
+    if (draft.exposure === DEFAULT_MCP_EXPOSURE) delete entry.exposure;
+    else if (MCP_EXPOSURES.includes(draft.exposure)) entry.exposure = draft.exposure;
+  }
+  if (draft.timeout !== undefined) {
+    if (draft.timeout === null) delete entry.timeout;
+    else if (typeof draft.timeout === 'number' && Number.isFinite(draft.timeout) && draft.timeout > 0)
+      entry.timeout = draft.timeout;
+    else throw new Error(tr('ag.badTimeout'));
+  }
+  if (draft.protocol !== undefined) {
+    if (draft.protocol === null || draft.protocol === 'auto') delete entry.protocol;
+    else if (MCP_PROTOCOLS.includes(draft.protocol)) entry.protocol = draft.protocol;
+    else throw new Error(tr('ag.badProtocol'));
+  }
+  if (draft.toolExposure !== undefined) {
+    if (draft.toolExposure === null) delete entry.toolExposure;
+    else if (isRecord(draft.toolExposure)) {
+      const map: Record<string, McpExposure> = {};
+      for (const [tool, value] of Object.entries(draft.toolExposure)) {
+        if (!tool.trim()) continue;
+        if (!(MCP_EXPOSURES as readonly string[]).includes(value as string))
+          throw new Error(tr('ag.badToolExposure', { tool }));
+        map[tool.trim()] = value;
+      }
+      if (Object.keys(map).length) entry.toolExposure = map;
+      else delete entry.toolExposure;
+    } else throw new Error(tr('ag.badToolExposure', { tool: '' }));
+  }
   if (draft.originalName && draft.originalName !== name) delete servers[draft.originalName];
   servers[name] = entry;
   writeJson(file, { ...config, mcpServers: servers });
+  // A project override inherits exposure/toolExposure changes made to the global entry.
+  if (draft.scope === 'user' && env.project) {
+    const projectFile = mcpFile(env, 'project');
+    const projectConfig = readJson(projectFile);
+    const projectServers: Record<string, RawServer> | undefined = isRecord(projectConfig.mcpServers)
+      ? projectConfig.mcpServers
+      : undefined;
+    if (projectServers) {
+      let changed = false;
+      const original = draft.originalName;
+      if (
+        original &&
+        original !== name &&
+        isRecord(projectServers[original]) &&
+        isOverrideEntry(projectServers[original]) &&
+        !projectServers[name]
+      ) {
+        projectServers[name] = projectServers[original];
+        delete projectServers[original];
+        changed = true;
+      }
+      const override = projectServers[name];
+      if (isRecord(override) && isOverrideEntry(override)) {
+        if (draft.exposure !== undefined && 'exposure' in override) {
+          delete override.exposure;
+          changed = true;
+        }
+        if (draft.toolExposure !== undefined && 'toolExposure' in override) {
+          delete override.toolExposure;
+          changed = true;
+        }
+        if (Object.keys(override).length === 0) {
+          delete projectServers[name];
+          changed = true;
+        }
+      }
+      if (changed) writeJson(projectFile, projectConfig);
+    }
+  }
   return catalog(env);
 }
 
-export function setConnectorEnabled(env: CustomizeEnv, name: string, scope: 'user' | 'project', enabled: boolean) {
+export function setConnectorEnabled(
+  env: CustomizeEnv,
+  name: string,
+  scope: 'user' | 'project',
+  enabled: boolean,
+): Promise<CustomizeCatalog> {
+  if (scope === 'user' && env.project) {
+    const userEntry = readJson(mcpFile(env, 'user')).mcpServers?.[name];
+    const projectFile = mcpFile(env, 'project');
+    const projectConfig = readJson(projectFile);
+    const override = projectConfig.mcpServers?.[name];
+    if (isRecord(userEntry) && isRecord(override) && isOverrideEntry(override)) {
+      const next: RawServer = { ...override };
+      const baseEnabled = userEntry.enabled !== false;
+      if (enabled === baseEnabled) delete next.enabled;
+      else next.enabled = enabled;
+      if (Object.keys(next).length === 0) delete projectConfig.mcpServers[name];
+      else projectConfig.mcpServers[name] = next;
+      writeJson(projectFile, projectConfig);
+      return catalog(env);
+    }
+  }
   const file = mcpFile(env, scope);
   const config = readJson(file);
   const entry = config.mcpServers?.[name];
@@ -419,12 +585,76 @@ export function setConnectorEnabled(env: CustomizeEnv, name: string, scope: 'use
   return catalog(env);
 }
 
-export function removeConnector(env: CustomizeEnv, name: string, scope: 'user' | 'project') {
+export function removeConnector(env: CustomizeEnv, name: string, scope: 'user' | 'project'): Promise<CustomizeCatalog> {
   const file = mcpFile(env, scope);
   const config = readJson(file);
   if (config.mcpServers?.[name]) delete config.mcpServers[name];
   writeJson(file, config);
+  if (scope === 'user' && env.project) {
+    const projectFile = mcpFile(env, 'project');
+    const projectConfig = readJson(projectFile);
+    const override = projectConfig.mcpServers?.[name];
+    if (isRecord(override) && isOverrideEntry(override)) {
+      delete projectConfig.mcpServers[name];
+      writeJson(projectFile, projectConfig);
+    }
+  }
   return catalog(env);
+}
+
+/** Remove the project override entry of a user-scoped server, making the global entry apply again. */
+export function clearConnectorOverride(env: CustomizeEnv, name: string): Promise<CustomizeCatalog> {
+  if (!env.project) throw new Error(tr('ag.needProject'));
+  const file = mcpFile(env, 'project');
+  const config = readJson(file);
+  const entry = config.mcpServers?.[name];
+  if (isRecord(entry) && isOverrideEntry(entry)) {
+    delete config.mcpServers[name];
+    writeJson(file, config);
+  }
+  return catalog(env);
+}
+
+/** Names of the effective MCP servers; disabled ones are left out when `enabledOnly` is set. */
+export function mcpServerNames(env: CustomizeEnv, options?: { enabledOnly?: boolean }): string[] {
+  return effectiveConnectors(env)
+    .filter((c) => !options?.enabledOnly || c.config.enabled !== false)
+    .map((c) => c.name);
+}
+
+/**
+ * Config for a subagent's MCP extension: only the servers the caller named (all when undefined),
+ * with codemode exposure turned into deferred because a subagent has tool_search but no codemode.
+ */
+export function subagentMcpConfig(env: CustomizeEnv, names?: readonly string[]): LoadedMcpConfig {
+  const wanted = names ? new Set(names) : null;
+  const servers: LoadedMcpConfig['servers'] = [];
+  for (const c of effectiveConnectors(env)) {
+    if (wanted && !wanted.has(c.name)) continue;
+    const raw: RawServer = { ...c.config };
+    const exposure = raw.exposure === 'codemode-deferred' ? 'codemode' : raw.exposure;
+    if (exposure === undefined || exposure === 'codemode') raw.exposure = 'deferred';
+    else if (exposure === 'direct' || exposure === 'deferred' || exposure === 'hidden') raw.exposure = exposure;
+    else raw.exposure = 'deferred';
+    if (isRecord(raw.toolExposure)) {
+      raw.toolExposure = Object.fromEntries(
+        Object.entries(raw.toolExposure).map(([tool, value]) => {
+          const next = value === 'codemode' || value === 'codemode-deferred' ? 'deferred' : value;
+          return [tool, (MCP_EXPOSURES as readonly string[]).includes(next) ? next : 'deferred'];
+        }),
+      );
+    }
+    const source = c.scope === 'project' ? mcpFile(env, 'project') : mcpFile(env, 'user');
+    servers.push({
+      name: c.name,
+      // SAFETY: entries come from mcp.json, which pi validates before loading.
+      config: raw as unknown as LoadedMcpConfig['servers'][number]['config'],
+      source,
+      scope: c.scope === 'project' ? 'project' : 'global',
+      ...(c.overridden ? { override: mcpFile(env, 'project') } : {}),
+    });
+  }
+  return { servers, errors: [] };
 }
 
 // ------------------------------------------------------------ plugins (pi packages)
@@ -680,7 +910,7 @@ export async function catalog(env: CustomizeEnv): Promise<CustomizeCatalog> {
   }));
   return {
     skills: collectSkills(env, loader.getSkills()),
-    connectors: collectConnectors(env),
+    connectors: connectors(env),
     plugins,
     prompts,
     dirs: {

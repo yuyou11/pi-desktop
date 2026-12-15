@@ -52,7 +52,7 @@ export const sidebar = defineMessages({
   'sidebar.noTasks': { en: 'No tasks yet', zh: '还没有任务' },
   'sidebar.toggleTheme': { en: 'Switch dark / light', zh: '切换深色 / 浅色' },
   'sidebar.activity': { en: 'Activity', zh: '活动' },
-  'sidebar.models': { en: 'Manage models…', zh: '模型管理…' },
+  'sidebar.mcp': { en: 'MCP services', zh: 'MCP 服务' },
   'sidebar.im': { en: 'IM control…', zh: 'IM 控制…' },
   'sidebar.settings': { en: 'Settings', zh: '设置' },
   'sidebar.linkConnecting': { en: 'Connecting…', zh: '连接中…' },

@@ -121,6 +121,24 @@ export const agent = defineMessages({
   },
   'ag.needCommand': { en: 'Enter the command to run', zh: '请填写要运行的命令' },
   'ag.connectorMissing': { en: 'Connector {name} not found', zh: '找不到连接器 {name}' },
+  'ag.badTimeout': {
+    en: 'Timeout must be a positive number of seconds',
+    zh: '超时必须为正数（秒）',
+  },
+  'ag.badProtocol': { en: 'Unsupported MCP protocol', zh: '不支持的 MCP 协议版本' },
+  'ag.badToolExposure': {
+    en: 'A tool exposure must be codemode, deferred, direct or hidden ({tool})',
+    zh: '工具调用方式必须是 codemode、deferred、direct 或 hidden（{tool}）',
+  },
+  'ag.badOAuth': { en: 'OAuth settings must be a JSON object', zh: 'OAuth 设置必须是 JSON 对象' },
+  'ag.authGlobalOnly': {
+    en: 'An auth provider can only be set on a user-level server',
+    zh: 'auth.provider 只能设置在用户级服务器上',
+  },
+  'ag.mcpNotAvailable': {
+    en: 'MCP server not configured or disabled: {names}. Enabled servers: {available}',
+    zh: 'MCP 服务器未配置或已停用：{names}。已启用的服务器：{available}',
+  },
   'ag.pluginNotFound': { en: 'Plugin not found: {source}', zh: '找不到插件：{source}' },
   'ag.needPackage': {
     en: 'Enter a package name or address, such as npm:pi-web-access or git:github.com/user/repo',

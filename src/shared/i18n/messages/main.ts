@@ -35,6 +35,8 @@ export const main = defineMessages({
   'main.youreHere': { en: 'You’re here!', zh: '你来啦！' },
 
   'page.customize': { en: 'Customize', zh: '自定义' },
+  'page.mcp': { en: 'MCP services', zh: 'MCP 服务' },
+  'mcp.back': { en: 'Back', zh: '返回' },
   'page.scheduled': { en: 'Scheduled', zh: '定时任务' },
   'page.archived': { en: 'Archived sessions', zh: '已归档的会话' },
   'page.activity': { en: 'Activity', zh: '活动' },

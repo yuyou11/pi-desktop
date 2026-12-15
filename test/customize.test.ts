@@ -5,11 +5,14 @@ import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   catalog,
+  clearConnectorOverride,
+  connectors,
   createSkill,
   deleteSkill,
   healPackages,
   importClaudeSkills,
   installSkillRepo,
+  mcpServerNames,
   pluginResources,
   removeSkillRepo,
   removeConnector,
@@ -17,6 +20,7 @@ import {
   setConnectorEnabled,
   setPluginResource,
   setSkillDisabled,
+  subagentMcpConfig,
   type CustomizeEnv,
 } from '../src/agent/customize';
 import { setActiveLocale } from '../src/shared/i18n/runtime';
@@ -119,6 +123,7 @@ describe('customize connectors', () => {
       pairs: ['Authorization: Bearer ${T}'],
     });
     expect((await c).connectors).toMatchObject([{ name: 'docs', transport: 'http', enabled: true }]);
+    expect(connectors(env)).toEqual((await catalog(env)).connectors);
     c = setConnectorEnabled(env, 'docs', 'user', false);
     expect((await c).connectors[0].enabled).toBe(false);
     c = saveConnector(env, {
@@ -143,6 +148,187 @@ describe('customize connectors', () => {
       Error,
     );
     expect(() => saveConnector(env, { name: 'ok', scope: 'user', transport: 'http', url: 'ftp://x' })).toThrow('http');
+  });
+
+  it('keeps fields the form does not edit and edits the advanced ones explicitly', async () => {
+    const file = path.join(env.agentDir, 'mcp.json');
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          raw: {
+            url: 'https://example.com/mcp',
+            headers: { Authorization: 'Bearer T' },
+            protocol: '2026-07-28',
+            timeout: 30,
+            oauth: { clientId: 'keep-me' },
+            toolExposure: { search: 'direct' },
+            futureField: { nested: true },
+          },
+        },
+      }),
+    );
+    await saveConnector(env, {
+      originalName: 'raw',
+      name: 'raw',
+      scope: 'user',
+      transport: 'http',
+      url: 'https://example.com/mcp2',
+      pairs: ['Authorization: Bearer U'],
+      description: 'Docs',
+    });
+    let saved = JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.raw;
+    expect(saved).toMatchObject({
+      url: 'https://example.com/mcp2',
+      headers: { Authorization: 'Bearer U' },
+      protocol: '2026-07-28',
+      timeout: 30,
+      oauth: { clientId: 'keep-me' },
+      toolExposure: { search: 'direct' },
+      futureField: { nested: true },
+      description: 'Docs',
+    });
+
+    await saveConnector(env, {
+      originalName: 'raw',
+      name: 'raw',
+      scope: 'user',
+      transport: 'http',
+      url: 'https://example.com/mcp2',
+      pairs: [],
+      timeout: 12,
+      protocol: 'auto',
+      toolExposure: { search: 'hidden' },
+      oauth: { clientId: 'new' },
+      auth: { provider: 'github' },
+      description: '',
+    });
+    saved = JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.raw;
+    expect(saved.timeout).toBe(12);
+    expect(saved.protocol).toBeUndefined();
+    expect(saved.toolExposure).toEqual({ search: 'hidden' });
+    expect(saved.oauth).toEqual({ clientId: 'new' });
+    expect(saved.auth).toEqual({ provider: 'github' });
+    expect(saved.headers).toBeUndefined();
+    expect(saved.description).toBeUndefined();
+    expect(saved.futureField).toEqual({ nested: true });
+
+    await saveConnector(env, {
+      originalName: 'raw',
+      name: 'raw',
+      scope: 'user',
+      transport: 'http',
+      url: 'https://example.com/mcp2',
+      timeout: null,
+      protocol: null,
+      toolExposure: null,
+      oauth: null,
+      auth: null,
+    });
+    saved = JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.raw;
+    expect(saved.timeout).toBeUndefined();
+    expect(saved.toolExposure).toBeUndefined();
+    expect(saved.oauth).toBeUndefined();
+    expect(saved.auth).toBeUndefined();
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }));
+  });
+
+  it('applies project overrides, lists them once and manages them', async () => {
+    const userFile = path.join(env.agentDir, 'mcp.json');
+    const projectFile = path.join(env.project!, '.pi', 'mcp.json');
+    fs.mkdirSync(path.dirname(projectFile), { recursive: true });
+    try {
+      fs.writeFileSync(userFile, JSON.stringify({ mcpServers: { docs: { url: 'https://example.com/mcp' } } }));
+      fs.writeFileSync(
+        projectFile,
+        JSON.stringify({
+          mcpServers: {
+            docs: { enabled: false, exposure: 'direct' },
+            local: { command: 'node', args: ['s.js'] },
+          },
+        }),
+      );
+      let c = await catalog(env);
+      expect(c.connectors.find((x) => x.name === 'docs')).toMatchObject({
+        scope: 'user',
+        overridden: true,
+        enabled: false,
+        exposure: 'direct',
+      });
+      expect(c.connectors.find((x) => x.name === 'local')).toMatchObject({ scope: 'project' });
+
+      // Turning it on drops only the override's enabled key; exposure stays overridden.
+      c = await setConnectorEnabled(env, 'docs', 'user', true);
+      expect(c.connectors.find((x) => x.name === 'docs')).toMatchObject({
+        scope: 'user',
+        overridden: true,
+        enabled: true,
+        exposure: 'direct',
+      });
+      expect(JSON.parse(fs.readFileSync(projectFile, 'utf8')).mcpServers.docs).toEqual({ exposure: 'direct' });
+
+      // Clearing the override brings back the user-level settings.
+      c = await clearConnectorOverride(env, 'docs');
+      expect(c.connectors.find((x) => x.name === 'docs')).toMatchObject({
+        overridden: false,
+        enabled: true,
+        exposure: 'codemode',
+      });
+      expect(JSON.parse(fs.readFileSync(projectFile, 'utf8')).mcpServers.docs).toBeUndefined();
+
+      // A full project entry replaces the user-level server of the same name, without a duplicate row.
+      fs.writeFileSync(projectFile, JSON.stringify({ mcpServers: { docs: { url: 'https://example.org/mcp' } } }));
+      c = await catalog(env);
+      const effective = c.connectors.filter((x) => x.name === 'docs');
+      expect(effective).toHaveLength(1);
+      expect(effective[0]).toMatchObject({
+        scope: 'project',
+        overridden: false,
+        url: 'https://example.org/mcp',
+      });
+
+      c = await removeConnector(env, 'docs', 'project');
+      expect(c.connectors.find((x) => x.name === 'docs')).toMatchObject({
+        scope: 'user',
+        overridden: false,
+        url: 'https://example.com/mcp',
+      });
+    } finally {
+      fs.writeFileSync(userFile, JSON.stringify({ mcpServers: {} }));
+      fs.rmSync(projectFile, { force: true });
+    }
+  });
+
+  it('filters MCP servers for a subagent and maps codemode exposure to deferred', async () => {
+    const userFile = path.join(env.agentDir, 'mcp.json');
+    fs.writeFileSync(
+      userFile,
+      JSON.stringify({
+        mcpServers: {
+          docs: { url: 'https://example.com/mcp', toolExposure: { search: 'codemode', keep: 'hidden' } },
+          direct: { command: 'node', args: ['s.js'], exposure: 'direct' },
+          off: { url: 'https://example.com/off', enabled: false },
+        },
+      }),
+    );
+    try {
+      expect(mcpServerNames(env)).toEqual(['docs', 'direct', 'off']);
+      expect(mcpServerNames(env, { enabledOnly: true })).toEqual(['docs', 'direct']);
+
+      const only = subagentMcpConfig(env, ['docs']);
+      expect(only.servers.map((s) => s.name)).toEqual(['docs']);
+      expect(only.servers[0]!.config).toMatchObject({
+        url: 'https://example.com/mcp',
+        exposure: 'deferred',
+        toolExposure: { search: 'deferred', keep: 'hidden' },
+      });
+
+      const all = subagentMcpConfig(env);
+      expect(all.servers.map((s) => s.name)).toEqual(['docs', 'direct', 'off']);
+      expect(all.servers.find((s) => s.name === 'direct')!.config.exposure).toBe('direct');
+    } finally {
+      fs.writeFileSync(userFile, JSON.stringify({ mcpServers: {} }));
+    }
   });
 });
 

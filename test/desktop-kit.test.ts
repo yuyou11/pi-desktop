@@ -68,6 +68,19 @@ function load(
 }
 
 describe('Background tasks', () => {
+  it('passes the MCP servers the caller chose to the subagent', async () => {
+    const runSubagent = vi.fn<(run: Parameters<NonNullable<KitHost['runSubagent']>>[0]) => Promise<string>>(
+      async () => 'ok',
+    );
+    const kit = load({ runSubagent, mcpServers: () => ['docs', 'search'] });
+    await kit.execute('pidesk_task', {
+      description: 'Check docs',
+      prompt: 'Use the docs server.',
+      mcp: ['docs'],
+    });
+    expect(runSubagent).toHaveBeenCalledWith(expect.objectContaining({ mcp: ['docs'] }));
+  });
+
   it.each([undefined, false, true])('resumes a background subagent only when requested (%s)', async (resume) => {
     let finish!: (report: string) => void;
     const kit = load({

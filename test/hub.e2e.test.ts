@@ -612,6 +612,10 @@ describe('code sessions', { timeout: 120_000 }, () => {
       // Direct MCP tools are connected before the next model request.
       await driver.run(meta.id, '你好');
       expect(driver.hub.context(meta.id)!.items.some((item) => item.name === 'mcp__reload_test__probe')).toBe(true);
+      const catalog = await driver.hub.customize.list(project);
+      expect(catalog.connectors.find((c) => c.name === 'reload_test')?.tools).toEqual([
+        { name: 'probe', description: 'Reload probe' },
+      ]);
       fs.writeFileSync(config, JSON.stringify({ mcpServers: { reload_test: { ...connector, enabled: false } } }));
       await driver.hub.reload(meta.id);
       await driver.run(meta.id, '你好');
@@ -915,6 +919,107 @@ describe('code sessions', { timeout: 120_000 }, () => {
       expect.stringContaining('shared.txt'),
       expect.stringContaining('other.txt'),
     ]);
+  });
+
+  it('subagent: loads only the MCP servers the parent names', async () => {
+    const called: string[] = [];
+    const server = createServer(async (req, res) => {
+      if (req.method !== 'POST') {
+        res.writeHead(405).end();
+        return;
+      }
+      let text = '';
+      for await (const chunk of req) text += chunk;
+      const request = JSON.parse(text);
+      if (request.method === 'tools/call') called.push(String(request.params?.name ?? ''));
+      if (request.id === undefined) {
+        res.writeHead(202).end();
+        return;
+      }
+      const result =
+        request.method === 'initialize'
+          ? {
+              protocolVersion: request.params.protocolVersion,
+              capabilities: { tools: {} },
+              serverInfo: { name: 'subagent-mcp', version: '1.0.0' },
+            }
+          : request.method === 'tools/list'
+            ? {
+                tools: [
+                  {
+                    name: 'probe',
+                    description: 'Read probe',
+                    inputSchema: { type: 'object', properties: {} },
+                    annotations: { readOnlyHint: true },
+                  },
+                ],
+              }
+            : { content: [{ type: 'text', text: 'probe-ok' }] };
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+    const workDir = fs.mkdtempSync(path.join(tmp, 'subagent-mcp-'));
+    fs.mkdirSync(path.join(workDir, '.pi'), { recursive: true });
+    new ProjectTrustStore(agentDir).set(workDir, true);
+    fs.writeFileSync(
+      path.join(workDir, '.pi', 'mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          chosen: { url: `http://127.0.0.1:${address.port}/mcp` },
+          other: { url: `http://127.0.0.1:${address.port}/mcp` },
+        },
+      }),
+    );
+    const parent = fauxProvider({ provider: 'mcp-parent', models: [{ id: 'm' }] });
+    const child = fauxProvider({ provider: 'mcp-child', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(parent.provider);
+    driver.hub.models.registerNativeProvider(child.provider);
+    driver.hub.saveAgent({
+      name: 'mcp-reader',
+      description: 'Subagent MCP selection test',
+      body: 'Use the MCP probe and report.',
+      model: 'mcp-child/m',
+    });
+    const { id } = await driver.hub.create({
+      kind: 'work',
+      projectPath: workDir,
+      model: 'mcp-parent/m',
+      mode: 'default',
+      title: 'Subagent MCP',
+      autoName: false,
+    });
+    try {
+      parent.setResponses([
+        fauxAssistantMessage(
+          fauxToolCall('pidesk_task', {
+            description: 'Check MCP probe',
+            prompt: 'Load the probe tool and call it.',
+            subagent_type: 'mcp-reader',
+            mcp: ['chosen'],
+          }),
+          { stopReason: 'toolUse' },
+        ),
+        fauxAssistantMessage('Done.'),
+      ]);
+      child.setResponses([
+        fauxAssistantMessage(fauxToolCall('tool_search', { query: 'probe' }), { stopReason: 'toolUse' }),
+        fauxAssistantMessage(fauxToolCall('mcp__chosen__probe', {}), { stopReason: 'toolUse' }),
+        fauxAssistantMessage('Got probe-ok'),
+      ]);
+      const result = await driver.run(id, 'Delegate the MCP probe.');
+      const task = result.tools.find((tool) => tool.toolName === 'pidesk_task');
+      assert.equal(task?.isError, false, JSON.stringify(task?.result).slice(0, 600));
+      expect(task?.result?.details?.text).toContain('Got probe-ok');
+      expect(called).toContain('probe');
+    } finally {
+      await driver.hub.archive(id);
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    }
   });
 
   it('subagent: auto mode inherits the parent reviewer', async () => {

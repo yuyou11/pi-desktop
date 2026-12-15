@@ -54,6 +54,7 @@ export interface CustomizeHost {
   }): Promise<unknown>;
   setConnectorEnabled(name: string, scope: 'user' | 'project', enabled: boolean): Promise<unknown>;
   removeConnector(name: string, scope: 'user' | 'project'): Promise<unknown>;
+  clearConnectorOverride?(name: string): Promise<unknown>;
   installPlugin(source: string, scope: 'user' | 'project'): Promise<unknown>;
   removePlugin(source: string, scope: 'user' | 'project'): Promise<unknown>;
   /** Write a working plugin package into the app's own folder; the caller installs it. */

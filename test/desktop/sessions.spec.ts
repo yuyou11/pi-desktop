@@ -81,7 +81,7 @@ async function startSession(text: string) {
 async function composerCard(sendLabel: string) {
   const input = page.locator('textarea[data-composer-input]');
   const card = page.locator('.surface-flat').filter({ has: input });
-  const attachments = card.getByRole('button', { name: 'Add files', exact: true });
+  const attachments = card.getByRole('button', { name: 'Files and MCP services', exact: true });
   const model = card.locator('[data-shortcut=model]');
   const send = card.getByRole('button', { name: sendLabel, exact: true });
   await expect(attachments).toBeVisible();

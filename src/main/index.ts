@@ -368,6 +368,19 @@ interface WindowState {
   maximized: boolean;
 }
 
+/** Center a child window over the main window, kept inside that display's work area. */
+function centeredOnOwner(width: number, height: number): { x: number; y: number } | null {
+  if (!win || win.isDestroyed()) return null;
+  const owner = win.getBounds();
+  const area = screen.getDisplayMatching(owner).workArea;
+  const x = Math.round(owner.x + (owner.width - width) / 2);
+  const y = Math.round(owner.y + (owner.height - height) / 2);
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + Math.max(0, area.width - width))),
+    y: Math.max(area.y, Math.min(y, area.y + Math.max(0, area.height - height))),
+  };
+}
+
 /** The last size and position, if that spot is still on a connected display. */
 function savedWindowState(): WindowState | null {
   const s = store.get<WindowState | null>('windowState', null);
@@ -641,10 +654,14 @@ function createWindow() {
 
 function createSettingsWindow(section?: string) {
   const dark = isDark();
+  const width = 960;
+  const height = 720;
+  const position = centeredOnOwner(width, height) ?? {};
   settingsWin = new BrowserWindow({
     icon: WINDOW_ICON,
-    width: 960,
-    height: 720,
+    width,
+    height,
+    ...position,
     minWidth: 720,
     minHeight: 520,
     title: tr('settings.title'),

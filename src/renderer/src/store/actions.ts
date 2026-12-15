@@ -612,6 +612,7 @@ const noPage = (st: AppState) => {
   st.workProjects = false;
   st.personasPage = false;
   st.knowledgePage = false;
+  st.mcpPage = false;
   st.pluginPage = null;
 };
 
@@ -682,6 +683,22 @@ export function showKnowledge() {
     st.menu = null;
   });
   void loadKnowledge();
+}
+
+/** Open the MCP services page, reusing the connectors management UI. */
+export function showMcp() {
+  setApp((st) => {
+    noPage(st);
+    st.mcpPage = true;
+    st.menu = null;
+  });
+}
+
+/** Leave the MCP services page and go back to the conversation (or welcome) underneath. */
+export function closeMcp() {
+  setApp((st) => {
+    st.mcpPage = false;
+  });
 }
 
 /** Leave the manager page and go back to the conversation (or welcome) underneath. */

@@ -166,6 +166,7 @@ export function sessionHandlers(
     'agents:save': withHub((h, draft) => h.saveAgent(draft)),
     'agents:remove': withHub((h, name) => h.removeAgent(name)),
     'customize:list': withHub((h, project) => h.customize.list(project)),
+    'customize:connectors': withHub((h, project) => h.customize.connectors(project)),
     'customize:readFile': (file) => readCustomizeFile(file),
     'customize:skillSetDisabled': withHub((h, file, disabled, project) =>
       h.customize.setSkillDisabled(file, disabled, project),
@@ -181,6 +182,9 @@ export function sessionHandlers(
     ),
     'customize:connectorRemove': withHub((h, name, scope, project) =>
       h.customize.removeConnector(name, scope, project),
+    ),
+    'customize:connectorClearOverride': withHub((h, name, project) =>
+      h.customize.clearConnectorOverride(name, project),
     ),
     'customize:skillDelete': withHub((h, file, project) => h.customize.deleteSkill(file, project)),
     'customize:skillsFromGitRemove': withHub((h, repo, project) => h.customize.removeSkillRepo(repo, project)),

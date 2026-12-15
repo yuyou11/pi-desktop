@@ -6,9 +6,12 @@ import { toast } from 'sonner';
 import {
   DEFAULT_MCP_EXPOSURE,
   MCP_EXPOSURES,
+  MCP_PROTOCOLS,
   type ConnectorDraft,
   type ConnectorInfo,
   type CustomizeCatalog,
+  type McpExposure,
+  type McpProtocol,
 } from '@shared/protocol';
 import { Tip } from '@/components/common/Tip';
 import { Badge } from '@/components/ui/badge';
@@ -26,6 +29,9 @@ interface Props {
   catalog: CustomizeCatalog;
   project: string | null;
   onCatalog: (c: CustomizeCatalog) => void;
+  /** Page heading override, used by the standalone MCP services page. */
+  title?: string;
+  sub?: string;
 }
 
 const blank: ConnectorDraft = {
@@ -43,6 +49,20 @@ const blank: ConnectorDraft = {
 /** A command line the way a person types it: quoted parts stay together. */
 const splitArgs = (line: string) => [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 const joinArgs = (args: string[] = []) => args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
+const parseToolExposure = (text: string): Record<string, McpExposure> | null => {
+  const out: Record<string, McpExposure> = {};
+  for (const line of text.split('\n')) {
+    const value = line.trim();
+    if (!value) continue;
+    const i = value.indexOf('=');
+    if (i > 0) out[value.slice(0, i).trim()] = value.slice(i + 1).trim() as McpExposure;
+  }
+  return Object.keys(out).length ? out : null;
+};
+const joinToolExposure = (value?: Record<string, McpExposure> | null) =>
+  Object.entries(value ?? {})
+    .map(([tool, exposure]) => `${tool}=${exposure}`)
+    .join('\n');
 
 function ConnectorForm({
   project,
@@ -53,16 +73,47 @@ function ConnectorForm({
   const t = useT();
   const [draft, setDraft] = useState(initial);
   const [args, setArgs] = useState(joinArgs(initial.args));
+  const [timeout, setTimeout] = useState(initial.timeout !== undefined ? String(initial.timeout) : '');
+  const [protocol, setProtocol] = useState<McpProtocol>(initial.protocol ?? 'auto');
+  const [cwd, setCwd] = useState(initial.cwd ?? '');
+  const [toolExposure, setToolExposure] = useState(joinToolExposure(initial.toolExposure));
+  const [authProvider, setAuthProvider] = useState(initial.auth?.provider ?? '');
+  const [oauth, setOauth] = useState(initial.oauth ? JSON.stringify(initial.oauth, null, 2) : '');
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<ConnectorDraft>) => setDraft({ ...draft, ...patch });
   const http = draft.transport === 'http';
   const save = async () => {
     setBusy(true);
     try {
+      let oauthValue: Record<string, unknown> | null | undefined;
+      if (http) {
+        if (oauth.trim()) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(oauth);
+          } catch {
+            toast.error(t('connectors.badOAuth'));
+            return;
+          }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            toast.error(t('connectors.badOAuth'));
+            return;
+          }
+          oauthValue = parsed as Record<string, unknown>;
+        } else {
+          oauthValue = null;
+        }
+      }
       const body: ConnectorDraft = {
         ...draft,
         args: splitArgs(args),
         pairs: (draft.pairs ?? []).filter((l) => l.trim()),
+        timeout: timeout.trim() ? Number(timeout) : null,
+        protocol: protocol === 'auto' ? null : protocol,
+        cwd: http ? undefined : cwd.trim() ? cwd.trim() : null,
+        toolExposure: parseToolExposure(toolExposure),
+        auth: http ? (authProvider.trim() ? { provider: authProvider.trim() } : null) : undefined,
+        oauth: oauthValue,
       };
       onCatalog(await call('customize:connectorSave', body, project));
       toast.success(t('connectors.saved'));
@@ -146,6 +197,25 @@ function ConnectorForm({
                 placeholder="API_KEY=${MY_KEY}"
               />
             </Field>
+            <Field label={t('connectors.cwd')} hint={t('connectors.cwd.hint')}>
+              <Input value={cwd} onChange={(e) => setCwd(e.target.value)} spellCheck={false} />
+            </Field>
+          </>
+        )}
+        {http && (
+          <>
+            <Field label={t('connectors.auth')} hint={t('connectors.auth.hint')}>
+              <Input value={authProvider} onChange={(e) => setAuthProvider(e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label={t('connectors.oauth')} hint={t('connectors.oauth.hint')}>
+              <Textarea
+                value={oauth}
+                onChange={(e) => setOauth(e.target.value)}
+                rows={3}
+                className="font-mono text-xs"
+                spellCheck={false}
+              />
+            </Field>
           </>
         )}
         <Field label={t('connectors.descOptional')}>
@@ -153,6 +223,26 @@ function ConnectorForm({
             value={draft.description}
             onChange={(e) => set({ description: e.target.value })}
             placeholder="Search and read the product documentation"
+          />
+        </Field>
+        <Field label={t('connectors.protocol')} hint={t('connectors.protocol.hint')}>
+          <Segmented
+            value={protocol}
+            onChange={setProtocol}
+            options={MCP_PROTOCOLS.map((id) => ({ id, label: t(`connectors.protocol.${id}`) }))}
+          />
+        </Field>
+        <Field label={t('connectors.timeout')} hint={t('connectors.timeout.hint')}>
+          <Input type="number" min={1} value={timeout} onChange={(e) => setTimeout(e.target.value)} placeholder="60" />
+        </Field>
+        <Field label={t('connectors.toolExposure')} hint={t('connectors.toolExposure.hint')}>
+          <Textarea
+            value={toolExposure}
+            onChange={(e) => setToolExposure(e.target.value)}
+            rows={3}
+            className="font-mono text-xs"
+            spellCheck={false}
+            placeholder="search=direct"
           />
         </Field>
         <Field label={t('connectors.exposure')} hint={t('connectors.exposure.hint')}>
@@ -201,12 +291,14 @@ function ConnectorDetail({
   onEdit,
   onRemove,
   onToggle,
+  onClearOverride,
 }: {
   c: ConnectorInfo;
   onBack: () => void;
   onEdit: () => void;
   onRemove: () => void;
   onToggle: (on: boolean) => void;
+  onClearOverride: () => void;
 }) {
   const t = useT();
   return (
@@ -237,6 +329,14 @@ function ConnectorDetail({
         <div className="flex items-center gap-2">
           <Badge variant="secondary">{t(c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}</Badge>
           <Badge variant="secondary">{c.transport === 'http' ? 'HTTP' : 'stdio'}</Badge>
+          {c.overridden && (
+            <>
+              <Badge variant="secondary">{t('connectors.overridden')}</Badge>
+              <Button size="sm" variant="ghost" onClick={onClearOverride}>
+                {t('connectors.clearOverride')}
+              </Button>
+            </>
+          )}
         </div>
         <div className="mt-2 font-mono text-xs break-all text-muted-foreground">{c.target}</div>
       </div>
@@ -259,7 +359,7 @@ function ConnectorDetail({
   );
 }
 
-export function ConnectorsSection({ catalog, project, onCatalog }: Props) {
+export function ConnectorsSection({ catalog, project, onCatalog, title, sub }: Props) {
   const t = useT();
   const [open, setOpen] = useState<{ name: string; scope: 'user' | 'project' } | null>(null);
   const [form, setForm] = useState<ConnectorDraft | null>(null);
@@ -286,6 +386,12 @@ export function ConnectorsSection({ catalog, project, onCatalog }: Props) {
       pairs: current.pairs,
       description: current.description ?? '',
       exposure: current.exposure,
+      timeout: current.timeout,
+      protocol: current.protocol,
+      cwd: current.cwd,
+      toolExposure: current.toolExposure,
+      auth: current.auth,
+      oauth: current.oauth,
     });
     return (
       <ConnectorDetail
@@ -308,6 +414,7 @@ export function ConnectorsSection({ catalog, project, onCatalog }: Props) {
         onToggle={(on) =>
           void run(() => call('customize:connectorSetEnabled', current.name, current.scope, on, project))
         }
+        onClearOverride={() => void run(() => call('customize:connectorClearOverride', current.name, project))}
       />
     );
   }
@@ -315,8 +422,8 @@ export function ConnectorsSection({ catalog, project, onCatalog }: Props) {
   return (
     <>
       <Heading
-        title={t('connectors.title')}
-        sub={t('connectors.sub')}
+        title={title ?? t('connectors.title')}
+        sub={sub ?? t('connectors.sub')}
         tip={t('connectors.tip')}
         action={
           <Button size="sm" className="shrink-0" onClick={() => setForm({ ...blank })}>

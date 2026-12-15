@@ -105,6 +105,8 @@ export interface SubagentRun {
   prompt: string;
   /** Identity from `agents.ts`. */
   agent: string;
+  /** MCP servers this subagent may load; all configured servers when omitted. */
+  mcp?: string[];
   /** Only what the subagent needs, so a background run never touches a stale context. */
   ctx: Pick<ExtensionContext, 'cwd' | 'model'>;
   signal: AbortSignal | undefined;
@@ -161,6 +163,8 @@ export interface KitHost {
   rename?(title: string): void;
   /** The subagent identities to offer (built-in plus the user's); the built-ins when omitted. */
   agents?(): AgentType[];
+  /** Enabled MCP servers the parent knows, for the task tool's description. */
+  mcpServers?(): string[];
   /** Pushes the progress of a background task to the UI (its tool call has already returned). */
   taskUpdate?(update: TaskUpdate): void;
   /** Lets the UI stop a background task by its tool call id; returns the untrack function. */
@@ -1453,6 +1457,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
     const runSubagent = host.runSubagent;
     if (runSubagent) {
       const agents = host.agents?.() ?? AGENT_TYPES;
+      const mcpServers = host.mcpServers?.() ?? [];
       pi.registerTool({
         name: 'pidesk_task',
         exposure: 'model-only',
@@ -1479,6 +1484,13 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 'For background runs: resume the model when the report arrives (default true); false only records the report',
             }),
           ),
+          mcp: Type.Optional(
+            Type.Array(Type.String(), {
+              description: mcpServers.length
+                ? `MCP servers to load for this subagent. Configured: ${mcpServers.join(', ')}. Omit to load all configured servers, or pass [] to load none.`
+                : 'MCP servers to load for this subagent; none are configured.',
+            }),
+          ),
         }),
         annotations: { readOnlyHint: true },
         async execute(id, params, signal, onUpdate, ctx) {
@@ -1491,6 +1503,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
               id,
               prompt: params.prompt,
               agent: params.subagent_type ?? DEFAULT_AGENT,
+              mcp: params.mcp,
               ctx: { cwd: ctx.cwd, model: ctx.model },
               signal: undefined,
               onProgress: (next, live) => {
@@ -1560,6 +1573,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             id,
             prompt: params.prompt,
             agent: params.subagent_type ?? DEFAULT_AGENT,
+            mcp: params.mcp,
             ctx,
             signal,
             onProgress: (next, live) => {

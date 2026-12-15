@@ -571,7 +571,7 @@ test('Radix menus and overlays skip their transitions and still unmount under re
   await expect(overlay).toHaveCount(0);
 
   // Tooltip: the composer's attachment button.
-  const attach = page.getByRole('button', { name: 'Add files' }).first();
+  const attach = page.getByRole('button', { name: 'Files and MCP services' }).first();
   await attach.hover();
   const tooltip = page.locator('[data-slot=tooltip-content]');
   await expect(tooltip).toBeVisible();

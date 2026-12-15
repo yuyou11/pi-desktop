@@ -43,6 +43,7 @@ import type {
   BashRunOptions,
   BashRunResult,
   ConnectorDraft,
+  ConnectorTool,
   PluginResource,
   PromptDraft,
   SkillDraft,
@@ -1281,6 +1282,7 @@ export class SessionHub {
         },
       },
       agents: () => loadAgents(appAgentsDir(this.opts.dataDir)),
+      mcpServers: () => this.mcpServerNames(live.id),
       get schedule(): ScheduleHost | undefined {
         const scheduler = hub.scheduler;
         if (!scheduler || !hub.storedSettings().aiSchedule) return undefined;
@@ -1307,6 +1309,7 @@ export class SessionHub {
           setConnectorEnabled: (name, scope, enabled) =>
             hub.afterChange('customize', () => c.setConnectorEnabled(name, scope, enabled, project)),
           removeConnector: (name, scope) => hub.afterChange('customize', () => c.removeConnector(name, scope, project)),
+          clearConnectorOverride: (name) => hub.afterChange('customize', () => c.clearConnectorOverride(name, project)),
           installPlugin: (source, scope) => hub.afterChange('customize', () => c.installPlugin(source, scope, project)),
           removePlugin: (source, scope) => hub.afterChange('customize', () => c.removePlugin(source, scope, project)),
           // The package lands in the app's own folder; installing it right after is the tool's job.
@@ -1668,7 +1671,39 @@ export class SessionHub {
       project: dir,
       projectTrusted: !!dir && (!hasTrustRequiringProjectResources(dir) || this.trust.get(dir) === true),
       claudeSkillsDeclined: this.store.get<boolean>(CLAUDE_SKILLS_DECLINED, false),
+      mcpTools: (server) => this.mcpToolList(server),
     };
+  }
+
+  /** MCP tools a server offers: from connected sessions, falling back to the last tools seen. */
+  private mcpToolList(server: string): ConnectorTool[] {
+    const namespace = `mcp__${server.replace(/-/g, '_')}`;
+    const prefix = `${namespace}__`;
+    const found = new Map<string, ConnectorTool>();
+    for (const live of this.live.values()) {
+      for (const tool of live.runtime.session.getAllTools()) {
+        if (tool.exposure === 'hidden') continue;
+        if (tool.namespace?.name !== namespace && !tool.name.startsWith(prefix)) continue;
+        const name = tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name;
+        if (!found.has(name)) found.set(name, { name, description: tool.description ?? '' });
+      }
+    }
+    const cache = this.store.get<Record<string, ConnectorTool[]>>('mcpTools', {});
+    if (found.size) {
+      const next = [...found.values()];
+      if (JSON.stringify(cache[server] ?? null) !== JSON.stringify(next))
+        this.store.set('mcpTools', { ...cache, [server]: next });
+      return next;
+    }
+    return cache[server] ?? [];
+  }
+
+  /** Enabled MCP servers configured for the folder this session runs in. */
+  private mcpServerNames(id: string): string[] {
+    const cwd = this.live.get(id)?.runtime.session.sessionManager.getCwd() ?? this.meta(id).projectPath;
+    if (!cwd) return [];
+    const env = this.customizeEnv(cwd);
+    return customize.mcpServerNames(env.projectTrusted ? env : { ...env, project: null }, { enabledOnly: true });
   }
   /**
    * The desktop plugins of the configured packages. Only manifests and the on/off registry live here;
@@ -1693,6 +1728,7 @@ export class SessionHub {
   }
   customize = {
     list: (project: string | null) => customize.catalog(this.customizeEnv(project)),
+    connectors: (project: string | null) => customize.connectors(this.customizeEnv(project)),
     importClaudeSkills: (project: string | null) => customize.importClaudeSkills(this.customizeEnv(project)),
     dismissClaudeSkills: (project: string | null) => {
       this.store.set(CLAUDE_SKILLS_DECLINED, true);
@@ -1711,6 +1747,8 @@ export class SessionHub {
       customize.setConnectorEnabled(this.customizeEnv(project), name, scope, enabled),
     removeConnector: (name: string, scope: 'user' | 'project', project: string | null) =>
       customize.removeConnector(this.customizeEnv(project), name, scope),
+    clearConnectorOverride: (name: string, project: string | null) =>
+      customize.clearConnectorOverride(this.customizeEnv(project), name),
     deleteSkill: (file: string, project: string | null) => customize.deleteSkill(this.customizeEnv(project), file),
     removeSkillRepo: (repo: string, project: string | null) =>
       customize.removeSkillRepo(this.customizeEnv(project), repo),
@@ -1755,9 +1793,29 @@ export class SessionHub {
       const agents = loadAgents(appAgentsDir(this.opts.dataDir));
       const agent = agents.find((a) => a.name === run.agent) ?? agents[0];
       const kit: KitState = { mode: 'plan', profile: live.kit.profile, outputStyle: 'default', allowed: new Set() };
-      const settingsManager = SettingsManager.create(cwd, this.agentDir, {
-        projectTrusted: !hasTrustRequiringProjectResources(cwd) || this.trust.get(cwd) === true,
-      });
+      const projectTrusted = !hasTrustRequiringProjectResources(cwd) || this.trust.get(cwd) === true;
+      const settingsManager = SettingsManager.create(cwd, this.agentDir, { projectTrusted });
+      const mcpEnv: customize.CustomizeEnv = {
+        agentDir: this.agentDir,
+        project: projectTrusted ? cwd : null,
+        projectTrusted,
+        claudeSkillsDeclined: false,
+      };
+      let mcpNames: string[] | undefined;
+      if (run.mcp !== undefined) {
+        const requested = [...new Set(run.mcp.map((name) => String(name).trim()).filter(Boolean))];
+        const enabled = new Set(customize.mcpServerNames(mcpEnv, { enabledOnly: true }));
+        const missing = requested.filter((name) => !enabled.has(name));
+        if (missing.length)
+          throw new Error(
+            tr('ag.mcpNotAvailable', {
+              names: missing.join(', '),
+              available: [...enabled].join(', ') || '-',
+            }),
+          );
+        mcpNames = requested;
+      }
+      const mcpConfig = customize.subagentMcpConfig(mcpEnv, mcpNames);
       const resourceLoader = new DefaultResourceLoader({
         cwd,
         agentDir: this.agentDir,
@@ -1774,7 +1832,7 @@ export class SessionHub {
             ask: (request, signal) => this.ask(live, request, signal),
           }),
           createToolSearchExtension(),
-          createMcpExtension(),
+          createMcpExtension({ loadConfig: () => mcpConfig }),
         ],
         appendSystemPrompt: [agentPrompt(agent)],
       });

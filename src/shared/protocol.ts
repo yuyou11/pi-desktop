@@ -490,7 +490,10 @@ export interface ConnectorTool {
 }
 export interface ConnectorInfo {
   name: string;
+  /** Where the server is defined; a project override keeps the user definition as its scope. */
   scope: 'user' | 'project';
+  /** A project override entry in `.pi/mcp.json` adjusts this user-scoped server. */
+  overridden: boolean;
   transport: 'stdio' | 'http';
   /** Command line or URL, for display. */
   target: string;
@@ -503,7 +506,13 @@ export interface ConnectorInfo {
   description?: string;
   enabled: boolean;
   exposure: McpExposure;
-  /** Tools seen the last time the server connected (pi's mcp-cache). */
+  timeout?: number;
+  protocol?: McpProtocol;
+  cwd?: string;
+  toolExposure?: Record<string, McpExposure>;
+  auth?: { provider: string };
+  oauth?: Record<string, unknown>;
+  /** Tools seen in a connected session (kept in Pi Desktop's own cache). */
   tools: ConnectorTool[];
 }
 export interface ConnectorDraft {
@@ -519,6 +528,13 @@ export interface ConnectorDraft {
   pairs?: string[];
   description?: string;
   exposure?: McpExposure;
+  /** `null` clears a field; `undefined` leaves the stored value as it is. */
+  timeout?: number | null;
+  protocol?: McpProtocol | null;
+  cwd?: string | null;
+  toolExposure?: Record<string, McpExposure> | null;
+  auth?: { provider: string } | null;
+  oauth?: Record<string, unknown> | null;
 }
 export interface PluginInfo {
   source: string;
@@ -1218,6 +1234,9 @@ export type ShellSessionMode = (typeof SHELL_SESSION_MODES)[number];
 export const MCP_EXPOSURES = ['codemode', 'deferred', 'direct', 'hidden'] as const;
 export type McpExposure = (typeof MCP_EXPOSURES)[number];
 export const DEFAULT_MCP_EXPOSURE: McpExposure = 'codemode';
+/** MCP protocol revision to speak: auto detects it, `2026-07-28` skips the initialize handshake. */
+export const MCP_PROTOCOLS = ['auto', '2026-07-28'] as const;
+export type McpProtocol = (typeof MCP_PROTOCOLS)[number];
 /** How the next-message prediction picks its model. */
 export type SuggestionModelMode = 'auto' | 'session' | 'fixed';
 /** Default and maximum conversation depth of a prediction (number of messages). */
@@ -1630,6 +1649,8 @@ export interface Api {
   'agents:save'(draft: AgentDraft): AgentCatalog;
   'agents:remove'(name: string): AgentCatalog;
   'customize:list'(project: string | null): CustomizeCatalog;
+  /** Effective MCP servers of a project, without loading the rest of the customize catalog. */
+  'customize:connectors'(project: string | null): ConnectorInfo[];
   'customize:readFile'(file: string): string;
   'customize:skillSetDisabled'(file: string, disabled: boolean, project: string | null): CustomizeCatalog;
   'customize:skillCreate'(draft: SkillDraft, project: string | null): CustomizeCatalog;
@@ -1645,6 +1666,8 @@ export interface Api {
     project: string | null,
   ): CustomizeCatalog;
   'customize:connectorRemove'(name: string, scope: 'user' | 'project', project: string | null): CustomizeCatalog;
+  /** Drop a project override entry so the user-scoped server shows again. */
+  'customize:connectorClearOverride'(name: string, project: string | null): CustomizeCatalog;
   /** Copy the skills of a git repository into the personal skills folder (installing again updates them). */
   'customize:skillsFromGit'(repo: string, subdir: string, project: string | null): CustomizeCatalog;
   'customize:skillDelete'(file: string, project: string | null): CustomizeCatalog;
@@ -1862,6 +1885,7 @@ export const HOST_CHANNELS = [
   'agents:save',
   'agents:remove',
   'customize:list',
+  'customize:connectors',
   'customize:readFile',
   'customize:skillSetDisabled',
   'customize:skillCreate',
@@ -1872,6 +1896,7 @@ export const HOST_CHANNELS = [
   'customize:connectorSave',
   'customize:connectorSetEnabled',
   'customize:connectorRemove',
+  'customize:connectorClearOverride',
   'customize:skillsFromGit',
   'customize:skillDelete',
   'customize:skillsFromGitRemove',

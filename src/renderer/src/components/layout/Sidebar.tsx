@@ -15,7 +15,7 @@ import {
   GitPullRequestClosedIcon,
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
-  BrainIcon,
+  PlugZapIcon,
   ListChecksIcon,
   MessageCircleIcon,
   MessageSquarePlusIcon,
@@ -76,6 +76,7 @@ import {
   showArtifacts,
   showCustomize,
   showKnowledge,
+  showMcp,
   showPersonas,
   showPluginPage,
   showProjects,
@@ -1107,9 +1108,9 @@ function UserMenu() {
           <BookOpenIcon />
           {t('sidebar.knowledge')}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => call('settings:open', 'models')}>
-          <BrainIcon />
-          {t('sidebar.models')}
+        <DropdownMenuItem onSelect={showMcp}>
+          <PlugZapIcon />
+          {t('sidebar.mcp')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => call('settings:open', 'channels')}>
           <MessageCircleIcon />

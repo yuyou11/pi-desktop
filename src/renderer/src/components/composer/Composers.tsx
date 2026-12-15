@@ -48,7 +48,8 @@ import { useDrafts } from '@/store/drafts';
 import type { SessionView } from '@/store/types';
 import { bashRunning } from '@/store/transcript';
 import { Clawd, moodOf, PET_GROUND, PET_ZONE, type Mood } from './Clawd';
-import { ComposerInput, pickAttachments, type ComposerHandle } from './ComposerInput';
+import { AttachMenu } from './AttachMenu';
+import { ComposerInput, type ComposerHandle } from './ComposerInput';
 import { ComposerTodos } from './ComposerTodos';
 import { ContextRing, EffortMenu, FootButton, ModeMenu, ModelMenu } from './Menus';
 import { KnowledgeMenu } from './KnowledgeMenu';
@@ -417,7 +418,6 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
   const prefs = useApp((st) => st.prefs);
   const levels = useApp((st) => st.levels);
   const modelTarget = useShortcutTarget('model', t('shortcuts.model'));
-  const attachmentsTarget = useShortcutTarget('attachments', t('composer.addFilesRef'));
   const model = s ? s.model : prefs.model;
   const knowledgeDraftKey = !s && chat ? welcomeDraftKey() : undefined;
   const placeholder = s?.running
@@ -446,14 +446,7 @@ export function CodeComposer({ chat = false }: { chat?: boolean } = {}) {
         mood={s?.mood ?? 'idle'}
         leading={
           <>
-            <FootButton
-              {...attachmentsTarget}
-              aria-label={t('composer.addFiles')}
-              className="w-8 shrink-0 justify-center px-0"
-              onClick={pickAttachments}
-            >
-              <PlusIcon aria-hidden className="size-5" />
-            </FootButton>
+            <AttachMenu meta={s?.meta} />
             {s?.meta.kind === 'chat' || (!s && chat) ? (
               <ReadOnlyBadge />
             ) : (
@@ -517,25 +510,10 @@ export function WorkComposer() {
   const folder = prefs.workFolder;
   const folderTarget = useShortcutTarget('folder', folder || t('composer.tempWorkspaceTip'));
   const modelTarget = useShortcutTarget('model', t('shortcuts.model'));
-  const attachmentsTarget = useShortcutTarget('attachments', t('composer.addFiles'));
   const knowledgeDraftKey = session ? undefined : welcomeDraftKey();
   return (
     <div {...PET_ZONE} className="w-full">
-      <ComposerCard
-        placeholder={t('composer.workPlaceholder')}
-        mood="idle"
-        maxHeight={240}
-        leading={
-          <FootButton
-            {...attachmentsTarget}
-            aria-label={t('composer.addFiles')}
-            className="w-8 shrink-0 justify-center px-0"
-            onClick={pickAttachments}
-          >
-            <PlusIcon aria-hidden className="size-5" />
-          </FootButton>
-        }
-      >
+      <ComposerCard placeholder={t('composer.workPlaceholder')} mood="idle" maxHeight={240} leading={<AttachMenu />}>
         <ModelMenu
           model={prefs.model}
           trigger={

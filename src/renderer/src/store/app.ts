@@ -149,6 +149,8 @@ export interface AppState {
   personasPage: boolean;
   /** The knowledge-base manager replaces the conversation area while it is open. */
   knowledgePage: boolean;
+  /** The MCP services page replaces the conversation area while it is open. */
+  mcpPage: boolean;
   knowledge: {
     bases: KnowledgeBase[];
     model: KnowledgeModelStatus | null;
@@ -208,6 +210,7 @@ export const useApp = create<AppState>()(
     workProjects: false,
     personasPage: false,
     knowledgePage: false,
+    mcpPage: false,
     knowledge: { bases: [], model: null, progress: null, detailId: null, detail: null },
     personas: [],
     pluginPage: null,

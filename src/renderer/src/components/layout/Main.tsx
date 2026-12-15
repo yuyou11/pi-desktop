@@ -80,6 +80,7 @@ const loadWorkspace = () =>
 const Workspace = lazy(loadWorkspace);
 const preloadWorkspace = () => void loadWorkspace().catch(() => {});
 const CustomizePage = lazy(() => import('@/customize/CustomizePage').then((m) => ({ default: m.CustomizePage })));
+const McpPage = lazy(() => import('@/customize/McpPage').then((m) => ({ default: m.McpPage })));
 const ScheduledPage = lazy(() => import('@/scheduled/ScheduledPage').then((m) => ({ default: m.ScheduledPage })));
 const ActivityPage = lazy(() => import('@/activity/ActivityPage').then((m) => ({ default: m.ActivityPage })));
 const ArchivedPage = lazy(() => import('@/archived/ArchivedPage').then((m) => ({ default: m.ArchivedPage })));
@@ -758,6 +759,7 @@ export function Main() {
   const creating = useApp((st) => st.creating);
   const welcomeKind = useApp((st) => st.welcomeKind);
   const customize = useApp((st) => st.customize);
+  const mcpPage = useApp((st) => st.mcpPage);
   const scheduled = useApp((st) => st.scheduled);
   const archived = useApp((st) => st.archived);
   const activity = useApp((st) => st.activity);
@@ -772,26 +774,30 @@ export function Main() {
   const pluginTitle = plugins
     .find((p) => p.id === pluginId)
     ?.contributions.pages.find((p) => p.id === pluginPageId)?.title;
-  const title = customize
-    ? t('page.customize')
-    : scheduled
-      ? t('page.scheduled')
-      : archived
-        ? t('page.archived')
-        : activity
-          ? t('page.activity')
-          : artifacts
-            ? t('page.artifacts')
-            : projects
-              ? t('page.projects')
-              : personasPage
-                ? t('page.personas')
-                : knowledgePage
-                  ? t('page.knowledge')
-                  : pluginPage
-                    ? pluginTitle
-                    : undefined;
-  const page = customize ? (
+  const title = mcpPage
+    ? t('page.mcp')
+    : customize
+      ? t('page.customize')
+      : scheduled
+        ? t('page.scheduled')
+        : archived
+          ? t('page.archived')
+          : activity
+            ? t('page.activity')
+            : artifacts
+              ? t('page.artifacts')
+              : projects
+                ? t('page.projects')
+                : personasPage
+                  ? t('page.personas')
+                  : knowledgePage
+                    ? t('page.knowledge')
+                    : pluginPage
+                      ? pluginTitle
+                      : undefined;
+  const page = mcpPage ? (
+    <McpPage />
+  ) : customize ? (
     <CustomizePage />
   ) : scheduled ? (
     <ScheduledPage />
