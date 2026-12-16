@@ -204,7 +204,7 @@ export const agent = defineMessages({
   'ag.toolGrep': { en: 'Search by content', zh: '按内容搜索' },
   'ag.toolFind': { en: 'Find by file name', zh: '按文件名查找' },
   'ag.toolLs': { en: 'List a directory', zh: '列出目录' },
-  'ag.toolShell': { en: 'Run commands (read-only inside subagents)', zh: '运行命令（子代理里只读）' },
+  'ag.toolShell': { en: 'Run commands', zh: '运行命令' },
   'ag.waitTask': {
     en: 'Wait for the current task to finish before changing the conversation history',
     zh: '请等待当前任务完成后再调整对话历史',

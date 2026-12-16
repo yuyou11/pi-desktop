@@ -207,8 +207,8 @@ export const customize = defineMessages({
     zh: '描述决定何时选用，系统提示决定怎么做',
   },
   'agents.form.tip': {
-    en: 'Subagents are always read-only and never modify files.',
-    zh: '子代理始终只读，不会修改文件。',
+    en: "Subagents inherit the session's live permission mode, grants and auto review.",
+    zh: '子代理实时沿用会话的权限模式、授权和自动审查。',
   },
   'agents.name.hint': { en: 'Letters, digits, - and _', zh: '字母、数字、- 和 _' },
   'agents.description.hint': { en: 'What it is good at; shown to the model', zh: '擅长什么；展示给模型' },
@@ -218,8 +218,8 @@ export const customize = defineMessages({
   'agents.tools': { en: 'Tool allowlist', zh: '工具白名单' },
   'agents.tools.hint': { en: 'Name or pattern (e.g. mcp__*), then Enter', zh: '名称或模式（如 mcp__*），回车添加' },
   'agents.tools.tip': {
-    en: 'Empty uses the default read-only tools plus MCP tools; otherwise only the tools listed here are enabled. You can also pick from the list.',
-    zh: '留空则使用默认的只读工具并保留 MCP 工具；填写后只启用这里列出的工具。也可以从下拉里选。',
+    en: 'Empty uses the default tools plus MCP tools; otherwise only the tools listed here are enabled. You can also pick from the list.',
+    zh: '留空则使用默认工具并保留 MCP 工具；填写后只启用这里列出的工具。也可以从下拉里选。',
   },
   'agents.toolsPh': { en: 'Empty = default', zh: '留空 = 默认' },
   'agents.prompt': { en: 'System prompt', zh: '系统提示' },

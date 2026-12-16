@@ -674,7 +674,11 @@ function Thread({ sid }: { sid: string }) {
       <CodeComposer />
     </div>
   );
-  if (!tabs.length) return <div className="min-h-0 flex-1">{conversation}</div>;
+  // Keep the split mounted while the last tab closes, so its width can animate away like the
+  // header's hide button; `dock.render` drops it once that transition has ended.
+  // A hidden dock with tabs still open stays in the layout (like before), so restoring it does not
+  // remount the panels; only a finished close with no tabs left gives the space back.
+  if (!tabs.length && !dock.render) return <div className="min-h-0 flex-1">{conversation}</div>;
   return (
     <ResizablePanelGroup
       orientation="horizontal"

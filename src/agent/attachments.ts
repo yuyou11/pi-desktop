@@ -6,6 +6,7 @@ import path from 'node:path';
 import { convertToPng, resizeImage } from '@earendil-works/pi-coding-agent';
 import {
   base64Size,
+  formatMiB,
   LIMITS,
   rasterMime,
   validateAttachments,
@@ -153,8 +154,10 @@ async function readSource(source: unknown, remainingBytes: number): Promise<Sour
     try {
       const stat = await file.stat();
       if (!stat.isFile()) throw new Error('Only regular files can be attached, not folders or special files.');
-      if (stat.size > LIMITS.fileBytes) throw new Error('This file exceeds the 20 MiB attachment limit.');
-      if (stat.size > remainingBytes) throw new Error('These attachments exceed the 50 MiB total source limit.');
+      if (stat.size > LIMITS.fileBytes)
+        throw new Error(`This file exceeds the ${formatMiB(LIMITS.fileBytes)} attachment limit.`);
+      if (stat.size > remainingBytes)
+        throw new Error(`These attachments exceed the ${formatMiB(LIMITS.sourceBytes)} total source limit.`);
       const header = Buffer.alloc(Math.min(512, stat.size));
       await file.read(header, 0, header.length, 0);
       const mimeType = sniffImage(header);
@@ -188,7 +191,8 @@ async function readSource(source: unknown, remainingBytes: number): Promise<Sour
   if (typeof src.name !== 'string' || typeof src.mimeType !== 'string')
     throw new Error('An image source needs a name and MIME type.');
   const bytes = decodeBase64(src.data);
-  if (bytes.length > remainingBytes) throw new Error('These attachments exceed the 50 MiB total source limit.');
+  if (bytes.length > remainingBytes)
+    throw new Error(`These attachments exceed the ${formatMiB(LIMITS.sourceBytes)} total source limit.`);
   const mimeType = sniffImage(bytes);
   if (!mimeType)
     throw new Error(

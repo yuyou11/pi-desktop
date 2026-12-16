@@ -841,7 +841,7 @@ describe('code sessions', { timeout: 120_000 }, () => {
     expect(r.ui.some((u) => u.kind === 'permission')).toBe(true);
   });
 
-  it('subagent: the task tool runs an in-process read-only session and returns its report', async () => {
+  it('subagent: the task tool runs an in-process session and returns its report', async () => {
     const { meta } = await codeSession();
     const r = await driver.run(meta.id, '解释一下项目结构');
     const task = r.tools.find((t) => t.toolName === 'pidesk_task')!;
@@ -1061,7 +1061,14 @@ describe('code sessions', { timeout: 120_000 }, () => {
       fauxAssistantMessage('{"risk":"low","decision":"allow"}'),
       fauxAssistantMessage('Done.'),
     ]);
-    child.setResponses([read(outside), fauxAssistantMessage('The file was readable.')]);
+    const written = path.join(workDir, 'written-by-subagent.txt');
+    child.setResponses([
+      read(outside),
+      fauxAssistantMessage(fauxToolCall('write', { path: written, content: 'from the subagent' }), {
+        stopReason: 'toolUse',
+      }),
+      fauxAssistantMessage('The file was readable and the write succeeded.'),
+    ]);
     const answer = vi.fn<Answer>(() => ({ cancelled: true }));
 
     const result = await driver.run(id, 'Read the external file.', answer);
@@ -1069,7 +1076,8 @@ describe('code sessions', { timeout: 120_000 }, () => {
     const task = result.tools.find((tool) => tool.toolName === 'pidesk_task');
     expect(task?.isError).toBe(false);
     expect(task?.result?.details?.stats).toMatchObject({ reads: 1, failed: 0 });
-    expect(task?.result?.details?.text).toBe('The file was readable.');
+    expect(task?.result?.details?.text).toBe('The file was readable and the write succeeded.');
+    expect(fs.readFileSync(written, 'utf8')).toBe('from the subagent');
     expect(result.ui).toHaveLength(0);
     expect(answer).not.toHaveBeenCalled();
   });
@@ -1088,6 +1096,7 @@ describe('code sessions', { timeout: 120_000 }, () => {
           prompt: 'Return a plan for the date helper change.',
           subagent_type: 'test-planner',
           run_in_background: true,
+          wait_seconds: 30,
         }),
         { stopReason: 'toolUse' },
       ),

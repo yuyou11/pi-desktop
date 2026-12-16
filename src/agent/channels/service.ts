@@ -1,6 +1,7 @@
 // The IM bridge: one bot per channel, one chat bound to one session. A message is either a command
-// (see `./commands`) or a prompt for the bound session; the reply is the turn's final answer, not a
-// stream, because these channels are for control rather than for watching the agent work.
+// (see `./commands`) or a prompt for the bound session, creating a new session when none is bound or
+// the bound one is archived; the reply is the turn's final answer, not a stream, because these
+// channels are for control rather than for watching the agent work.
 import {
   CHANNEL_IDS,
   chatAllowed,
@@ -13,14 +14,24 @@ import {
   type ChannelsState,
 } from '@shared/channels';
 import { tr } from '@shared/i18n/runtime';
+import type { PresentedFile } from '@shared/presented';
 import { projectPathKey } from '@shared/project-path';
-import type { AgentMessage, HostEvent, SessionKind, SessionSummary, UiRequest } from '@shared/protocol';
+import {
+  PLAN_CHOICES,
+  type AgentMessage,
+  type HostEvent,
+  type SessionKind,
+  type SessionSummary,
+  type UiRequest,
+  type UiResponse,
+} from '@shared/protocol';
 import type { SessionHub } from '../hub';
 import type { Store } from '../store';
 import {
   clip,
   DEFAULT_SESSION_LIST_LIMIT,
   displayText,
+  formatPending,
   formatPermissions,
   formatPersonas,
   formatSessions,
@@ -31,6 +42,7 @@ import {
   resolvePermissionMode,
   resolvePersona,
   usageText,
+  type ChatCommand,
   type WorkplaceListing,
 } from './commands';
 import { QQChannel, parseQQCredentials } from './qq';
@@ -55,6 +67,8 @@ const TURN_POLL_MS = 800;
 /** How long a prompt may take to show up as a running turn before the bridge stops waiting for it. */
 const TURN_START_MS = 8000;
 const MAX_REPLY = 3500;
+/** Commands that must act while a prompt's turn is still being awaited. */
+const IMMEDIATE_COMMANDS = new Set<ChatCommand['kind']>(['answer', 'stop', 'pending', 'status']);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -81,6 +95,8 @@ export interface Inbound {
 /** What the service needs from a channel: send a message, and stop. */
 interface ChannelAdapter {
   send(chatId: string, text: string, replyTo?: string): Promise<void>;
+  /** Upload and send a local file; channels without file support leave this out. */
+  sendFile?(chatId: string, filePath: string, replyTo?: string): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -122,8 +138,12 @@ export class ChannelService {
   private readonly queues = new Map<string, Promise<void>>();
   /** The last finished assistant text per session, taken from the event stream (the transcript's source). */
   private readonly answers = new Map<string, string>();
+  /** Files the model presented during the current turn, sent with the reply when it ends. */
+  private readonly outputs = new Map<string, PresentedFile[]>();
   /** Turns currently running, and what they are waiting on, both fed by `observe`. */
   private readonly active = new Set<string>();
+  /** Sessions a `runPrompt` is still waiting on, so its own reply is not sent twice. */
+  private readonly awaiting = new Map<string, number>();
   private readonly waiting = new Map<string, UiRequest[]>();
   /** The platform message id to answer with (QQ passive replies). */
   private readonly chatMessage = new Map<string, string>();
@@ -149,15 +169,27 @@ export class ChannelService {
   /** The host's event stream, so a turn's answer is read the same way the window reads it. */
   observe(event: HostEvent) {
     if (event.type === 'status') {
-      if (event.status === 'running') this.active.add(event.sessionId);
-      else this.active.delete(event.sessionId);
+      if (event.status === 'running') {
+        this.active.add(event.sessionId);
+        // A turn the bridge is not waiting on (a background task woke the session) keeps its own answer.
+        if (!this.awaiting.has(event.sessionId)) {
+          this.answers.delete(event.sessionId);
+          this.outputs.delete(event.sessionId);
+        }
+      } else {
+        const wasActive = this.active.delete(event.sessionId);
+        if (wasActive && !this.awaiting.has(event.sessionId)) void this.replyToBoundChats(event.sessionId);
+      }
       return;
     }
-    // A turn parked on an approval keeps running: the chat is told and can answer with /yes or /no.
+    // A turn parked on an approval keeps running: the chat is told and can answer with yes or no.
     if (event.type === 'ui_request') {
       const list = this.waiting.get(event.sessionId) ?? [];
       list.push(event.request);
       this.waiting.set(event.sessionId, list);
+      if (!this.awaiting.has(event.sessionId)) {
+        for (const chatId of this.boundChats(event.sessionId)) void this.reply(chatId, formatPending([event.request]));
+      }
       return;
     }
     if (event.type === 'ui_resolved') {
@@ -166,6 +198,17 @@ export class ChannelService {
         event.sessionId,
         list.filter((request) => request.id !== event.requestId),
       );
+      return;
+    }
+    if (event.type === 'session_outputs') {
+      const files = this.outputs.get(event.sessionId) ?? [];
+      const seen = new Set(files.map((file) => file.path));
+      for (const file of event.files) {
+        if (seen.has(file.path)) continue;
+        seen.add(file.path);
+        files.push(file);
+      }
+      this.outputs.set(event.sessionId, files);
       return;
     }
     if (event.type !== 'pi' || event.event?.type !== 'message_end') return;
@@ -227,6 +270,41 @@ export class ChannelService {
     const latest = local[0];
     if (latest) this.bind(chatId, latest.id);
     return latest?.id;
+  }
+
+  /** Chats whose current binding is this live session. */
+  private boundChats(sessionId: string): string[] {
+    if (!this.hub.list().some((session) => session.id === sessionId && !session.archived)) return [];
+    return Object.keys(this.bindings).filter((chatId) => this.bindings[chatId] === sessionId);
+  }
+
+  /** A turn the bridge did not await finished: send its answer to the chat(s) bound to the session. */
+  private async replyToBoundChats(sessionId: string) {
+    const files = this.takeOutputs(sessionId);
+    const chats = this.boundChats(sessionId);
+    if (!chats.length) return;
+    try {
+      const answer = this.answers.get(sessionId) ?? lastAssistantText((await this.hub.open(sessionId)).messages);
+      for (const chatId of chats) {
+        await this.reply(chatId, answer || tr('im.reply.empty'));
+        await this.sendFiles(chatId, files);
+      }
+    } catch {
+      // The session was closed or removed before its answer reached the chat.
+    }
+  }
+
+  private takeOutputs(sessionId: string): PresentedFile[] {
+    const files = this.outputs.get(sessionId) ?? [];
+    this.outputs.delete(sessionId);
+    return files;
+  }
+
+  /** The chat's explicitly bound session, if it still exists and has not been archived. */
+  private liveBinding(chatId: string): string | undefined {
+    const bound = this.bindings[chatId];
+    if (!bound) return undefined;
+    return this.hub.list().some((session) => session.id === bound && !session.archived) ? bound : undefined;
   }
 
   private bind(chatId: string, sessionId: string) {
@@ -490,28 +568,52 @@ export class ChannelService {
     }
     this.lastInboundAt.set(message.chatId, Date.now());
     if (message.msgId) this.chatMessage.set(message.chatId, message.msgId);
-    const previous = this.queues.get(message.chatId) ?? Promise.resolve();
-    const next = previous
-      .then(() => this.handle({ ...message, channel }))
-      .catch(async (error) => {
+    const run = () =>
+      this.handle({ ...message, channel }).catch(async (error) => {
         await this.reply(message.chatId, tr('im.error.generic', { error: String(error?.message ?? error) }));
-      })
-      .finally(() => {
-        if (this.queues.get(message.chatId) === next) this.queues.delete(message.chatId);
       });
+    // Confirmation answers, stop and status have to get through while the prompt deliver is still waiting.
+    if (IMMEDIATE_COMMANDS.has(parseCommand(message.text).kind)) return run();
+    const previous = this.queues.get(message.chatId) ?? Promise.resolve();
+    const next = previous.then(run).finally(() => {
+      if (this.queues.get(message.chatId) === next) this.queues.delete(message.chatId);
+    });
     this.queues.set(message.chatId, next);
     return next;
   }
 
   private async reply(chatId: string, text: string) {
+    const target = this.outbound(chatId);
+    if (!target) return;
+    await target.adapter.send(chatId, clip(text, MAX_REPLY), target.replyTo).catch(() => undefined);
+  }
+
+  /** Where a chat's replies go, if the channel is connected and still in its reply window. */
+  private outbound(chatId: string) {
     const channel = this.chatChannels[chatId] ?? CHANNEL_IDS.find((id) => this.adapters.has(id));
-    if (!channel) return;
+    if (!channel) return undefined;
     // Outside the window the gateway would refuse it anyway; dropping it keeps the log quiet.
-    if (channel === 'weixin' && Date.now() - (this.lastInboundAt.get(chatId) ?? 0) > WEIXIN_REPLY_WINDOW_MS) return;
-    await this.adapters
-      .get(channel)
-      ?.send(chatId, clip(text, MAX_REPLY), this.chatMessage.get(chatId))
-      .catch(() => undefined);
+    if (channel === 'weixin' && Date.now() - (this.lastInboundAt.get(chatId) ?? 0) > WEIXIN_REPLY_WINDOW_MS)
+      return undefined;
+    const adapter = this.adapters.get(channel);
+    if (!adapter) return undefined;
+    return { channel, adapter, replyTo: this.chatMessage.get(chatId) };
+  }
+
+  private async sendFiles(chatId: string, files: readonly PresentedFile[]) {
+    if (!files.length) return;
+    const target = this.outbound(chatId);
+    if (!target) return;
+    for (const file of files) {
+      const name = file.path.split(/[\\/]/).pop() || file.path;
+      if (!target.adapter.sendFile) {
+        await this.reply(chatId, tr('im.file.unsupported', { name }));
+        continue;
+      }
+      await target.adapter.sendFile(chatId, file.path, target.replyTo).catch(async (error) => {
+        await this.reply(chatId, tr('im.file.failed', { name, error: String(error?.message ?? error) }));
+      });
+    }
   }
 
   private async handle(message: Inbound) {
@@ -602,24 +704,8 @@ export class ChannelService {
         );
       }
       case 'new': {
-        const workplace = this.currentWorkplace(chatId);
-        const kind = workplace?.kind ?? 'work';
-        const folder = workplace?.path ?? this.hub.projects.workFolders()[0]?.path ?? null;
-        // A chat-created session has no window to pick a model in, so it takes the app's default one.
-        const { models, defaultModel } = await this.hub.listModels();
-        const first = models[0];
-        const model = defaultModel ?? (first ? `${first.provider}/${first.id}` : null);
-        if (!model) return this.reply(chatId, tr('im.error.noModel'));
-        const persona = this.chatPersona(chatId);
-        const meta = await this.hub.create({
-          kind,
-          projectPath: folder,
-          ...(kind === 'code' ? { worktree: true } : {}),
-          model,
-          ...(persona ? { personaId: persona.id } : {}),
-          ...(command.title ? { title: command.title } : {}),
-        });
-        this.bind(chatId, meta.id);
+        const meta = await this.createChatSession(chatId, command.title);
+        if (!meta) return;
         return this.reply(
           chatId,
           tr('im.new.ok', { title: meta.title || meta.id.slice(0, 8), id: meta.id.slice(0, 8) }),
@@ -642,9 +728,13 @@ export class ChannelService {
         return this.reply(chatId, await this.answerFirst(id, command.approve));
       }
       case 'prompt': {
-        const id = this.boundSession(chatId);
-        if (!id) return this.reply(chatId, tr('im.noSession'));
         if (!command.text) return this.reply(chatId, tr('im.emptyPrompt'));
+        let id = this.liveBinding(chatId);
+        if (!id) {
+          const meta = await this.createChatSession(chatId);
+          if (!meta) return;
+          id = meta.id;
+        }
         return this.runPrompt(chatId, id, command.text);
       }
       case 'unknown':
@@ -657,6 +747,32 @@ export class ChannelService {
     return this.hub
       .list()
       .find((s) => !s.archived && (s.id.toLowerCase() === needle || s.id.toLowerCase().startsWith(needle)));
+  }
+
+  /** Start a session for a chat: its workplace, persona and the app's default model; binds the chat to it. */
+  private async createChatSession(chatId: string, title?: string) {
+    const workplace = this.currentWorkplace(chatId);
+    const kind = workplace?.kind ?? 'work';
+    const folder = workplace?.path ?? this.hub.projects.workFolders()[0]?.path ?? null;
+    // A chat-created session has no window to pick a model in, so it takes the app's default one.
+    const { models, defaultModel } = await this.hub.listModels();
+    const first = models[0];
+    const model = defaultModel ?? (first ? `${first.provider}/${first.id}` : null);
+    if (!model) {
+      await this.reply(chatId, tr('im.error.noModel'));
+      return undefined;
+    }
+    const persona = this.chatPersona(chatId);
+    const meta = await this.hub.create({
+      kind,
+      projectPath: folder,
+      ...(kind === 'code' ? { worktree: true } : {}),
+      model,
+      ...(persona ? { personaId: persona.id } : {}),
+      ...(title ? { title } : {}),
+    });
+    this.bind(chatId, meta.id);
+    return meta;
   }
 
   private statusText(id: string | undefined): string {
@@ -677,41 +793,71 @@ export class ChannelService {
 
   private async pendingText(id: string): Promise<string> {
     const { pending } = await this.hub.open(id);
-    if (!pending.length) return tr('im.pending.none');
-    return [tr('im.pending.header'), ...pending.map((p, i) => `${i + 1}. ${p.title}`)].join('\n');
+    return formatPending(pending);
   }
 
   private async answerFirst(id: string, approve: boolean): Promise<string> {
     const { pending } = await this.hub.open(id);
     const first = pending[0];
     if (!first) return tr('im.pending.none');
-    this.hub.respond(id, first.id, approve ? { confirmed: true } : { cancelled: true });
-    return approve ? tr('im.answer.yes', { title: first.title }) : tr('im.answer.no', { title: first.title });
+    const response = this.answerResponse(first, approve);
+    if (!response) return tr('im.answer.unsupported');
+    this.hub.respond(id, first.id, response);
+    const title = displayText(first.title);
+    return approve ? tr('im.answer.yes', { title }) : tr('im.answer.no', { title });
+  }
+
+  /** What yes/no means for each kind of request; undefined when only the window can answer it. */
+  private answerResponse(request: UiRequest, approve: boolean): UiResponse | undefined {
+    switch (request.kind) {
+      case 'permission':
+        return { value: approve ? 'Allow' : 'Deny' };
+      case 'confirm':
+        return { confirmed: approve };
+      case 'plan':
+        return { value: approve ? PLAN_CHOICES[1] : PLAN_CHOICES[2] };
+      case 'questions':
+      case 'select':
+      case 'input':
+      case 'editor':
+        return approve ? undefined : { cancelled: true };
+    }
   }
 
   private async runPrompt(chatId: string, id: string, text: string) {
     this.answers.delete(id);
-    await this.hub.prompt(id, { text, attachments: [] }, 'followUp', 'user');
-    const started = Date.now();
-    // `prompt` resolves before the turn is reported as running, so wait for it to show up before
-    // waiting for it to end; a slash command that never runs simply falls through.
-    while (!this.active.has(id) && !this.hub.isRunning(id) && Date.now() - started < TURN_START_MS)
-      await sleep(TURN_POLL_MS / 4);
-    let told = '';
-    while (this.active.has(id) || this.hub.isRunning(id)) {
-      if (Date.now() - started > TURN_TIMEOUT_MS) {
-        await this.reply(chatId, tr('im.turn.timeout'));
-        return;
+    this.outputs.delete(id);
+    this.awaiting.set(id, (this.awaiting.get(id) ?? 0) + 1);
+    try {
+      await this.hub.prompt(id, { text, attachments: [] }, 'followUp', 'user');
+      const started = Date.now();
+      // `prompt` resolves before the turn is reported as running, so wait for it to show up before
+      // waiting for it to end; a slash command that never runs simply falls through.
+      while (!this.active.has(id) && !this.hub.isRunning(id) && Date.now() - started < TURN_START_MS)
+        await sleep(TURN_POLL_MS / 4);
+      let told = '';
+      let reminded = false;
+      while (this.active.has(id) || this.hub.isRunning(id)) {
+        if (!reminded && Date.now() - started > TURN_TIMEOUT_MS) {
+          reminded = true;
+          await this.reply(chatId, tr('im.turn.timeout'));
+        }
+        const requests = this.waiting.get(id) ?? [];
+        const pending = requests.length ? formatPending(requests) : '';
+        if (pending && pending !== told) {
+          told = pending;
+          await this.reply(chatId, pending);
+        }
+        await sleep(TURN_POLL_MS);
       }
-      const pending = (this.waiting.get(id) ?? []).map((request) => request.title).join('\n');
-      if (pending && pending !== told) {
-        told = pending;
-        await this.reply(chatId, `${tr('im.pending.header')}\n${pending}\n${tr('im.pending.hint')}`);
-      }
-      await sleep(TURN_POLL_MS);
+      // The event stream has the turn's own answer; the transcript is the fallback for a replayed session.
+      const answer = this.answers.get(id) ?? lastAssistantText((await this.hub.open(id)).messages);
+      await this.reply(chatId, answer || tr('im.reply.empty'));
+      await this.sendFiles(chatId, this.takeOutputs(id));
+    } finally {
+      const count = (this.awaiting.get(id) ?? 1) - 1;
+      if (count > 0) this.awaiting.set(id, count);
+      else this.awaiting.delete(id);
     }
-    // The event stream has the turn's own answer; the transcript is the fallback for a replayed session.
-    const answer = this.answers.get(id) ?? lastAssistantText((await this.hub.open(id)).messages);
-    await this.reply(chatId, answer || tr('im.reply.empty'));
   }
 }

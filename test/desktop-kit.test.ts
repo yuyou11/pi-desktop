@@ -93,6 +93,7 @@ describe('Background tasks', () => {
       description: 'Inspect docs',
       prompt: 'Summarize the README.',
       run_in_background: true,
+      wait_seconds: 30,
       ...(resume === undefined ? {} : { resume_on_completion: resume }),
     });
     expect(kit.sendMessage).not.toHaveBeenCalled();
@@ -109,7 +110,11 @@ describe('Background tasks', () => {
     const notification = new Promise<Parameters<ExtensionAPI['sendMessage']>>((resolve) => {
       kit.sendMessage.mockImplementationOnce((...args) => resolve(args));
     });
-    await kit.execute('pidesk_bg_shell', { command: 'echo background-result', resume_on_completion: resume });
+    await kit.execute('pidesk_bg_shell', {
+      command: 'echo background-result',
+      resume_on_completion: resume,
+      wait_seconds: 30,
+    });
     await expect(notification).resolves.toEqual([
       expect.objectContaining({ display: true, content: expect.stringContaining('background-result') }),
       { triggerTurn: resume, deliverAs: 'followUp' },
@@ -127,6 +132,7 @@ describe('Background tasks', () => {
       prompt: 'Summarize the README.',
       run_in_background: true,
       resume_on_completion: true,
+      wait_seconds: 30,
     });
     expect(kit.sendMessage).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -379,25 +385,67 @@ describe('Subagent permission inheritance', () => {
     expect(kit.parentPermissions.allowed.size).toBe(0);
   });
 
-  it.each(['bypass', 'acceptEdits', 'auto', 'default', 'plan'] as const)(
-    'keeps writes and non-read-only commands blocked with parent mode %s',
-    async (mode) => {
-      const kit = subagent(
-        { tools: [{ name: 'update', annotations: { readOnlyHint: false } }] },
-        { prAutomation: () => true },
-      );
-      kit.parentPermissions.mode = mode;
-      for (const grant of [key, 'git push', 'tool:update']) kit.parentPermissions.allowed.add(grant);
+  it('lets a bypass-mode parent authorize writes and non-read-only commands', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'high', verdict: 'deny' }));
+    const kit = subagent({ tools: [{ name: 'update', annotations: { readOnlyHint: false } }] }, { review });
+    kit.parentPermissions.mode = 'bypass';
 
-      await expect(kit.call({ path }, 'write')).resolves.toEqual({
-        block: true,
-        reason: 'Subagents are read-only. Return your findings in your final text response.',
-      });
-      await expect(kit.call({ command: 'git push', workdir: outside })).resolves.toMatchObject({ block: true });
-      await expect(kit.call({}, 'update')).resolves.toMatchObject({ block: true });
-      expect(kit.requests).toHaveLength(0);
-    },
-  );
+    await expect(kit.call({ path, content: 'notes' }, 'write')).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'npm test', workdir: outside })).resolves.toBeUndefined();
+    await expect(kit.call({}, 'update')).resolves.toBeUndefined();
+    expect(review).not.toHaveBeenCalled();
+    expect(kit.requests).toHaveLength(0);
+  });
+
+  it('applies the parent accept-edits mode to in-project edits and still asks for commands', async () => {
+    const kit = subagent({ response: { value: 'Deny' } });
+    kit.parentPermissions.mode = 'acceptEdits';
+
+    await expect(kit.call({ path: resolve(cwd, 'inside.md'), content: 'notes' }, 'write')).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'npm test', workdir: cwd })).resolves.toMatchObject({ block: true });
+    expect(kit.requests).toHaveLength(1);
+  });
+
+  it('applies the parent default mode to subagent edits and commands', async () => {
+    const kit = subagent({ response: { value: 'Allow' } });
+    kit.parentPermissions.mode = 'default';
+
+    await expect(kit.call({ path: resolve(cwd, 'inside.md'), content: 'notes' }, 'write')).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'npm test', workdir: cwd })).resolves.toBeUndefined();
+    expect(kit.requests).toHaveLength(2);
+  });
+
+  it('auto mode sends subagent writes and commands through the inherited reviewer', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const kit = subagent(undefined, { review });
+    kit.parentPermissions.mode = 'auto';
+
+    await expect(kit.call({ path, content: 'notes' }, 'write')).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'npm test', workdir: cwd })).resolves.toBeUndefined();
+    await expect(kit.call({ path: resolve(cwd, 'inside.md'), content: 'notes' }, 'write')).resolves.toBeUndefined();
+
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(review).toHaveBeenCalledWith({ tool: 'write', input: { path, content: 'notes' } }, cwd, undefined);
+    expect(review).toHaveBeenCalledWith({ tool: 'bash', input: { command: 'npm test', workdir: cwd } }, cwd, undefined);
+    expect(kit.requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['write', { path, content: 'notes' }],
+    ['bash', { command: 'npm test', workdir: cwd }],
+    ['update', {}],
+  ] as const)('keeps %s blocked in inherited plan mode ahead of the reviewer', async (tool, input) => {
+    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
+    const kit = subagent({ tools: [{ name: 'update', annotations: { readOnlyHint: false } }] }, { review });
+    kit.parentPermissions.mode = 'plan';
+
+    await expect(kit.call(input, tool)).resolves.toMatchObject({
+      block: true,
+      reason: expect.stringContaining('Plan mode'),
+    });
+    expect(review).not.toHaveBeenCalled();
+    expect(kit.requests).toHaveLength(0);
+  });
 
   it('inherits the parent auto-mode reviewer for out-of-scope read-only calls', async () => {
     const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
@@ -410,15 +458,17 @@ describe('Subagent permission inheritance', () => {
     expect(kit.requests).toHaveLength(0);
   });
 
-  it('keeps the subagent read-only limit ahead of the inherited reviewer', async () => {
-    const review = vi.fn<Review>(async () => ({ risk: 'low', verdict: 'allow' }));
-    const kit = subagent(undefined, { review });
+  it('asks the parent when the inherited reviewer denies a subagent write', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'high', verdict: 'deny', reason: 'Writes outside the folder.' }));
+    const kit = subagent({ response: { value: 'Deny' } }, { review });
     kit.parentPermissions.mode = 'auto';
 
-    await expect(kit.call({ path }, 'write')).resolves.toMatchObject({ block: true });
+    await expect(kit.call({ path, content: 'notes' }, 'write')).resolves.toMatchObject({ block: true });
 
-    expect(review).not.toHaveBeenCalled();
-    expect(kit.requests).toHaveLength(0);
+    expect(review).toHaveBeenCalledOnce();
+    expect(kit.requests).toEqual([
+      expect.objectContaining({ kind: 'permission', commandSummary: 'Writes outside the folder.' }),
+    ]);
   });
 });
 

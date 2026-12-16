@@ -3,13 +3,16 @@
 
 export const LIMITS = Object.freeze({
   count: 10,
-  fileBytes: 20 * 1024 * 1024,
-  sourceBytes: 50 * 1024 * 1024,
+  fileBytes: 500 * 1024 * 1024,
+  sourceBytes: 500 * 1024 * 1024,
   imageBytes: 4.5 * 1024 * 1024,
   totalImageBytes: 20 * 1024 * 1024,
   manifestBytes: 65536,
   dimension: 2000,
 });
+
+/** Binary size label for attachment limit messages. */
+export const formatMiB = (bytes: number) => `${bytes / (1024 * 1024)} MiB`;
 
 export type RasterMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
@@ -144,9 +147,10 @@ function validateItems(items: unknown, manifest: boolean) {
     if (!boundedString(item.mimeType, 128) || !MIME.test(item.mimeType))
       throw new Error('Invalid attachment MIME type.');
     if (!Number.isSafeInteger(item.size) || (item.size as number) < 0 || (item.size as number) > LIMITS.fileBytes)
-      throw new Error('Each attachment source must be at most 20 MiB.');
+      throw new Error(`Each attachment source must be at most ${formatMiB(LIMITS.fileBytes)}.`);
     sourceBytes += item.size as number;
-    if (sourceBytes > LIMITS.sourceBytes) throw new Error('Attachment sources must total at most 50 MiB.');
+    if (sourceBytes > LIMITS.sourceBytes)
+      throw new Error(`Attachment sources must total at most ${formatMiB(LIMITS.sourceBytes)}.`);
     if (item.kind === 'file') {
       if (!absolutePath(item.path)) throw new Error('File attachments require an absolute path.');
     } else if (item.kind === 'image') {

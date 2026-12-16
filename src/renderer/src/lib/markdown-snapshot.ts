@@ -59,6 +59,8 @@ export function themeSignature(): string {
     root.dataset.density ?? '',
     style.getPropertyValue('--ui-font-size'),
     style.getPropertyValue('--font-scale'),
+    style.getPropertyValue('--content-font-size'),
+    style.getPropertyValue('--content-font-scale'),
     style.getPropertyValue('--app-font-sans'),
     style.getPropertyValue('--app-font-mono'),
   ].join('|');

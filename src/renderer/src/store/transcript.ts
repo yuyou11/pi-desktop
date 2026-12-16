@@ -774,7 +774,9 @@ export function applyPiEvent(s: SessionView, ev: PiEvent, view: ViewMode): Effec
         if (m.customType === TASK_NOTIFICATION_TYPE && m.details?.resumesAgent) s.suggestionEligible = false;
         appendCustomMessage(s, m, view);
       }
-      return {};
+      // The context grows after every persisted message of a turn, not only when the whole turn settles:
+      // keep the ring and the context popover current while tools and model calls are still running.
+      return m.role === 'user' || m.role === 'assistant' || m.role === 'toolResult' ? { refreshStats: true } : {};
     }
     case 'tool_execution_start':
       if (!ev.parentToolCallId || ev.toolName === SEND_MESSAGE_TOOL) toolStart(s, ev as any, view);

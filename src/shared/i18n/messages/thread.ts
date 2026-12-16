@@ -36,6 +36,7 @@ export const thread = defineMessages({
   'thread.peerUnconfirmed': { en: 'Send not confirmed', zh: '发送未确认' },
   'thread.peerBodyUnavailable': { en: 'Message text was not recorded.', zh: '未记录消息正文。' },
   'thread.taskEvent': { en: 'Background task notification', zh: '后台任务通知' },
+  'thread.taskRunning': { en: 'Background task still running: {title}', zh: '后台任务仍在运行：{title}' },
   'thread.taskDone': { en: 'Background task finished: {title}', zh: '后台任务已完成：{title}' },
   'thread.taskFailed': { en: 'Background task failed: {title}', zh: '后台任务失败：{title}' },
   'thread.taskStopped': { en: 'Background task stopped: {title}', zh: '后台任务已停止：{title}' },

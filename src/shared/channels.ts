@@ -92,7 +92,7 @@ export const IM_COMMAND_HELP = [
   { syntax: '/personalist', description: 'im.cmd.personalist' },
   { syntax: '/status', description: 'im.cmd.status' },
   { syntax: '/pending', description: 'im.cmd.pending' },
-  { syntax: '/yes | /no', description: 'im.cmd.answer' },
+  { syntax: 'yes | no (or /yes | /no)', description: 'im.cmd.answer' },
   { syntax: '/stop', description: 'im.cmd.stop' },
   { syntax: '/help', description: 'im.cmd.help' },
   { syntax: 'text', description: 'im.cmd.prompt' },

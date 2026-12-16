@@ -1,14 +1,16 @@
 // IM control: what a chat message means, who may send it, and what the bridge does with it.
 import fs from 'node:fs';
+import { createDecipheriv, createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChannelService, lastAssistantText } from '../src/agent/channels/service';
 import { chunk } from '../src/agent/channels/telegram';
 import { messageFromDispatch, parseQQCredentials, splitContent } from '../src/agent/channels/qq';
-import { readMessage, readStatus, splitText } from '../src/agent/channels/weixin';
+import { readMessage, readStatus, splitText, WeixinChannel } from '../src/agent/channels/weixin';
 import {
   clip,
+  formatPending,
   formatPermissions,
   formatPersonas,
   formatSessions,
@@ -21,7 +23,7 @@ import {
 } from '../src/agent/channels/commands';
 import { Store } from '../src/agent/store';
 import { chatAllowed } from '../src/shared/channels';
-import type { AgentMessage } from '../src/shared/protocol';
+import type { AgentMessage, HostEvent, UiRequest, UiResponse } from '../src/shared/protocol';
 
 describe('parseCommand', () => {
   it('treats plain text as a prompt and a slash as a command', () => {
@@ -75,6 +77,15 @@ describe('parseCommand', () => {
     expect(parseCommand('/no')).toEqual({ kind: 'answer', approve: false });
     expect(parseCommand('/nope')).toEqual({ kind: 'unknown', name: 'nope' });
     expect(parseCommand('/dance')).toEqual({ kind: 'unknown', name: 'dance' });
+  });
+
+  it('takes plain yes/no and Chinese confirmation words as answers', () => {
+    for (const word of ['yes', 'YES!', 'ok', '确认', '同意', '批准', '好的'])
+      expect(parseCommand(word)).toEqual({ kind: 'answer', approve: true });
+    for (const word of ['no', 'No.', '拒绝', '取消', '不同意'])
+      expect(parseCommand(word)).toEqual({ kind: 'answer', approve: false });
+    // A sentence that merely starts with one is still a prompt.
+    expect(parseCommand('yes please explain')).toEqual({ kind: 'prompt', text: 'yes please explain' });
   });
 });
 
@@ -183,6 +194,20 @@ describe('replies', () => {
   it('keeps one reply short', () => {
     expect(clip('x'.repeat(5000), 100).length).toBeLessThan(120);
   });
+
+  it('shows the title and reason of a pending request', () => {
+    const request: UiRequest = {
+      id: 'r1',
+      kind: 'permission',
+      toolCallId: 't1',
+      title: '运行 npm test',
+      commandSummary: '会删除项目之外的文件',
+    };
+    const text = formatPending([request]);
+    expect(text).toContain('运行 npm test');
+    expect(text).toContain('会删除项目之外的文件');
+    expect(text).not.toContain('/yes');
+  });
 });
 
 describe('lastAssistantText', () => {
@@ -242,8 +267,12 @@ describe('ChannelService', () => {
   let modes: [string, string][];
   let personaUpdates: [string, string | null | undefined][];
   let created: Record<string, unknown>[];
+  let pending: UiRequest[];
+  let responses: { id: string; requestId: string; response: UiResponse }[];
+  let running: boolean;
+  let simulateRunning: boolean;
   /** Just enough of the hub for the commands under test; each service gets its own sessions. */
-  const hub = () => {
+  const hub = (archived: string[] = []) => {
     const records = new Map<string, Record<string, unknown>>([
       [
         'session-a',
@@ -258,6 +287,7 @@ describe('ChannelService', () => {
         { id: 'session-c', title: 'C', status: 'idle', projectPath: '/code/b', mode: 'plan', personaId: null },
       ],
     ]);
+    for (const id of archived) records.get(id)!.archived = true;
     return {
       list: () => [...records.values()].map((record) => ({ ...record })),
       meta: (id: string) => ({ ...records.get(id) }),
@@ -270,12 +300,23 @@ describe('ChannelService', () => {
         personaUpdates.push([id, patch.personaId]);
         return { ...records.get(id) };
       },
-      isRunning: () => false,
+      isRunning: () => running,
       sessionState: () => ({ model: 'demo/model', stats: null, thinking: null, levels: [] }),
-      open: async () => ({ messages: [{ role: 'assistant', content: 'ok' }], pending: [] }),
-      respond: () => undefined,
+      open: async () => ({
+        messages: [{ role: 'assistant', content: 'ok' }],
+        pending: pending.map((item) => ({ ...item })),
+      }),
+      respond: (id: string, requestId: string, response: UiResponse) => {
+        responses.push({ id, requestId, response });
+        const index = pending.findIndex((item) => item.id === requestId);
+        if (index >= 0) pending.splice(index, 1);
+        if (simulateRunning) running = false;
+      },
       abort: (id: string) => void aborted.push(id),
-      prompt: async (id: string, payload: { text: string }) => void prompts.push({ id, text: payload.text }),
+      prompt: async (id: string, payload: { text: string }) => {
+        prompts.push({ id, text: payload.text });
+        if (simulateRunning) running = true;
+      },
       listModels: async () => ({ models: [{ provider: 'demo', id: 'model' }], defaultModel: 'demo/model' }),
       create: async (options: Record<string, unknown>) => {
         created.push(options);
@@ -302,8 +343,8 @@ describe('ChannelService', () => {
     } as never;
   };
 
-  const service = (allow: string[]) => {
-    const svc = new ChannelService(hub(), new Store(dir));
+  const service = (allow: string[], archived: string[] = []) => {
+    const svc = new ChannelService(hub(archived), new Store(dir));
     // Replies normally leave through the bot; capture them instead.
     (svc as unknown as { reply: (chat: string, text: string) => Promise<void> }).reply = async (_c, text) => {
       replies.push(text);
@@ -324,6 +365,10 @@ describe('ChannelService', () => {
     modes = [];
     personaUpdates = [];
     created = [];
+    pending = [];
+    responses = [];
+    running = false;
+    simulateRunning = false;
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -335,10 +380,138 @@ describe('ChannelService', () => {
   });
 
   it('prompts the bound session for plain text', async () => {
-    await service(['42']).deliver({ chatId: '42', text: '修一下登录页' });
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '修一下登录页' });
     expect(prompts).toEqual([{ id: 'session-a', text: '修一下登录页' }]);
     await expect.poll(() => replies.length).toBe(1);
     expect(replies[0]).toBe('ok');
+  });
+
+  it('creates a session for plain text when the chat has no bound session', async () => {
+    const svc = service(['42']);
+    await svc.deliver({ chatId: '42', text: '第一句话' });
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ kind: 'work', projectPath: '/work/a' });
+    expect(prompts).toEqual([{ id: 'new-1', text: '第一句话' }]);
+    await expect.poll(() => replies.length).toBe(1);
+    expect(replies[0]).toBe('ok');
+  });
+
+  it('creates a new session for plain text when the bound one is archived', async () => {
+    const svc = service(['42'], ['session-a']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '继续' });
+    expect(created).toHaveLength(1);
+    expect(prompts).toEqual([{ id: 'new-1', text: '继续' }]);
+    // The new session is now bound, so the next message reuses it.
+    await svc.deliver({ chatId: '42', text: '第二句' });
+    expect(created).toHaveLength(1);
+    expect(prompts.at(-1)).toEqual({ id: 'new-1', text: '第二句' });
+  });
+
+  it('shows full pending request details', async () => {
+    pending.push({
+      id: 'req-1',
+      kind: 'permission',
+      toolCallId: 'call-1',
+      title: '运行 npm test',
+      commandSummary: '这条命令会删除项目之外的文件',
+    });
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '/pending' });
+    expect(replies.at(-1)).toContain('运行 npm test');
+    expect(replies.at(-1)).toContain('这条命令会删除项目之外的文件');
+    expect(replies.at(-1)).not.toContain('/yes');
+  });
+
+  it('approves a permission request with a plain yes while the turn is still running', async () => {
+    simulateRunning = true;
+    pending.push({
+      id: 'req-1',
+      kind: 'permission',
+      toolCallId: 'call-1',
+      title: 'Run npm test',
+    });
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    const turn = svc.deliver({ chatId: '42', text: '跑一下测试' });
+    await expect.poll(() => prompts.length).toBe(1);
+    await svc.deliver({ chatId: '42', text: '同意' });
+    expect(responses).toEqual([{ id: 'session-a', requestId: 'req-1', response: { value: 'Allow' } }]);
+    await turn;
+    expect(replies.at(-1)).toBe('ok');
+  });
+
+  it('rejects a permission request with no and confirms a confirm dialog', async () => {
+    pending.push({ id: 'req-1', kind: 'permission', toolCallId: 'call-1', title: 'Run rm -rf build' });
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: 'no' });
+    expect(responses.at(-1)).toEqual({ id: 'session-a', requestId: 'req-1', response: { value: 'Deny' } });
+    pending.push({ id: 'req-2', kind: 'confirm', title: '重启服务？', message: '未保存的工作会丢失。' });
+    await svc.deliver({ chatId: '42', text: '确认' });
+    expect(responses.at(-1)).toEqual({ id: 'session-a', requestId: 'req-2', response: { confirmed: true } });
+  });
+
+  it('sends an answer from a turn woken by a background task back to the bound chat', async () => {
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    svc.observe({ type: 'status', sessionId: 'session-a', status: 'running' });
+    svc.observe({
+      type: 'pi',
+      sessionId: 'session-a',
+      event: { type: 'message_end', message: { role: 'assistant', content: '后台任务完成了' } },
+    } as HostEvent);
+    svc.observe({ type: 'status', sessionId: 'session-a', status: 'idle' });
+    await expect.poll(() => replies).toContain('后台任务完成了');
+  });
+
+  it('pushes a pending request raised by a background turn to the bound chat', async () => {
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    svc.observe({ type: 'status', sessionId: 'session-a', status: 'running' });
+    svc.observe({
+      type: 'ui_request',
+      sessionId: 'session-a',
+      request: {
+        id: 'req-bg',
+        kind: 'permission',
+        toolCallId: 'call-bg',
+        title: '运行 npm test',
+        commandSummary: '这条命令会修改项目文件',
+      },
+    });
+    await expect.poll(() => replies.join('\n')).toContain('这条命令会修改项目文件');
+  });
+
+  it('sends files presented by the model to the bound WeChat chat', async () => {
+    const svc = service(['wx1']);
+    svc['bind']('wx1', 'session-a');
+    svc['chatChannels'].wx1 = 'weixin';
+    svc['lastInboundAt'].set('wx1', Date.now());
+    const sent: { kind: string; chat: string; text?: string; file?: string }[] = [];
+    svc['adapters'].set('weixin', {
+      send: async (chat: string, text: string) => void sent.push({ kind: 'text', chat, text }),
+      sendFile: async (chat: string, file: string) => void sent.push({ kind: 'file', chat, file }),
+      stop: async () => undefined,
+    });
+    svc.observe({ type: 'status', sessionId: 'session-a', status: 'running' });
+    svc.observe({
+      type: 'session_outputs',
+      sessionId: 'session-a',
+      files: [{ path: '/work/a/App-1.0.AppImage', description: '安装包' }],
+    });
+    svc.observe({
+      type: 'pi',
+      sessionId: 'session-a',
+      event: { type: 'message_end', message: { role: 'assistant', content: '安装包已生成' } },
+    } as HostEvent);
+    svc.observe({ type: 'status', sessionId: 'session-a', status: 'idle' });
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ kind: 'file', chat: 'wx1', file: '/work/a/App-1.0.AppImage' });
+    expect(replies).toContain('安装包已生成');
   });
 
   it('stops the bound session', async () => {
@@ -567,6 +740,73 @@ describe('WeChat ClawBot', () => {
     const parts = splitText(Array.from({ length: 40 }, () => 'x'.repeat(40)).join('\n'), 200);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.every((part) => part.length <= 200)).toBe(true);
+  });
+
+  it('uploads a file to the CDN and sends it as a file message', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-file-'));
+    const filePath = path.join(dir, 'App-1.0.AppImage');
+    const content = Buffer.from('installer bytes');
+    fs.writeFileSync(filePath, content);
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, init: init ?? {} });
+      if (url.includes('ilink/bot/getuploadurl'))
+        return new Response(JSON.stringify({ upload_param: 'up-1' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      if (url.startsWith('https://novac2c.cdn.weixin.qq.com/c2c/upload'))
+        return new Response(null, { status: 200, headers: { 'x-encrypted-param': 'dl-1' } });
+      if (url.includes('ilink/bot/sendmessage'))
+        return new Response(JSON.stringify({ ret: 0 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      throw new Error(`unexpected ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const channel = new WeixinChannel('tok', () => undefined);
+      await channel.sendFile('wx1', filePath, 'ctx-1');
+      expect(calls).toHaveLength(3);
+      const uploadBody = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>;
+      const padded = Math.ceil((content.byteLength + 1) / 16) * 16;
+      expect(calls[0].url).toContain('ilink/bot/getuploadurl');
+      expect(uploadBody).toMatchObject({
+        media_type: 3,
+        to_user_id: 'wx1',
+        rawsize: content.byteLength,
+        rawfilemd5: createHash('md5').update(content).digest('hex'),
+        filesize: padded,
+        no_need_thumb: true,
+      });
+      expect(uploadBody.aeskey).toMatch(/^[0-9a-f]{32}$/);
+      expect(calls[1].url).toContain('encrypted_query_param=up-1');
+      expect(calls[1].url).toContain(`filekey=${String(uploadBody.filekey)}`);
+      const encrypted = calls[1].init.body as Buffer;
+      expect(encrypted.byteLength).toBe(padded);
+      const decipher = createDecipheriv('aes-128-ecb', Buffer.from(String(uploadBody.aeskey), 'hex'), null);
+      expect(Buffer.concat([decipher.update(encrypted), decipher.final()]).equals(content)).toBe(true);
+      const sentBody = JSON.parse(String(calls[2].init.body)) as {
+        msg: { context_token: string; item_list: { type: number; file_item: Record<string, unknown> }[] };
+      };
+      expect(sentBody.msg.context_token).toBe('ctx-1');
+      const item = sentBody.msg.item_list[0];
+      expect(item.type).toBe(4);
+      expect(item.file_item).toMatchObject({
+        file_name: 'App-1.0.AppImage',
+        len: String(content.byteLength),
+        media: {
+          encrypt_query_param: 'dl-1',
+          aes_key: Buffer.from(String(uploadBody.aeskey)).toString('base64'),
+          encrypt_type: 1,
+        },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

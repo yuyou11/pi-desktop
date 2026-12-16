@@ -42,3 +42,13 @@ it('hands the inline variables back to the stylesheet', async () => {
   expect(document.documentElement.classList.contains('dark')).toBe(true);
   expect(document.documentElement.dataset.palette).toBe('green');
 });
+
+it('applies separate interface and conversation content font sizes', async () => {
+  const { applyTheme } = await import('@/lib/theme');
+  applyTheme({ resolvedTheme: 'light', palette: 'default', fontSize: 16, contentFontSize: 20 });
+  const style = document.documentElement.style;
+  expect(style.getPropertyValue('--ui-font-size')).toBe('16px');
+  expect(Number(style.getPropertyValue('--font-scale'))).toBeCloseTo(16 / 14);
+  expect(style.getPropertyValue('--content-font-size')).toBe('20px');
+  expect(Number(style.getPropertyValue('--content-font-scale'))).toBeCloseTo(20 / 14);
+});

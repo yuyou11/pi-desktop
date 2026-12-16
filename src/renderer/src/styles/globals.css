@@ -478,6 +478,8 @@
   --density-line-scale: 0.96;
   --ui-font-size: 14px;
   --font-scale: 1;
+  --content-font-size: 14px;
+  --content-font-scale: 1;
   --spacing: calc(0.25rem * var(--density-scale));
   --spacing-scaled: var(--spacing);
   --text-xs: calc(0.75rem * var(--font-scale));
@@ -500,6 +502,11 @@
   --leading-snug: calc(1.375 * var(--density-line-scale));
   --leading-normal: calc(1.5 * var(--density-line-scale));
   --leading-relaxed: calc(1.625 * var(--density-line-scale));
+}
+
+.transcript-content {
+  --font-scale: var(--content-font-scale);
+  font-size: var(--content-font-size);
 }
 
 @utility p-* {

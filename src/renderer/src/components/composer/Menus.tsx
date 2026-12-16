@@ -425,7 +425,7 @@ export function ContextRing({
   useEffect(() => {
     if (!open || !sid) return;
     return watchSessionContext(sid, setData);
-  }, [open, sid, pct, busy]);
+  }, [open, sid, pct, cacheRate, cost, busy]);
   const ringTitle = [
     pct == null ? t('menu.context') : t('menu.contextUsed', { pct: Math.round(p) }),
     cachePct == null ? '' : t('menu.cacheRatePct', { pct: cachePct }),

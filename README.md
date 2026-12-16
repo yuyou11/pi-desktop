@@ -88,7 +88,7 @@ npm run build && npm run demo  # 打开内置演示项目，默认使用离线�
   - **自定义端点**：OpenAI Chat Completions / Responses、Anthropic Messages、Google Generative AI 兼容地址写入 `~/.pi/agent/models.json`；可以直接从端点的 `/models` 拉取模型列表。每个模型都能编辑名称、上下文大小、最大输出、四项每百万 token 价格、推理与图像输入能力；[models.dev](https://models.dev) 仅补充缺失值，手动值（包括免费价格 0）始终优先。保存不等待公开目录网络请求；目录中的 0 token 限制会忽略，重新保存端点也能清理旧配置里的无效 0 值。密钥仍只存 `auth.json`，本地端点自动写入 pi 的占位密钥。
   - **选择模型**：只决定切换模型列表里显示哪些模型，保存在本机 `settings.json` 的 `hiddenModels`，不写 `models.json`，也不影响已有会话、定时任务和工具；OpenCode Go 这类按模型分协议的网关同样可用。
   - 环境变量、`auth.json`、`models.json` 里已有的配置都会识别；你在 `~/.pi/agent` 里装的扩展、技能、提示模板和 MCP 服务器照常加载，和 CLI 一致。
-- 设置窗口（`Ctrl/⌘+,`）是独立窗口：外观（浅色 / 深色 / 跟随系统、侧边栏）、通用（通知、输入预测、默认分区）、模型管理、项目与文件夹（Code 项目、Work 文件夹、worktree 位置）、关于。偏好保存在 `~/.pi-desktop/settings.json`，修改后主窗口立即跟随；preload 用同步 IPC（`app:boot`）拿到首屏需要的值，不会先闪一下再变色。
+- 设置窗口（`Ctrl/⌘+,`）是独立窗口：外观（浅色 / 深色 / 跟随系统、侧边栏、界面与对话内容字体大小）、通用（通知、输入预测、默认分区、自动审查最长等待时间）、模型管理、项目与文件夹（Code 项目、Work 文件夹、worktree 位置）、关于。偏好保存在 `~/.pi-desktop/settings.json`，修改后主窗口立即跟随；preload 用同步 IPC（`app:boot`）拿到首屏需要的值，不会先闪一下再变色。
 
 ## 数据目录
 
@@ -260,7 +260,7 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 - **内联 badge**：`@` 引用和消息开头的 `/命令` 在输入框里就画成药丸，发送后仍以 badge 嵌在消息气泡里；点 badge 查看当时抓取到的内容（终端快照、变更文件列表、另一个会话），文件 badge 直接打开文件。快照在选中那一刻拍下，所以提示词里的内容和 badge 里看到的完全一致；删掉 badge 的 token，这段上下文就不会随消息发出。
 - **发送与恢复**：附件单独排列在文字气泡上方，图片可点击放大。图片使用 pi 原生 image blocks 传给支持图片的模型并随会话保存；普通文件是供 agent 读取的**本地路径引用**，不会自动解析 PDF / Office，也不会另存一份。移动或删除原文件后，该引用可能失效。
 - **草稿与取消**：会话间草稿互相隔离；导入失败或发送失败不会清空附件。停止运行时，已取消的排队消息可恢复为草稿；有新草稿时显示 Restore / Discard，避免覆盖。未发送草稿仅在本次应用运行期间保留。
-- **默认限制**：每条消息最多 10 个附件，单个源文件最多 20 MiB、源文件合计最多 50 MiB。图片会缩放至最长边 2000 px，单张输出 base64 最多 4.5 MiB、图片 base64 合计最多 20 MiB。不支持图片的模型会明确报错；应用自己处理的 slash command（`/compact`、`/clear` 等）带附件会被拒绝，不会静默执行后丢掉附件，`/skill` 之类的技能消息可以带 `@` 引用。
+- **默认限制**：每条消息最多 10 个附件，单个源文件最多 500 MiB、源文件合计最多 500 MiB。图片会缩放至最长边 2000 px，单张输出 base64 最多 4.5 MiB、图片 base64 合计最多 20 MiB。不支持图片的模型会明确报错；应用自己处理的 slash command（`/compact`、`/clear` 等）带附件会被拒绝，不会静默执行后丢掉附件，`/skill` 之类的技能消息可以带 `@` 引用。
 
 历史恢复沿用 pi 会话里的 `session.messages`：可恢复当前会话上下文中的附件。压缩过的会话保留一张摘要卡片，被摘要替代的消息默认收起，点击时再从会话文件读回；不提供历史分支浏览器。文件正文预览限于当前会话工作目录内、最多 1 MiB 的文本文件；历史内联工具片段不受文件后来移动或删除影响。
 
@@ -341,8 +341,8 @@ pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就�
 
 ### 后台任务与子 agent
 
-- **子 agent**（`pidesk_task`）：内置 `explore`、`plan` 两种身份；自己的身份是 `~/.pi-desktop/agents/*.md`（frontmatter 写 `name`、`description`、可选 `model` 和 `tools` 白名单，正文是系统提示），可在 Customize → Subagents 里编辑。子 agent 的能力始终只读，配置不能放宽它能改的范围；只加载只读的 MCP 工具。Work 目录授权与审查实时沿用父会话当前的权限模式：父会话在 Auto 模式下，子 agent 的越界只读调用也经过同一套自动审查，Bypass 下同样不再询问；子 agent 里选择的「始终允许」只记在子 agent 自己，不写回父会话。
-- **后台运行**：`pidesk_task` 可带 `run_in_background`，立即返回，报告稍后作为任务通知唤醒模型。`pidesk_bg_shell` / `pidesk_bg_output` / `pidesk_bg_kill` 用来跑长期存活的 shell 命令。两类任务共用 **Background tasks** 面板，可查看、停止；它们不随发起它们的那一轮结束，但停止该轮时会一并停掉，避免任务事后又把会话唤醒。
+- **子 agent**（`pidesk_task`）：内置 `explore`、`plan` 两种身份；自己的身份是 `~/.pi-desktop/agents/*.md`（frontmatter 写 `name`、`description`、可选 `model` 和 `tools` 白名单，正文是系统提示），可在 Customize → Subagents 里编辑。权限实时完全沿用父会话当前的配置：Auto 模式下经过同一套自动审查，Ask / Accept edits 按同样规则询问或放行，Plan 下同样只读，Bypass 下同样不再询问；父会话的文件和目录授权实时生效，子 agent 自己选择的「始终允许」只记在子 agent 自己，不写回父会话。
+- **后台运行**：`pidesk_task` 可带 `run_in_background`，立即返回，报告稍后作为任务通知唤醒模型。后台任务（包括 `pidesk_bg_shell`）必须填 `wait_seconds`：到时间仍在运行时不停止任务，而是拉起新的一轮提醒模型自行决定继续等待、查看输出还是停止。`pidesk_bg_shell` / `pidesk_bg_output` / `pidesk_bg_kill` 用来跑长期存活的 shell 命令。两类任务共用 **Background tasks** 面板，可查看、停止；它们不随发起它们的那一轮结束，但停止该轮时会一并停掉，避免任务事后又把会话唤醒。
 - 内置工具统一使用 `pidesk_` 前缀；transcript 仍能读懂旧会话里记录的裸名称。
 
 ### 远程（Remote）

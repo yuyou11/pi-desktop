@@ -555,7 +555,9 @@ describe('Workspace tabs', () => {
     expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand workspace' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close Background tasks' }));
-    expect(screen.queryByRole('tablist', { name: 'Panels' })).toBeNull();
+    // The last tab closes through the same width transition as the header's hide button.
+    expect(screen.getByRole('tablist', { name: 'Panels' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('tablist', { name: 'Panels' })).toBeNull());
     expect(getApp().sessions[id].workspaceExpanded).toBe(false);
     expect(screen.queryByRole('button', { name: 'New workspace tab' })).toBeNull();
   });
@@ -599,7 +601,8 @@ describe('Workspace tabs', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close Files' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close Changes' }));
-    expect(screen.queryByRole('tablist', { name: 'Panels' })).toBeNull();
+    expect(screen.getByRole('tablist', { name: 'Panels' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('tablist', { name: 'Panels' })).toBeNull());
     expect(screen.queryByRole('button', { name: 'New workspace tab' })).toBeNull();
     fireEvent.click(show());
     expect(screen.getByRole('tabpanel', { name: 'New tab' })).toBeTruthy();

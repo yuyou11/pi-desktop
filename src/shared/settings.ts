@@ -3,6 +3,7 @@ import { DEFAULT_PET_ID } from './pets';
 import { IDLE_RESET_DEFAULT_MINUTES } from './idle-reset';
 import {
   AUTO_REVIEW_DEFAULT_TIMEOUT,
+  CONTENT_FONT_SIZE_DEFAULT,
   SUGGESTION_DEFAULT_CONTEXT,
   TERMINAL_DEFAULT_LINES,
   type Settings,
@@ -16,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   palette: 'default',
   density: 'compact',
   fontSize: UI_FONT_SIZE_DEFAULT,
+  contentFontSize: CONTENT_FONT_SIZE_DEFAULT,
   uiFont: null,
   codeFont: null,
   language: 'system',

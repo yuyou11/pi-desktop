@@ -34,6 +34,12 @@ files:
   # its own, so the macOS ones are dead weight and are not shipped.
   - '!**/node_modules/node-pty/prebuilds/darwin-*/**'
   - '!**/node_modules/@earendil-works/pi-tui/native/darwin/**'
+  # onnxruntime ships every platform's runtime; a Linux package only needs x64.
+  # These stay in the top-level list: a `linux.files` entry creates an extra default file matcher
+  # that would include the whole project (source, coverage, local build folders) on Linux.
+  - '!**/node_modules/onnxruntime-node/bin/napi-v6/win32/**'
+  - '!**/node_modules/onnxruntime-node/bin/napi-v6/darwin/**'
+  - '!**/node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**'
 
 # The window icon on Linux/X11 comes from the packaged app, not from /usr/share/icons.
 extraResources:
@@ -67,11 +73,6 @@ nsis:
   deleteAppDataOnUninstall: false
 
 linux:
-  # onnxruntime ships every platform's runtime; a Linux package only needs x64.
-  files:
-    - '!**/node_modules/onnxruntime-node/bin/napi-v6/win32/**'
-    - '!**/node_modules/onnxruntime-node/bin/napi-v6/darwin/**'
-    - '!**/node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**'
   # A directory of NxN.png sizes: hicolor's index does not list 1024, so a single 1024 icon is invisible.
   icon: build/icons
   category: Development

@@ -1221,6 +1221,9 @@ export const UI_DENSITY_LINE_SCALE: Record<UiDensity, number> = {
 export const UI_FONT_SIZE_DEFAULT = 14;
 export const UI_FONT_SIZE_MIN = 10;
 export const UI_FONT_SIZE_MAX = 24;
+export const CONTENT_FONT_SIZE_DEFAULT = 14;
+export const CONTENT_FONT_SIZE_MIN = 10;
+export const CONTENT_FONT_SIZE_MAX = 32;
 /**
  * How the model's shell commands keep their folder. `session` runs them in one shell that stays
  * alive, so a `cd` or an `export` carries over to the next command (the way Claude Code behaves);
@@ -1245,7 +1248,7 @@ export type WorkIdeasModelMode = 'session' | 'auto' | 'fixed';
 export const SUGGESTION_DEFAULT_CONTEXT = 6;
 export const SUGGESTION_MAX_CONTEXT = 50;
 /** Terminal lines captured when a terminal tab is attached to a message with @; the most the setting allows. */
-export const AUTO_REVIEW_DEFAULT_TIMEOUT = 5;
+export const AUTO_REVIEW_DEFAULT_TIMEOUT = 60;
 export const AUTO_REVIEW_MIN_TIMEOUT = 3;
 export const AUTO_REVIEW_MAX_TIMEOUT = 120;
 export const TERMINAL_DEFAULT_LINES = 50;
@@ -1255,8 +1258,10 @@ export interface Settings {
   theme: ThemeSetting | null;
   palette: Palette;
   density: UiDensity;
-  /** Base interface font size in pixels. */
+  /** Interface (chrome) font size in pixels. */
   fontSize: number;
+  /** Conversation content font size in pixels. */
+  contentFontSize: number;
   /** Font family for the interface and for code/terminal (a name or a CSS list); null uses the system fonts. */
   uiFont: string | null;
   codeFont: string | null;

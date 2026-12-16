@@ -1,17 +1,26 @@
 // WeChat ClawBot over Tencent's iLink bot protocol (ilinkai.weixin.qq.com): the user scans a QR once,
 // the host gets a bot token, then long-polls for messages and answers with the context token that
-// started the turn. Text only — images and files are left unread rather than half-supported.
-import { randomBytes, randomUUID } from 'node:crypto';
+// started the turn. Replies are text plus uploaded files; incoming non-text items are ignored.
+import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { WeixinLogin, WeixinStatus } from '@shared/channels';
 import { tr } from '@shared/i18n/runtime';
 
 const BASE = 'https://ilinkai.weixin.qq.com';
+const CDN_BASE = 'https://novac2c.cdn.weixin.qq.com/c2c';
+const CDN_HOST = 'novac2c.cdn.weixin.qq.com';
 const BOT_TYPE = '3';
 /** What the official client reports; the gateway rejects some versions outright. */
 const PROTOCOL_VERSION = '2.4.6';
 const APP_ID = 'bot';
 const CLIENT_VERSION = (2 << 16) | (4 << 8) | 6;
 const LONG_POLL_TIMEOUT_MS = 35_000;
+const UPLOAD_TIMEOUT_MS = 60_000;
+const UPLOAD_RETRIES = 3;
+const MEDIA_FILE = 3;
+const ITEM_TEXT = 1;
+const ITEM_FILE = 4;
 const MAX_TEXT = 1800;
 
 type Json = Record<string, unknown>;
@@ -35,6 +44,59 @@ function headers(token?: string): Record<string, string> {
 }
 
 const baseInfo = () => ({ channel_version: PROTOCOL_VERSION, bot_agent: 'PiDesktop/1.0' });
+
+/** iLink's encrypted upload has no separate padding message beyond AES-ECB PKCS#7. */
+const aesEcbPaddedSize = (size: number) => Math.ceil((size + 1) / 16) * 16;
+
+/** The upload CDN URL must stay on WeChat's own CDN; never follow a provider-supplied redirect. */
+function trustedUploadUrl(value: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('WeChat returned an invalid upload address.');
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== CDN_HOST ||
+    (url.port && url.port !== '443') ||
+    url.pathname !== '/c2c/upload' ||
+    url.username ||
+    url.password
+  ) {
+    throw new Error('WeChat returned an untrusted upload address.');
+  }
+  url.hash = '';
+  return url;
+}
+
+function uploadUrl(response: Json, fileKey: string): URL {
+  const full = text(response.upload_full_url);
+  if (full) return trustedUploadUrl(full);
+  const param = text(response.upload_param);
+  if (!param) throw new Error('WeChat returned no file upload address.');
+  const url = new URL(`${CDN_BASE}/upload`);
+  url.searchParams.set('encrypted_query_param', param);
+  url.searchParams.set('filekey', fileKey);
+  return trustedUploadUrl(url.toString());
+}
+
+/** iLink can report an application error in a 200 response too. */
+function providerError(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const record = payload as Json;
+  for (const field of ['ret', 'errcode']) {
+    const value = record[field];
+    if (value !== undefined && value !== 0 && value !== '0') return String(value);
+  }
+  return undefined;
+}
+
+/** Encrypt one file with aes-128-ecb: what the CDN upload expects and what media.aes_key names. */
+function encryptUpload(bytes: Buffer, key: Buffer): Buffer {
+  const cipher = createCipheriv('aes-128-ecb', key, null);
+  return Buffer.concat([cipher.update(bytes), cipher.final()]);
+}
 
 async function call<T = Json>(
   path: string,
@@ -178,7 +240,7 @@ export class WeixinChannel {
             client_id: `pidesk-weixin-${randomUUID()}`,
             message_type: 2,
             message_state: 2,
-            item_list: [{ type: 1, text_item: { text: part } }],
+            item_list: [{ type: ITEM_TEXT, text_item: { text: part } }],
             ...(contextToken ? { context_token: contextToken } : {}),
           },
           base_info: baseInfo(),
@@ -187,6 +249,120 @@ export class WeixinChannel {
         throw new Error(tr('im.error.send', { error: error instanceof Error ? error.message : String(error) }));
       });
     }
+  }
+
+  /** Upload a local file to WeChat's CDN and send it as a file message. */
+  async sendFile(chatId: string, filePath: string, contextToken?: string): Promise<void> {
+    const fileName = path.basename(filePath);
+    if (!fileName) throw new Error(tr('im.error.fileName'));
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(filePath);
+    } catch (error) {
+      throw new Error(
+        tr('im.error.fileRead', { name: fileName, error: error instanceof Error ? error.message : String(error) }),
+      );
+    }
+    const fileKey = randomBytes(16).toString('hex');
+    const aesKey = randomBytes(16);
+    const rawMd5 = createHash('md5').update(bytes).digest('hex');
+    const ciphertextSize = aesEcbPaddedSize(bytes.byteLength);
+    const upload = await call<Json>('ilink/bot/getuploadurl', {
+      token: this.token,
+      body: {
+        filekey: fileKey,
+        media_type: MEDIA_FILE,
+        to_user_id: chatId,
+        rawsize: bytes.byteLength,
+        rawfilemd5: rawMd5,
+        filesize: ciphertextSize,
+        no_need_thumb: true,
+        aeskey: aesKey.toString('hex'),
+        base_info: baseInfo(),
+      },
+    }).catch((error) => {
+      throw new Error(
+        tr('im.error.fileUpload', { name: fileName, error: error instanceof Error ? error.message : String(error) }),
+      );
+    });
+    const uploadRejection = providerError(upload);
+    if (uploadRejection)
+      throw new Error(tr('im.error.fileUpload', { name: fileName, error: `WeChat rejected it (${uploadRejection})` }));
+    const target = uploadUrl(upload, fileKey);
+    const ciphertext = encryptUpload(bytes, aesKey);
+    let downloadParam: string | undefined;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < UPLOAD_RETRIES && !downloadParam; attempt++) {
+      try {
+        const response = await fetch(target, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': String(ciphertext.byteLength),
+          },
+          body: new Uint8Array(ciphertext),
+          redirect: 'error',
+          signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          const error = new Error(`WeChat file upload failed (HTTP ${response.status})`);
+          if (response.status >= 400 && response.status < 500) throw error;
+          lastError = error;
+          await response.body?.cancel().catch(() => undefined);
+          continue;
+        }
+        downloadParam = text(response.headers.get('x-encrypted-param'));
+        if (!downloadParam) lastError = new Error('WeChat file upload returned no download parameter.');
+      } catch (error) {
+        lastError = error;
+        // A 4xx refusal is final; network and 5xx failures may be retried.
+        if (error instanceof Error && /HTTP 4\d\d/.test(error.message)) break;
+      }
+    }
+    if (!downloadParam) {
+      throw new Error(
+        tr('im.error.fileUpload', {
+          name: fileName,
+          error: lastError instanceof Error ? lastError.message : String(lastError ?? 'no upload response'),
+        }),
+      );
+    }
+    const media = {
+      encrypt_query_param: downloadParam,
+      aes_key: Buffer.from(aesKey.toString('hex')).toString('base64'),
+      encrypt_type: 1,
+    };
+    const response = await call<Json>('ilink/bot/sendmessage', {
+      token: this.token,
+      body: {
+        msg: {
+          from_user_id: '',
+          to_user_id: chatId,
+          client_id: `pidesk-weixin-${randomUUID()}`,
+          message_type: 2,
+          message_state: 2,
+          item_list: [
+            {
+              type: ITEM_FILE,
+              file_item: {
+                media,
+                file_name: fileName,
+                len: String(bytes.byteLength),
+              },
+            },
+          ],
+          ...(contextToken ? { context_token: contextToken } : {}),
+        },
+        base_info: baseInfo(),
+      },
+    }).catch((error) => {
+      throw new Error(
+        tr('im.error.fileSend', { name: fileName, error: error instanceof Error ? error.message : String(error) }),
+      );
+    });
+    const sendRejection = providerError(response);
+    if (sendRejection)
+      throw new Error(tr('im.error.fileSend', { name: fileName, error: `WeChat rejected it (${sendRejection})` }));
   }
 
   private async poll() {

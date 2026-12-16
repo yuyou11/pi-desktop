@@ -157,12 +157,12 @@ describe('attachment backend import', () => {
     ]);
     assert.equal(result.attachments.length, 1);
     assert.equal(result.errors.length, 5);
-    assert.match(result.errors[0].message, /20 MiB/);
+    assert.match(result.errors[0].message, /500 MiB/);
     const exact = write('exact.bin', '');
     fs.truncateSync(exact, LIMITS.fileBytes);
     const total = await importAttachments([{ path: exact }, { path: exact }, { path: exact }]);
-    assert.equal(total.attachments.length, 2);
-    assert.match(total.errors[0].message, /50 MiB/);
+    assert.equal(total.attachments.length, 1);
+    assert.match(total.errors[0].message, /500 MiB/);
     const count = await importAttachments(Array.from({ length: 11 }, () => ({ path: textFile })));
     assert.equal(count.attachments.length, 10);
     assert.match(count.errors[0].message, /10 files/);

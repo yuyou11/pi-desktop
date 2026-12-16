@@ -6,7 +6,7 @@
  *   - `pidesk_todo_write`      task checklist the UI renders as a todo card
  *   - `pidesk_exit_plan_mode`  plan approval when running in plan mode
  *   - `pidesk_ask_question`    one or more multiple-choice questions (with optional previews) for the user
- *   - `task`            read-only subagent with a fresh context (optionally in the background)
+ *   - `task`            subagent with a fresh context inheriting this session's permissions (optionally in the background)
  *   - `pidesk_bg_shell`        long-running shell command in the background, with `pidesk_bg_output` / `pidesk_bg_kill`
  *
  * Each session gets its own instance through `createDesktopKit(host)`. The host owns
@@ -115,7 +115,7 @@ export interface SubagentRun {
 
 export interface KitHost {
   state: KitState;
-  /** For read-only subagents: the caller's live approval settings, never mutated by this kit. */
+  /** For subagents: the caller's live approval settings (mode, grants and reviewer), never mutated by this kit. */
   parentPermissions?: { readonly mode: PermissionMode; readonly allowed: ReadonlySet<string> };
   /** The folder this session runs in (a worktree folder for worktree sessions); the shell's default. */
   cwd?: string;
@@ -697,13 +697,13 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       const hints =
         !readOnlyTool && !isEdit && !isShell ? pi.getAllTools().find((t) => t.name === name)?.annotations : undefined;
 
-      // A subagent's read-only limit is independent of the parent's approval mode or grants.
-      if ((parentPermissions || mode === 'plan') && !readOnlyTool) {
+      // Plan mode is read-only, whether this session is in it or inherits it from its parent.
+      if (mode === 'plan' && !readOnlyTool) {
         if (isEdit)
           return {
             block: true,
             reason: parentPermissions
-              ? 'Subagents are read-only. Return your findings in your final text response.'
+              ? 'Subagents stay read-only while the parent session is in Plan mode. Return your findings in your final text response.'
               : 'Plan mode is read-only. Present your plan with pidesk_exit_plan_mode.',
           };
         if (isShell) {
@@ -711,13 +711,15 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             return {
               block: true,
               reason: parentPermissions
-                ? 'Subagents only allow read-only commands.'
+                ? 'Subagents only allow read-only commands while the parent session is in Plan mode.'
                 : 'Plan mode only allows read-only commands.',
             };
         } else if (!hints?.readOnlyHint) {
           return {
             block: true,
-            reason: parentPermissions ? `Subagents cannot use ${name}.` : `Plan mode blocks ${name}.`,
+            reason: parentPermissions
+              ? `Subagents cannot use ${name} while the parent session is in Plan mode.`
+              : `Plan mode blocks ${name}.`,
           };
         }
       }
@@ -752,8 +754,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           },
         );
       if (scope?.kind === 'ask') return reviewThenAsk(scope.title, scope.key);
-      if (parentPermissions || mode === 'plan' || readOnlyTool || (scope?.kind === 'granted' && !isShell))
-        return undefined;
+      if (mode === 'plan' || readOnlyTool || (scope?.kind === 'granted' && !isShell)) return undefined;
 
       if (name === KB_WRITE_TOOL) {
         if (state.allowed.has(`tool:${name}`)) return undefined;
@@ -1064,14 +1065,14 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         name: 'pidesk_present_files',
         label: 'Present files',
         description:
-          'Declare existing files as deliverables for the user. The app shows them in a card at the end of your reply, after the turn ends, ' +
+          'Declare existing files as deliverables for the user. The app shows them in a card at the end of your reply, after the turn ends, and an IM chat bound to this session receives them as file attachments, ' +
           'so call it once the files are final. Use it for what the user opens outside the chat — an installer or package, a document, an image, ' +
           'media, an export — and especially for files a command produced, which are not tracked otherwise. ' +
           'Files written with the write or edit tools are listed already; do not present source code you merely edited. ' +
           'Keep it to the one or two files that matter.',
         promptSnippet: 'Declare deliverables shown in a card at the end of the reply',
         promptGuidelines: [
-          'After a command produces a deliverable the user will open (installer, package, document, image, export), call pidesk_present_files with its path and a one-line description.',
+          'After a command produces a deliverable the user will open (installer, package, document, image, export), call pidesk_present_files with its path and a one-line description; an IM chat gets it as a file attachment.',
         ],
         parameters: Type.Object({
           files: Type.Array(
@@ -1429,6 +1430,14 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
     }
 
     // ---------------------------------------------------------------- background tasks
+    /** A background task's required wait time is in seconds; keep the timer inside setTimeout's range. */
+    const MAX_WAIT_SECONDS = 7 * 24 * 60 * 60;
+    const waitSeconds = (raw: unknown, tool: string): number => {
+      const value = typeof raw === 'number' ? raw : Number.NaN;
+      if (!Number.isFinite(value) || value <= 0)
+        throw new Error(`${tool} requires wait_seconds: a positive number of seconds.`);
+      return Math.min(value, MAX_WAIT_SECONDS);
+    };
     /** Record the result even when it shouldn't wake the session. */
     const notify = (id: string, task: TaskNotification, summary: string, body: string, resume: boolean) => {
       const resumesAgent = resume && task.state !== 'stopped';
@@ -1441,6 +1450,22 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             content: `<task-notification id="${id}" status="${task.state}">\n${summary}\n${body}\n</task-notification>`,
           },
           { triggerTurn: resumesAgent, deliverAs: 'followUp' },
+        );
+      } catch {
+        // The session this task belonged to is gone (/clear, fork); nobody is left to tell.
+      }
+    };
+    /** Remind the model that a task reached its wait time; the task itself keeps running. */
+    const remind = (id: string, task: TaskNotification, summary: string, body: string) => {
+      try {
+        pi.sendMessage(
+          {
+            customType: TASK_NOTIFICATION_TYPE,
+            details: { ...task, resumesAgent: true },
+            display: true,
+            content: `<task-notification id="${id}" status="${task.state}">\n${summary}\n${body}\n</task-notification>`,
+          },
+          { triggerTurn: true, deliverAs: 'followUp' },
         );
       } catch {
         // The session this task belonged to is gone (/clear, fork); nobody is left to tell.
@@ -1463,10 +1488,10 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         exposure: 'model-only',
         label: 'Agent',
         description:
-          'Delegate a focused, read-only investigation to a subagent with a fresh context. ' +
-          'Use it for broad searches or tracing code paths; it returns a written report. ' +
-          'Set run_in_background to return at once and get the report later. Use resume_on_completion to choose whether the report starts another model turn.',
-        promptSnippet: 'Delegate read-only investigations to a subagent',
+          "Delegate a focused investigation or task to a subagent with a fresh context; it inherits this session's permissions. " +
+          'Use it for broad searches, tracing code paths or parallel work; it returns a written report. ' +
+          'Set run_in_background to return at once and get the report later; it then requires wait_seconds, after which a still-running task wakes a reminder turn without being stopped. Use resume_on_completion to choose whether the finished report starts another model turn.',
+        promptSnippet: 'Delegate a task to a subagent',
         parameters: Type.Object({
           description: Type.String({ description: '3-6 word summary shown to the user' }),
           prompt: Type.String({ description: 'Complete, self-contained instructions for the subagent' }),
@@ -1484,6 +1509,12 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 'For background runs: resume the model when the report arrives (default true); false only records the report',
             }),
           ),
+          wait_seconds: Type.Optional(
+            Type.Number({
+              description:
+                'Required with run_in_background: seconds before a reminder turn if the task is still running; the task keeps running on timeout',
+            }),
+          ),
           mcp: Type.Optional(
             Type.Array(Type.String(), {
               description: mcpServers.length
@@ -1496,9 +1527,15 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         async execute(id, params, signal, onUpdate, ctx) {
           let stats: SubagentStats = { commands: 0, reads: 0, searches: 0, failed: 0 };
           let progress: SubagentProgress | undefined;
-          const { run_in_background: background, resume_on_completion: resume = true, ...shown } = params;
+          const {
+            run_in_background: background,
+            resume_on_completion: resume = true,
+            wait_seconds: waitRaw,
+            ...shown
+          } = params;
 
           if (background) {
+            const wait = waitSeconds(waitRaw, 'pidesk_task');
             const run = runSubagent({
               id,
               prompt: params.prompt,
@@ -1512,8 +1549,24 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 host.taskUpdate?.({ toolCallId: id, state: 'running', progress: live, summary: subagentSummary(next) });
               },
             });
+            let settled = false;
+            const reminder = setTimeout(() => {
+              if (settled) return;
+              remind(
+                id,
+                { title: params.description, state: 'running' },
+                `Background task "${params.description}" is still running after ${wait}s.`,
+                `It was not stopped. Decide whether to keep waiting or do something else; the report will still arrive when it finishes.`,
+              );
+            }, wait * 1000);
+            reminder.unref?.();
+            const finish = () => {
+              settled = true;
+              clearTimeout(reminder);
+            };
             void run.then(
               (text) => {
+                finish();
                 const report = text || 'The subagent produced no report.';
                 const state = text ? 'done' : 'err';
                 const done = ended(
@@ -1536,6 +1589,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 );
               },
               (err: Error) => {
+                finish();
                 const stopped = /stopped this subagent/.test(err.message);
                 const state = stopped ? 'stopped' : 'err';
                 const end = ended(
@@ -1562,7 +1616,10 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
               content: [
                 {
                   type: 'text',
-                  text: `Started "${params.description}" in the background (task ${id}). ${resume ? 'The report will wake the session.' : 'The report will be recorded without waking the session.'} Do not poll or wait for it.`,
+                  text:
+                    `Started "${params.description}" in the background (task ${id}). ` +
+                    `If it is still running after ${wait}s, a reminder will wake the session without stopping it. ` +
+                    `${resume ? 'The report will wake the session.' : 'The report will be recorded without waking the session.'} Do not poll or wait for it.`,
                 },
               ],
               details: { ...shown, background: true },
@@ -1671,7 +1728,8 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       label: 'Shell',
       description:
         'Start a long-running shell command (dev server, watcher, slow build or test run) in the background. ' +
-        'It returns at once with a task id; read output with pidesk_bg_output, stop it with pidesk_bg_kill. ' +
+        'It returns at once with a task id and requires wait_seconds: if still running then, a reminder turn wakes the model without stopping it. ' +
+        'Read output with pidesk_bg_output, stop it with pidesk_bg_kill. ' +
         'Use resume_on_completion to choose whether the exit notification starts another model turn. Inspect the output before reporting success: ' +
         `${BACKGROUND_SHELL_GUIDANCE} ` +
         'If the output is truncated or ambiguous, call pidesk_bg_output; never `sleep`, poll or re-run the command to wait. Use the normal shell tool for short commands.',
@@ -1687,8 +1745,13 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             description: 'Resume the model when the command exits (default true); false only records the result',
           }),
         ),
+        wait_seconds: Type.Number({
+          description:
+            'Required: seconds before a reminder turn if the command is still running; the command keeps running on timeout',
+        }),
       }),
       async execute(id, params, _signal, _onUpdate, ctx) {
+        const wait = waitSeconds(params.wait_seconds, 'pidesk_bg_shell');
         const resume = params.resume_on_completion ?? true;
         const folder = workdirOf(ctx.cwd, params.workdir);
         const task: ShellTask = {
@@ -1706,6 +1769,16 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           host.taskUpdate?.(shellUpdate(id, task));
         };
         const title = params.description || params.command;
+        const reminder = setTimeout(() => {
+          if (task.state !== 'running' || task.stop.signal.aborted) return;
+          remind(
+            id,
+            { title, state: 'running' },
+            `Background command "${title}" is still running after ${wait}s.`,
+            `It was not stopped. Inspect it with pidesk_bg_output (id "${id}"), stop it with pidesk_bg_kill if needed, or let it keep running. Decide what to do next.`,
+          );
+        }, wait * 1000);
+        reminder.unref?.();
         shellOps
           .exec(params.command, folder ?? ctx.cwd, {
             signal: task.stop.signal,
@@ -1725,6 +1798,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             },
           )
           .then((state) => {
+            clearTimeout(reminder);
             untrack?.();
             if (timer) clearTimeout(timer);
             push();
@@ -1744,6 +1818,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
               type: 'text',
               text:
                 `Started \`${params.command}\` in the background (task ${id}). ` +
+                `If it is still running after ${wait}s, a reminder will wake the session without stopping it. ` +
                 (resume
                   ? 'The exit notification will wake the session. '
                   : 'The result will be recorded without waking the session. ') +

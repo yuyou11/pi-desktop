@@ -417,6 +417,7 @@ export const PeerSendItem = memo(function PeerSendItem({ item }: { item: ItemOf<
 });
 
 const taskEventLabels = {
+  running: 'thread.taskRunning',
   done: 'thread.taskDone',
   err: 'thread.taskFailed',
   stopped: 'thread.taskStopped',
@@ -431,13 +432,20 @@ export const TaskEventItem = memo(function TaskEventItem({ item }: { item: ItemO
 function TaskActivity({ state, title, text }: NonNullable<ItemOf<'taskEvent'>['task']> & { text: string }) {
   const t = useT();
   const label = t(taskEventLabels[state], { title });
-  const Icon = state === 'done' ? CheckIcon : state === 'err' ? CircleAlertIcon : MinusCircleIcon;
+  const Icon =
+    state === 'done'
+      ? CheckIcon
+      : state === 'err'
+        ? CircleAlertIcon
+        : state === 'running'
+          ? LoaderCircleIcon
+          : MinusCircleIcon;
   return (
     <Trace>
       <TraceCollapsible>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <TraceLine status={state === 'err' ? 'error' : undefined} className="min-w-0 basis-auto">
-            <TraceIcon className={state === 'done' ? 'text-success' : undefined}>
+            <TraceIcon className={state === 'done' ? 'text-success' : state === 'running' ? 'animate-spin' : undefined}>
               <Icon />
             </TraceIcon>
             <TraceTitle className="wrap-anywhere whitespace-normal">{label}</TraceTitle>

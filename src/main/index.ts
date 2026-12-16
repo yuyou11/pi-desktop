@@ -45,6 +45,9 @@ import {
   type WorktreeInfo,
   PALETTE_BG,
   PALETTE_THEME,
+  CONTENT_FONT_SIZE_DEFAULT,
+  CONTENT_FONT_SIZE_MAX,
+  CONTENT_FONT_SIZE_MIN,
   UI_FONT_SIZE_DEFAULT,
   UI_FONT_SIZE_MAX,
   UI_FONT_SIZE_MIN,
@@ -215,6 +218,11 @@ function settingsValue(): Settings {
     typeof rawFontSize === 'number' && Number.isFinite(rawFontSize)
       ? Math.min(UI_FONT_SIZE_MAX, Math.max(UI_FONT_SIZE_MIN, Math.round(rawFontSize)))
       : UI_FONT_SIZE_DEFAULT;
+  const rawContentFontSize = settings.contentFontSize;
+  settings.contentFontSize =
+    typeof rawContentFontSize === 'number' && Number.isFinite(rawContentFontSize)
+      ? Math.min(CONTENT_FONT_SIZE_MAX, Math.max(CONTENT_FONT_SIZE_MIN, Math.round(rawContentFontSize)))
+      : CONTENT_FONT_SIZE_DEFAULT;
   return settings;
 }
 /** The language the app runs in: the setting, or the OS language when it follows the system. */

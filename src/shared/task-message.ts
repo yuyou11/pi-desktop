@@ -7,13 +7,13 @@ export const TASK_NOTIFICATION_TYPE = 'pi-desktop-task-notification';
 
 export interface TaskNotification {
   title: string;
-  state: Exclude<TaskUpdate['state'], 'running'>;
+  state: TaskUpdate['state'];
 }
 
 export function taskNotification(raw: unknown): TaskNotification | undefined {
   if (!raw || typeof raw !== 'object' || !('title' in raw) || typeof raw.title !== 'string' || !('state' in raw))
     return;
-  if (raw.state === 'done' || raw.state === 'err' || raw.state === 'stopped')
+  if (raw.state === 'running' || raw.state === 'done' || raw.state === 'err' || raw.state === 'stopped')
     return { title: raw.title, state: raw.state };
 }
 

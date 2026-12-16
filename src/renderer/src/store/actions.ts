@@ -1208,6 +1208,8 @@ async function slashCommand(s: SessionView | undefined, head: string, text: stri
         x.cacheRate = null;
         x.cost = 0;
       });
+      // The fresh session still carries the system prompt and tools; show its real starting usage.
+      void refreshStats(id);
     } else if (head === '/compact') {
       await compactSession(id, text.slice(head.length).trim() || undefined);
     } else if (head === '/context') {
@@ -1688,6 +1690,8 @@ export async function chooseModel(id: string) {
         v.levels = r.levels;
         v.thinking = r.thinking;
       });
+      // A new model may have another context window: the percentage must follow it right away.
+      void refreshStats(s.meta.id);
     } catch (err) {
       fail(err);
     }
@@ -2419,9 +2423,15 @@ export async function refreshFiles(id: string, quiet = false) {
   await listing;
 }
 
+const statsRequests = new Map<string, number>();
+
 export async function refreshStats(id: string) {
+  const request = (statsRequests.get(id) ?? 0) + 1;
+  statsRequests.set(id, request);
   try {
     const st = await call('sessions:stats', id);
+    // Several messages can finish while a stats request is in flight; keep only the newest answer.
+    if (statsRequests.get(id) !== request) return;
     const pct = st?.contextUsage?.percent;
     const rate = st ? cacheHitRate(st.tokens) : null;
     updateSession(id, (v) => {
@@ -2431,6 +2441,8 @@ export async function refreshStats(id: string) {
     });
   } catch {
     // Context usage is cosmetic; keep the last known figures.
+  } finally {
+    if (statsRequests.get(id) === request) statsRequests.delete(id);
   }
 }
 

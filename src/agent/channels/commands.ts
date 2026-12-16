@@ -3,7 +3,7 @@ import { IM_COMMAND_HELP } from '@shared/channels';
 import { tr } from '@shared/i18n/runtime';
 import type { MessageKey } from '@shared/i18n';
 import { projectPathKey } from '@shared/project-path';
-import { PERMISSION_MODES, type PermissionMode, type SessionKind } from '@shared/protocol';
+import { PERMISSION_MODES, type PermissionMode, type SessionKind, type UiRequest } from '@shared/protocol';
 
 export interface SessionListOptions {
   all: boolean;
@@ -36,6 +36,74 @@ export type ChatCommand =
 /** `/use@SomeBot abc` is how a group mentions a bot; the suffix is not part of the command. */
 const COMMAND = /^\/([a-z]+)(?:@[a-z0-9_]+)?(?:\s+([\s\S]*))?$/i;
 
+/** Plain words that answer a pending confirmation, with or without a leading slash. */
+const AFFIRM_WORDS = new Set([
+  'yes',
+  'y',
+  'yeah',
+  'yep',
+  'yup',
+  'ok',
+  'okay',
+  'sure',
+  'allow',
+  'allowed',
+  'approve',
+  'approved',
+  'accept',
+  'accepted',
+  'confirm',
+  'confirmed',
+  '是',
+  '是的',
+  '好',
+  '好的',
+  '行',
+  '可以',
+  '确认',
+  '确定',
+  '同意',
+  '批准',
+  '允许',
+  '通过',
+]);
+const DENY_WORDS = new Set([
+  'no',
+  'n',
+  'nah',
+  'nope',
+  'deny',
+  'denied',
+  'reject',
+  'rejected',
+  'refuse',
+  'refused',
+  'decline',
+  'declined',
+  'cancel',
+  'cancelled',
+  'canceled',
+  '不',
+  '否',
+  '不要',
+  '不行',
+  '不同意',
+  '不批准',
+  '不允许',
+  '拒绝',
+  '驳回',
+  '取消',
+]);
+/** Punctuation chat apps add around a one-word reply. */
+const EDGE_PUNCTUATION = /^[\s.!?。！？,，、;；:：~～]+|[\s.!?。！？,，、;；:：~～]+$/gu;
+
+function answerWord(raw: string): boolean | undefined {
+  const word = raw.replace(EDGE_PUNCTUATION, '').toLowerCase();
+  if (AFFIRM_WORDS.has(word)) return true;
+  if (DENY_WORDS.has(word)) return false;
+  return undefined;
+}
+
 /** `--all` lifts the default limit; `--limit N` sets it. Anything else is a usage error. */
 export function parseSessionList(rest: string): SessionListOptions | null {
   if (!rest) return { all: false, limit: null };
@@ -62,7 +130,11 @@ export function parseCommand(raw: string): ChatCommand {
   const text = raw.trim();
   if (!text) return { kind: 'prompt', text: '' };
   const match = COMMAND.exec(text);
-  if (!match) return { kind: 'prompt', text };
+  if (!match) {
+    const answer = answerWord(text);
+    if (answer !== undefined) return { kind: 'answer', approve: answer };
+    return { kind: 'prompt', text };
+  }
   const name = match[1].toLowerCase();
   const rest = (match[2] ?? '').trim();
   const first = () => rest.split(/\s+/)[0];
@@ -271,6 +343,61 @@ export function usageText(name: string): string {
     default:
       return tr('im.unknown', { name });
   }
+}
+
+/** One pending request with enough detail to tell why it is asking. */
+export function formatPendingRequest(request: UiRequest, index?: number): string {
+  const prefix = index === undefined ? '' : `${index + 1}. `;
+  const lines: string[] = [];
+  switch (request.kind) {
+    case 'permission': {
+      lines.push(`${prefix}${tr('im.request.permission')}: ${displayText(request.title)}`);
+      if (request.commandSummary)
+        lines.push(`${tr('im.request.reason', { reason: displayText(request.commandSummary) })}`);
+      break;
+    }
+    case 'plan':
+      lines.push(`${prefix}${tr('im.request.plan')}: ${displayText(request.title)}`);
+      break;
+    case 'confirm':
+      lines.push(`${prefix}${tr('im.request.confirm')}: ${displayText(request.title)}`);
+      if (request.message) lines.push(displayText(request.message));
+      break;
+    case 'questions':
+      lines.push(`${prefix}${tr('im.request.questions')}:`);
+      request.questions.forEach((question, qi) => {
+        lines.push(`${qi + 1}. ${displayText(question.question)}`);
+        question.options.forEach((option, oi) => {
+          const description = option.description ? ` — ${displayText(option.description)}` : '';
+          lines.push(`   ${oi + 1}. ${displayText(option.label)}${description}`);
+        });
+      });
+      break;
+    case 'select':
+      lines.push(`${prefix}${tr('im.request.select')}: ${displayText(request.title)}`);
+      request.options.forEach((option, i) => lines.push(`${i + 1}. ${displayText(option)}`));
+      break;
+    case 'input':
+    case 'editor':
+      lines.push(
+        `${prefix}${tr(request.kind === 'editor' ? 'im.request.editor' : 'im.request.input')}: ${displayText(request.title)}`,
+      );
+      if (request.placeholder) lines.push(`   ${displayText(request.placeholder)}`);
+      if (request.prefill) lines.push(`   ${displayText(request.prefill)}`);
+      break;
+  }
+  return lines.join('\n');
+}
+
+/** What `/pending` and the turn's waiting notice show. */
+export function formatPending(requests: readonly UiRequest[]): string {
+  if (!requests.length) return tr('im.pending.none');
+  const multiple = requests.length > 1;
+  return [
+    tr('im.pending.header'),
+    ...requests.map((request, index) => formatPendingRequest(request, multiple ? index : undefined)),
+    tr('im.pending.hint'),
+  ].join('\n');
 }
 
 /** Keep one reply inside what a chat app will take; the full answer stays in the session. */

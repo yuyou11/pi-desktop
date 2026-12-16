@@ -1174,11 +1174,14 @@ export function Transcript({ s }: { s: SessionView }) {
           if (!onCachedClick(event)) onQuoteClick(event);
         }}
         onMouseMove={onQuoteHover}
-        className="h-full overflow-y-auto"
+        className="h-full [scrollbar-gutter:stable_both-edges] overflow-y-auto"
         data-transcript-windowed={windowing.current ? '' : undefined}
         style={windowing.current ? { overflowAnchor: 'none' } : undefined}
       >
-        <div ref={content} className="mx-auto flex w-full max-w-[786px] flex-col gap-4 px-6 pt-6 pb-4">
+        <div
+          ref={content}
+          className="transcript-content mx-auto flex w-full max-w-[786px] flex-col gap-4 px-6 pt-6 pb-4"
+        >
           {windowing.current && activeRange ? (
             <>
               {activeRange.start > 0 &&

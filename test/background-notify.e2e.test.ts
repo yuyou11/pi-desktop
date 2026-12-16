@@ -118,6 +118,7 @@ describe('background task notifications', () => {
               call('pidesk_bg_shell', {
                 command: 'node -e "setTimeout(() => console.log(\'bg-done\'), 800)"',
                 description: 'Slow command',
+                wait_seconds: 30,
               }),
             ],
             { stopReason: 'toolUse' },

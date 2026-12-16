@@ -69,8 +69,8 @@ export const channels = defineMessages({
   'im.chats': { en: '{n} chats since start', zh: '启动以来 {n} 个会话' },
   'im.commands': { en: 'Commands in the chat', zh: '聊天里的命令' },
   'im.commands.hint': {
-    en: 'The same in every channel: plain text prompts the bound session, a leading slash is a command.',
-    zh: '每个通道都一样：直接发文字就是发给当前会话的 prompt，以 / 开头的是命令。',
+    en: 'The same in every channel: plain text prompts the bound session (starting one when none is bound or it is archived), a leading slash is a command. Files the model presents as deliverables are sent to the chat (WeChat supports file uploads).',
+    zh: '每个通道都一样：直接发文字就是发给当前会话的 prompt（没有绑定会话或它已归档时会新建一个），以 / 开头的是命令。模型通过 pidesk_present_files 交付的文件会发到聊天里（微信支持文件上传）。',
   },
   'im.workplace': { en: 'Workspace', zh: '工作区' },
   'im.workplace.hint': {
@@ -83,8 +83,8 @@ export const channels = defineMessages({
   'im.saved': { en: 'Saved', zh: '已保存' },
 
   'im.help': {
-    en: 'Send a message to prompt the bound session. Commands:\n{commands}',
-    zh: '直接发文字就是给绑定会话的 prompt。命令：\n{commands}',
+    en: 'Send a message to prompt the bound session; a new session starts when none is bound or it is archived. Commands:\n{commands}',
+    zh: '直接发文字就是给绑定会话的 prompt，没有绑定会话或它已归档时会新建一个。命令：\n{commands}',
   },
   'im.cmd.new': { en: 'Start a new session', zh: '新建会话' },
   'im.cmd.sessionlist': {
@@ -103,7 +103,10 @@ export const channels = defineMessages({
   'im.cmd.personalist': { en: 'List persona cards', zh: '列出人格卡片' },
   'im.cmd.status': { en: 'Show the bound session', zh: '查看当前会话状态' },
   'im.cmd.pending': { en: 'Show what waits for approval', zh: '查看待确认的请求' },
-  'im.cmd.answer': { en: 'Approve or reject the first request', zh: '同意 / 拒绝第一个请求' },
+  'im.cmd.answer': {
+    en: 'Approve or reject the first request (yes/no and 确认/同意/批准/拒绝 work)',
+    zh: '同意或拒绝第一个待确认请求（直接回复 yes/no 或 确认/同意/批准/拒绝）',
+  },
   'im.cmd.stop': { en: 'Stop the running turn', zh: '停止当前回合' },
   'im.cmd.help': { en: 'Show this help', zh: '显示本帮助' },
   'im.cmd.prompt': { en: 'Send to the bound session', zh: '发给当前会话' },
@@ -195,9 +198,24 @@ export const channels = defineMessages({
   'im.stop.ok': { en: 'Stopped the running turn.', zh: '已停止当前回合。' },
   'im.pending.header': { en: 'Waiting for you:', zh: '在等你确认：' },
   'im.pending.none': { en: 'Nothing is waiting for approval.', zh: '没有待确认的请求。' },
-  'im.pending.hint': { en: 'Reply /yes or /no.', zh: '回复 /yes 或 /no。' },
+  'im.pending.hint': {
+    en: 'Reply yes or no (also 确认 / 同意 / 批准 / 拒绝).',
+    zh: '回复 yes / no，或 确认 / 同意 / 批准 / 拒绝。',
+  },
+  'im.request.permission': { en: 'Permission needed', zh: '需要权限确认' },
+  'im.request.plan': { en: 'Plan approval', zh: '需要确认计划' },
+  'im.request.confirm': { en: 'Confirmation needed', zh: '需要确认' },
+  'im.request.questions': { en: 'Questions', zh: '需要回答的问题' },
+  'im.request.select': { en: 'Choose one', zh: '请选择' },
+  'im.request.input': { en: 'Input needed', zh: '需要输入' },
+  'im.request.editor': { en: 'Editor input needed', zh: '需要编辑内容' },
+  'im.request.reason': { en: 'Reason: {reason}', zh: '原因：{reason}' },
   'im.answer.yes': { en: 'Approved: {title}', zh: '已同意：{title}' },
   'im.answer.no': { en: 'Rejected: {title}', zh: '已拒绝：{title}' },
+  'im.answer.unsupported': {
+    en: 'This request needs a choice or text; answer it in the desktop app.',
+    zh: '这个请求需要选择或输入内容，请在桌面端处理。',
+  },
   'im.status.id': { en: 'id {id}', zh: 'id {id}' },
   'im.status.state': { en: 'state {state}', zh: '状态 {state}' },
   'im.status.running': { en: 'running', zh: '运行中' },
@@ -212,6 +230,27 @@ export const channels = defineMessages({
     zh: '这一轮跑超过 15 分钟了，会话里它还在继续。',
   },
   'im.reply.empty': { en: '(the turn finished without a text answer)', zh: '（这一轮结束了，没有文字回复）' },
+  'im.file.unsupported': {
+    en: 'This channel cannot send files: {name}',
+    zh: '当前渠道不支持发送文件：{name}',
+  },
+  'im.file.failed': {
+    en: 'Could not send {name}: {error}',
+    zh: '发送 {name} 失败：{error}',
+  },
+  'im.error.fileName': { en: 'The file has no name.', zh: '文件没有文件名。' },
+  'im.error.fileRead': {
+    en: 'Could not read {name}: {error}',
+    zh: '读取 {name} 失败：{error}',
+  },
+  'im.error.fileUpload': {
+    en: 'Could not upload {name}: {error}',
+    zh: '上传 {name} 失败：{error}',
+  },
+  'im.error.fileSend': {
+    en: 'Could not send {name}: {error}',
+    zh: '发送 {name} 失败：{error}',
+  },
   'im.error.generic': { en: 'Error: {error}', zh: '出错：{error}' },
   'im.error.noToken': { en: 'Enter the bot token first.', zh: '先填机器人 Token。' },
   'im.error.noModel': {

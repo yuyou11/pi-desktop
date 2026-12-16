@@ -280,8 +280,6 @@ function restoreSnapshot(file: string, snapshot: FileSnapshot) {
 
 /** Store key: the user said no to importing Claude Code's skills. */
 const CLAUDE_SKILLS_DECLINED = 'claudeSkillsDeclined';
-/** Defaults minus editing; MCP and other extension tools stay (the plan-mode gate lets only read-only ones run). */
-const SUBAGENT_TOOLS = ['-edit', '-write', '+grep', '+find', '+ls'];
 /** The session tools: how many sessions a listing names, how many messages a read returns at most. */
 const PEER_LIST_MAX = 30;
 const PEER_READ_MAX = 30;
@@ -1792,7 +1790,12 @@ export class SessionHub {
     try {
       const agents = loadAgents(appAgentsDir(this.opts.dataDir));
       const agent = agents.find((a) => a.name === run.agent) ?? agents[0];
-      const kit: KitState = { mode: 'plan', profile: live.kit.profile, outputStyle: 'default', allowed: new Set() };
+      const kit: KitState = {
+        mode: live.kit.mode,
+        profile: live.kit.profile,
+        outputStyle: 'default',
+        allowed: new Set(),
+      };
       const projectTrusted = !hasTrustRequiringProjectResources(cwd) || this.trust.get(cwd) === true;
       const settingsManager = SettingsManager.create(cwd, this.agentDir, { projectTrusted });
       const mcpEnv: customize.CustomizeEnv = {
@@ -1820,8 +1823,8 @@ export class SessionHub {
         cwd,
         agentDir: this.agentDir,
         settingsManager,
-        // Read the parent's approval settings live (mode, grants and auto reviewer). Capability stays
-        // read-only, new grants stay local, and questions and permission prompts go to the parent.
+        // Read the parent's approval settings live (mode, grants and auto reviewer). The subagent
+        // gets the same permission behavior; new grants stay local, and questions and prompts go to the parent.
         extensionFactories: [
           createDesktopKit({
             state: kit,
@@ -1845,7 +1848,7 @@ export class SessionHub {
         resourceLoader,
         settingsManager,
         sessionManager: SessionManager.inMemory(cwd),
-        tools: agent.tools ?? SUBAGENT_TOOLS,
+        tools: agent.tools ?? EXTRA_TOOLS,
       });
       // Its requests carry its own session id; they are the subagent's, not the main session's.
       this.requests.tagSession(session.sessionId, {

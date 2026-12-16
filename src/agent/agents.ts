@@ -2,8 +2,8 @@
  * Subagent identities for the `pidesk_task` tool: the built-in ones below plus any
  * `<app data>/agents/*.md` the user adds (Customize → Subagents edits those files). An
  * identity is a system-prompt addendum, an optional model and an optional tool
- * allowlist; every subagent still has a read-only tool policy, independent of the
- * parent session's approval mode and grants.
+ * allowlist; permissions are inherited live from the parent session (mode, grants
+ * and auto reviewer), so a subagent never exceeds what the parent's mode allows.
  *
  * ```md
  * ---
@@ -36,7 +36,7 @@ export interface AgentType {
   file?: string;
 }
 
-const SHARED = `You are a subagent started by another agent. You cannot change anything: you only read, search and report. When a decision is genuinely the user's and you cannot settle it yourself, call \`pidesk_ask_question\`: the question appears in the caller's session and you wait for the answer, so ask sparingly and never for things you can look up. Use \`read\`, \`grep\`, \`find\` and \`ls\` for that, with absolute or working-directory-relative paths; do not use shell \`cat\`, \`sed -n\`, \`head\`, \`tail\` or \`cd ... &&\` chains to view files. Do not read or modify Pi Desktop's app data folders, including knowledge-base files and their \`raw/\` copies; they belong to the app. Finish with a complete, self-contained report in your final text response. If asked for an implementation plan, write it in that response for the caller, not as a request for approval.`;
+const SHARED = `You are a subagent started by another agent. You have the same permissions as the caller session (its live permission mode, grants and auto review), and permission prompts go to it; never work around a blocked call. When a decision is genuinely the user's and you cannot settle it yourself, call \`pidesk_ask_question\`: the question appears in the caller's session and you wait for the answer, so ask sparingly and never for things you can look up. Use \`read\`, \`grep\`, \`find\` and \`ls\` for reading files, with absolute or working-directory-relative paths; do not use shell \`cat\`, \`sed -n\`, \`head\`, \`tail\` or \`cd ... &&\` chains to view files. Do not read or modify Pi Desktop's app data folders, including knowledge-base files and their \`raw/\` copies; they belong to the app. Finish with a complete, self-contained report in your final text response. If asked for an implementation plan, write it in that response for the caller, not as a request for approval.`;
 
 /** What gets appended to a subagent's system prompt. */
 export const agentPrompt = (agent: AgentType) => `${SHARED}\n\n${agent.body}`;

@@ -41,6 +41,9 @@ import {
   AUTO_REVIEW_DEFAULT_TIMEOUT,
   AUTO_REVIEW_MAX_TIMEOUT,
   AUTO_REVIEW_MIN_TIMEOUT,
+  CONTENT_FONT_SIZE_DEFAULT,
+  CONTENT_FONT_SIZE_MAX,
+  CONTENT_FONT_SIZE_MIN,
   SUGGESTION_DEFAULT_CONTEXT,
   SUGGESTION_MAX_CONTEXT,
   TERMINAL_DEFAULT_LINES,
@@ -669,6 +672,15 @@ export function SettingsApp() {
               value={settings.density === 'comfortable' ? 'comfortable' : 'compact'}
               onChange={(id) => void patch({ density: id })}
               options={UI_DENSITIES.map((id) => ({ id, label: t(DENSITY_LABELS[id]) }))}
+            />
+          </Row>
+          <Row title={t('settings.contentFontSize')} hint={t('settings.contentFontSize.hint')}>
+            <CountInput
+              value={settings.contentFontSize ?? CONTENT_FONT_SIZE_DEFAULT}
+              min={CONTENT_FONT_SIZE_MIN}
+              max={CONTENT_FONT_SIZE_MAX}
+              label={t('settings.contentFontSize')}
+              onCommit={(contentFontSize) => void patch({ contentFontSize })}
             />
           </Row>
           <Row title={t('settings.fontSize')} hint={t('settings.fontSize.hint')}>

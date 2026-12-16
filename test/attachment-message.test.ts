@@ -50,8 +50,8 @@ describe('attachment module surfaces', () => {
   it('has fixed shared byte, count and dimension budgets', () => {
     assert.deepEqual(LIMITS, {
       count: 10,
-      fileBytes: 20 * 1024 * 1024,
-      sourceBytes: 50 * 1024 * 1024,
+      fileBytes: 500 * 1024 * 1024,
+      sourceBytes: 500 * 1024 * 1024,
       imageBytes: 4.5 * 1024 * 1024,
       totalImageBytes: 20 * 1024 * 1024,
       manifestBytes: 65536,
@@ -215,16 +215,12 @@ describe('strict attachment validation', () => {
 
   it('checks finite integer source sizes, per-file and aggregate source budgets', () => {
     for (const size of [-1, 0.1, NaN, Infinity, '8', LIMITS.fileBytes + 1])
-      assert.throws(() => validateAttachments([file('size', { size })]), /20 MiB/);
+      assert.throws(() => validateAttachments([file('size', { size })]), /500 MiB/);
     assert.doesNotThrow(() => validateAttachments([file('one', { size: LIMITS.fileBytes })]));
-    const sources = [
-      file('one', { size: LIMITS.fileBytes }),
-      file('two', { size: LIMITS.fileBytes }),
-      image('three', { size: LIMITS.sourceBytes - LIMITS.fileBytes * 2 }),
-    ];
+    const sources = [file('one', { size: LIMITS.fileBytes }), image('three', { size: 1 })];
+    assert.throws(() => validateAttachments(sources), /500 MiB/);
+    sources[1].size = 0;
     assert.doesNotThrow(() => validateAttachments(sources));
-    sources[2].size++;
-    assert.throws(() => validateAttachments(sources), /50 MiB/);
   });
 
   it('budgets images by base64 UTF8 bytes, independently of original source sizes', () => {

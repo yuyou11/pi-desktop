@@ -24,7 +24,7 @@ import {
   terminalMentions,
   type Mention,
 } from './mentions';
-import { LIMITS } from '@shared/attachments';
+import { formatMiB, LIMITS } from '@shared/attachments';
 import {
   badgeDeletion,
   decodeReferencePrompt,
@@ -76,7 +76,7 @@ async function sourcesOf(files: File[]): Promise<AttachmentSource[]> {
       if (path) return { path };
       if (!file.type.startsWith('image/'))
         throw new Error(`${file.name}: this clipboard file has no local path; save it and select it instead`);
-      if (file.size > LIMITS.fileBytes) throw new Error(`${file.name}: image exceeds 20 MB`);
+      if (file.size > LIMITS.fileBytes) throw new Error(`${file.name}: image exceeds ${formatMiB(LIMITS.fileBytes)}`);
       const data = await new Promise<string>((resolve, reject) => {
         const r = new FileReader();
         r.onerror = () => reject(new Error(`Cannot read ${file.name}`));
