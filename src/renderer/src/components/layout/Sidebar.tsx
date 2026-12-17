@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArchiveIcon,
   BoxIcon,
@@ -412,6 +412,11 @@ function SessionRow({
     !child,
   );
   const [renaming, setRenaming] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  // Closing a pointer-opened context menu restores focus to the row, which must not open the title tooltip.
+  const pointerContextMenu = useRef(false);
+  const suppressTooltipFocus = useRef(false);
   const picked = useSelection().has(s.meta.id);
   const relativeTime = useAgo(s.meta.updatedAt || Date.now());
   const prNote = s.pr
@@ -429,7 +434,16 @@ function SessionRow({
   const tooltipText = [s.meta.title, description, status].filter(Boolean).join('\n');
   const autoUpdateMetadata = s.meta.autoUpdateMetadata !== false;
   return (
-    <ContextMenu>
+    <ContextMenu
+      open={menuOpen}
+      onOpenChange={(open) => {
+        setMenuOpen(open);
+        if (open) {
+          setTooltipOpen(false);
+          if (pointerContextMenu.current) suppressTooltipFocus.current = true;
+        }
+      }}
+    >
       <ContextMenuTrigger asChild>
         <div
           {...sort.props}
@@ -443,7 +457,15 @@ function SessionRow({
                 ? 'bg-sidebar-accent text-foreground'
                 : 'text-sidebar-foreground hover:bg-sidebar-accent/70',
           )}
+          onPointerDownCapture={() => {
+            pointerContextMenu.current = true;
+          }}
+          onKeyDownCapture={() => {
+            pointerContextMenu.current = false;
+          }}
           onContextMenu={() => {
+            suppressTooltipFocus.current = pointerContextMenu.current;
+            setTooltipOpen(false);
             if (!picked) select([]);
           }}
         >
@@ -461,11 +483,26 @@ function SessionRow({
             />
           ) : (
             <>
-              <Tooltip>
+              <Tooltip
+                open={tooltipOpen && !menuOpen}
+                onOpenChange={(open) => {
+                  if (open && (menuOpen || suppressTooltipFocus.current)) return;
+                  setTooltipOpen(open);
+                }}
+              >
                 <TooltipTrigger asChild>
                   <button
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     aria-label={s.meta.title}
+                    onPointerMove={() => {
+                      if (!menuOpen) suppressTooltipFocus.current = false;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Tab') suppressTooltipFocus.current = false;
+                    }}
+                    onFocus={(e) => {
+                      if (suppressTooltipFocus.current) e.preventDefault();
+                    }}
                     onClick={(e) => {
                       if (pick(e, s.meta.id, visible)) return;
                       void openSession(s.meta.id);
@@ -530,7 +567,16 @@ function SessionRow({
           )}
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="min-w-52">
+      <ContextMenuContent
+        className="min-w-52"
+        onCloseAutoFocus={() => {
+          if (!suppressTooltipFocus.current) return;
+          // FocusScope restores focus right after this handler; keep the tooltip closed for that restore.
+          window.setTimeout(() => {
+            suppressTooltipFocus.current = false;
+          }, 0);
+        }}
+      >
         <SessionActions
           id={s.meta.id}
           pinned={s.meta.pinned}

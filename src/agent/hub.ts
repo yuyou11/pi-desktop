@@ -302,7 +302,14 @@ interface Live {
   pending: Map<string, PendingUi>;
   unsubscribe?: () => void;
   status: 'idle' | 'running';
-  metadataTurn?: { task: string; startedAt: number; progress?: string; checkpoint?: string };
+  metadataTurn?: {
+    task: string;
+    startedAt: number;
+    progress?: string;
+    checkpoint?: string;
+    /** First user message of the session; only the turn that first sees it may name the title once. */
+    titleSource?: string;
+  };
   metadataRun?: AbortController;
   /** Bumped on dispose: prompts still preparing must not reach a new session. */
   generation: number;
@@ -1512,7 +1519,7 @@ export class SessionHub {
             Date.now() - turn.startedAt >= naming.CHECKPOINT_AFTER_MS
           ) {
             turn.checkpoint = progress;
-            this.refreshMetadata(live, m, turn.task, progress);
+            this.refreshMetadata(live, m, turn.task, progress, turn.titleSource);
           }
         }
       }
@@ -2249,10 +2256,12 @@ export class SessionHub {
     // Keep the session's own progress without summarizing the peer's request as its task.
     if (!task) return this.finishMetadataTurn(live, m);
     this.cancelMetadata(live);
-    live.metadataTurn = { task, startedAt: Date.now() };
+    const titleSource = m.autoName && !m.titleLocked && !m.autoNamed && !m.nameAttempted ? task : undefined;
+    live.metadataTurn = { task, startedAt: Date.now(), ...(titleSource ? { titleSource } : {}) };
+    if (titleSource !== undefined) m.nameAttempted = true;
     if (!m.description) {
       // Show a bounded placeholder immediately, including when the model is offline.
-      const title = m.autoName && !m.titleLocked && !m.nameAttempted ? naming.titleFromPrompt(task) : null;
+      const title = titleSource === undefined ? null : naming.titleFromPrompt(task);
       m.nameAttempted = true;
       this.setMetadata(live, m, naming.titleFromPrompt(task, MAX_SESSION_DESCRIPTION - 1), title);
     }
@@ -2264,7 +2273,7 @@ export class SessionHub {
     if (!turn) return;
     if (aborted) this.cancelMetadata(live);
     else if (turn.progress && turn.progress !== turn.checkpoint)
-      this.refreshMetadata(live, m, turn.task, turn.progress);
+      this.refreshMetadata(live, m, turn.task, turn.progress, turn.titleSource);
   }
 
   private cancelMetadata(live: Live) {
@@ -2277,7 +2286,7 @@ export class SessionHub {
     return withOrigin({ origin }, () => this.models.completeSimple(...args));
   }
 
-  private refreshMetadata(live: Live, m: SessionMeta, task: string, progress: string) {
+  private refreshMetadata(live: Live, m: SessionMeta, task: string, progress: string, titleSource: string | undefined) {
     const session = live.runtime.session;
     const model = session.model;
     if (m.autoUpdateMetadata === false || !model || model.provider === 'demo') return;
@@ -2285,12 +2294,15 @@ export class SessionHub {
     const controller = new AbortController();
     live.metadataRun = controller;
     const timer = setTimeout(() => controller.abort(), naming.TIMEOUT_MS);
+    // A title is named once from the first user message; later turns only refresh the description.
+    const titlePending = titleSource !== undefined && m.autoName && !m.titleLocked && !m.autoNamed;
     const content = JSON.stringify({
       title: m.title,
-      titleIsPlaceholder: m.autoName && !m.autoNamed,
+      titleIsPlaceholder: titlePending,
       description: m.description,
       task,
       progress,
+      ...(titlePending ? { firstPrompt: titleSource } : {}),
     });
     void this.complete(
       REQUEST_ORIGIN.naming,
@@ -2312,7 +2324,7 @@ export class SessionHub {
         const digest = naming.parseDigest(prediction.contentText(reply.content));
         if (!digest) return;
         // A manual rename while the model was thinking wins, but the description can still move forward.
-        const title = m.autoName && !m.titleLocked ? digest.title : null;
+        const title = titlePending && m.autoName && !m.titleLocked ? digest.title : null;
         if (title) m.autoNamed = true;
         this.setMetadata(live, m, digest.description, title);
       })
@@ -2450,7 +2462,7 @@ export class SessionHub {
             },
           ],
         },
-        { signal: controller.signal, maxTokens: autoReview.REVIEW_MAX_TOKENS, sessionId: live.id },
+        { signal: controller.signal, sessionId: live.id },
       );
       if (reply.stopReason === 'error' || reply.stopReason === 'aborted') return null;
       const decision = autoReview.parseDecision(prediction.contentText(reply.content));

@@ -17,6 +17,7 @@ import { workspaceCall } from './remote/workspace';
 import { transferCall } from './remote/transfer';
 import { Scheduler } from './scheduler';
 import { Store } from './store';
+import { configureNetwork } from './network';
 
 interface ParentPort {
   on(event: 'message', listener: (e: { data: unknown }) => void): void;
@@ -27,6 +28,7 @@ const port = (process as unknown as { parentPort?: ParentPort }).parentPort;
 if (!port) throw new Error('The agent host must run as an Electron utilityProcess');
 
 applyChildPath();
+configureNetwork();
 
 function send(message: HostToMain) {
   try {

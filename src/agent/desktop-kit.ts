@@ -1065,14 +1065,12 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         name: 'pidesk_present_files',
         label: 'Present files',
         description:
-          'Declare existing files as deliverables for the user. The app shows them in a card at the end of your reply, after the turn ends, and an IM chat bound to this session receives them as file attachments, ' +
-          'so call it once the files are final. Use it for what the user opens outside the chat — an installer or package, a document, an image, ' +
-          'media, an export — and especially for files a command produced, which are not tracked otherwise. ' +
-          'Files written with the write or edit tools are listed already; do not present source code you merely edited. ' +
-          'Keep it to the one or two files that matter.',
+          'Declare the main final files produced for the user as deliverables. Whenever the request calls for file results — installers or packages, documents and reports, HTML pages, executables and scripts, archives, images, media, data and exports — call this before finishing, even for files written with the write or edit tools. ' +
+          'The app shows them in a card at the end of your reply, and an IM chat bound to this session receives them as file attachments, so call it once the files are final. ' +
+          'Present only the final outcomes that matter, with one-line descriptions; do not present scratch or intermediate files, or source files you merely edited for a code change.',
         promptSnippet: 'Declare deliverables shown in a card at the end of the reply',
         promptGuidelines: [
-          'After a command produces a deliverable the user will open (installer, package, document, image, export), call pidesk_present_files with its path and a one-line description; an IM chat gets it as a file attachment.',
+          'When the user requested files as the result (installer, package, document, report, HTML page, executable, script, archive, image, media, export or any other deliverable, including files created with write or edit), call pidesk_present_files with each main final file and a one-line description before finishing so the deliverables card returns it; an IM chat gets it as a file attachment. Do not present scratch or intermediate files, or source files you merely edited for a code change.',
         ],
         parameters: Type.Object({
           files: Type.Array(

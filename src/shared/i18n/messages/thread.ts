@@ -241,6 +241,11 @@ export const thread = defineMessages({
   'transcript.rate': { en: '{rate} token/s', zh: '{rate} token/s' },
   'transcript.waitingYou': { en: 'Waiting for you…', zh: '等你处理…' },
   'transcript.jump': { en: 'Jump to the newest message', zh: '跳到最新消息' },
+  'transcript.turnNav.label': { en: 'Conversation turns', zh: '对话轮次' },
+  'transcript.turnNav.jump': { en: 'Jump to turn {index}', zh: '跳到第 {index} 轮' },
+  'transcript.turnNav.emptyAssistant': { en: 'No reply yet', zh: '还没有回复' },
+  'transcript.turnNav.runningAssistant': { en: 'Reply in progress…', zh: '正在生成回复…' },
+  'transcript.turnNav.userFallback': { en: 'User message', zh: '用户消息' },
 
   'selection.actions': { en: 'Selection actions', zh: '选区操作' },
   'selection.copy': { en: 'Copy', zh: '复制' },

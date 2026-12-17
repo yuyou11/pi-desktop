@@ -7,10 +7,8 @@
 import type { SessionKind } from '@shared/protocol';
 import { contentText } from './suggest';
 
-// The reply itself is one short JSON object, but the budget also has to pay for thinking: a reasoning
-// model whose catalog cannot turn thinking off spends 150–250 tokens reasoning about a borderline call
-// before it writes anything, and a reply cut at the cap parses as no verdict at all (so the user is asked).
-export const REVIEW_MAX_TOKENS = 1024;
+// No explicit output cap: the model's own configured maximum applies, so reasoning models cannot have
+// their short JSON verdict cut off at a small app-side limit (a cut-off reply parses as no verdict).
 
 /** The risk classes the reviewer may answer with; a denial always carries one of the last two. */
 export const REVIEW_RISKS = ['low', 'medium', 'high'] as const;

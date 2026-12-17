@@ -1044,6 +1044,28 @@
     background: transparent;
   }
 }
+/* The turn rail's own scrollbar stays hidden: its bar count is the indicator. */
+.turn-nav-rail {
+  scrollbar-width: none;
+}
+.turn-nav-rail::-webkit-scrollbar {
+  display: none;
+}
+@keyframes turn-nav-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn-nav-enter {
+    animation: turn-nav-enter 180ms ease-out;
+  }
+}
 .code-row.target {
   background: color-mix(in srgb, var(--warning) 18%, transparent);
 }

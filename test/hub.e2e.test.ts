@@ -1609,10 +1609,21 @@ describe('code sessions', { timeout: 120_000 }, () => {
         role: 'user',
         content: expect.stringContaining('The login redirect uses the old cache key.'),
       });
+      const firstDigestInput = JSON.parse(complete.mock.calls[0][1].messages[0].content as string);
+      expect(firstDigestInput).toMatchObject({
+        titleIsPlaceholder: true,
+        firstPrompt: 'Trace login redirects',
+      });
 
       complete.mockResolvedValueOnce(digest('Replace redirects', 'Updated the login redirect and checked the tests.'));
       await run('Replace the redirect', 'The tests pass with the new route.');
-      await vi.waitFor(() => expect(driver.hub.meta(id).title).toBe('Replace redirects'));
+      const secondDigestInput = JSON.parse(complete.mock.calls[1][1].messages[0].content as string);
+      expect(secondDigestInput).toMatchObject({ titleIsPlaceholder: false });
+      expect(secondDigestInput).not.toHaveProperty('firstPrompt');
+      await vi.waitFor(() =>
+        expect(driver.hub.meta(id).description).toBe('Updated the login redirect and checked the tests.'),
+      );
+      expect(driver.hub.meta(id).title).toBe('Investigate redirects');
 
       const pending = Promise.withResolvers<ReturnType<typeof digest>>();
       complete.mockReturnValueOnce(pending.promise);

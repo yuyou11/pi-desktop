@@ -143,7 +143,9 @@ export function flashTranscriptItem(el: HTMLElement) {
   flashElement(el, 'transcript-flash');
 }
 
-export type RevealHandler = (key: string, quote?: string) => boolean;
+/** Where a revealed row lands in the viewport: centred (quotes) or at the top (turn navigation). */
+export type RevealAlign = 'center' | 'start';
+export type RevealHandler = (key: string, quote?: string, align?: RevealAlign) => boolean;
 const revealHandlers: RevealHandler[] = [];
 
 /** A mounted transcript claims reveals so it can mount a windowed/hydrated row before scrolling. */
@@ -155,7 +157,7 @@ export function registerRevealHandler(handler: RevealHandler): () => void {
   };
 }
 
-function revealInDom(key: string, quote?: string): boolean {
+function revealInDom(key: string, quote?: string, align: RevealAlign = 'center'): boolean {
   let el: HTMLElement | null = null;
   for (const candidate of document.querySelectorAll<HTMLElement>('[data-item-key]')) {
     if (candidate.dataset.itemKey === key) {
@@ -166,7 +168,7 @@ function revealInDom(key: string, quote?: string): boolean {
   if (!el) return false;
   const range = quote ? findRange(el, quote) : null;
   const target = range?.startContainer.parentElement ?? el;
-  target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  target.scrollIntoView({ block: align, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   if (range && flashQuoteRange(range)) return true;
   flashTranscriptItem(el);
   return true;
@@ -176,9 +178,9 @@ function revealInDom(key: string, quote?: string): boolean {
  * Scroll to a transcript item, or to the exact `quote` inside it, and flash it once. The mounted
  * transcript handles this first, since a windowed or still-hydrating row may not be in the DOM yet.
  */
-export function revealItem(key: string, quote?: string): boolean {
+export function revealItem(key: string, quote?: string, align: RevealAlign = 'center'): boolean {
   for (let i = revealHandlers.length - 1; i >= 0; i -= 1) {
-    if (revealHandlers[i](key, quote)) return true;
+    if (revealHandlers[i](key, quote, align)) return true;
   }
-  return revealInDom(key, quote);
+  return revealInDom(key, quote, align);
 }

@@ -1,13 +1,22 @@
 // Scrollbars stay hidden until the user scrolls: one capture-phase listener marks the
 // scrolling element with `data-scrolling` (see globals.css) and clears it shortly after.
+// While a pointer is held down (for example dragging a native scrollbar), the bar stays
+// visible and every scroll event counts as user-driven until release.
 const HIDE_AFTER = 900;
 const USER_SCROLL_INTENT_MS = 100;
 const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' ']);
 const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 const userScrollIntent = new WeakMap<Element, number>();
+const activePointers = new Set<number>();
+
+const pointerHeld = () => activePointers.size > 0;
 
 /** Whether a recent input event explains a scroll event on this element. */
-export const hasUserScrollIntent = (el: Element) => (userScrollIntent.get(el) ?? 0) >= performance.now();
+export const hasUserScrollIntent = (el: Element) => {
+  if (pointerHeld()) return true;
+  const until = userScrollIntent.get(el);
+  return until !== undefined && until >= performance.now();
+};
 
 const markUserScrollIntent = (target: EventTarget | null) => {
   const start = target instanceof Element ? target : document.scrollingElement;
@@ -19,7 +28,20 @@ const markUserScrollIntent = (target: EventTarget | null) => {
 document.addEventListener('wheel', (e) => markUserScrollIntent(e.target), { capture: true, passive: true });
 document.addEventListener('touchstart', (e) => markUserScrollIntent(e.target), { capture: true, passive: true });
 document.addEventListener('touchmove', (e) => markUserScrollIntent(e.target), { capture: true, passive: true });
-document.addEventListener('pointerdown', (e) => markUserScrollIntent(e.target), { capture: true, passive: true });
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    activePointers.add(e.pointerId);
+    markUserScrollIntent(e.target);
+  },
+  { capture: true, passive: true },
+);
+const releasePointer = (e: PointerEvent) => {
+  activePointers.delete(e.pointerId);
+};
+document.addEventListener('pointerup', releasePointer, { capture: true, passive: true });
+document.addEventListener('pointercancel', releasePointer, { capture: true, passive: true });
+window.addEventListener('blur', () => activePointers.clear());
 document.addEventListener(
   'keydown',
   (e) => {
@@ -33,13 +55,18 @@ document.addEventListener(
   (e) => {
     const el = e.target instanceof Element ? e.target : document.scrollingElement;
     if (!el) return;
-    if ((userScrollIntent.get(el) ?? 0) < performance.now()) return;
+    if (!hasUserScrollIntent(el)) return;
     if (!el.hasAttribute('data-scrolling')) el.setAttribute('data-scrolling', '');
     clearTimeout(timers.get(el));
-    timers.set(
-      el,
-      setTimeout(() => el.removeAttribute('data-scrolling'), HIDE_AFTER),
-    );
+    const hide = () => {
+      if (pointerHeld()) {
+        timers.set(el, setTimeout(hide, HIDE_AFTER));
+        return;
+      }
+      timers.delete(el);
+      el.removeAttribute('data-scrolling');
+    };
+    timers.set(el, setTimeout(hide, HIDE_AFTER));
   },
   { capture: true, passive: true },
 );

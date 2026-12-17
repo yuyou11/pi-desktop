@@ -9,6 +9,7 @@ import {
   quoteLinks,
   registerRevealHandler,
   revealItem,
+  type RevealAlign,
   type QuoteLinks,
   type QuotePin,
 } from '@/lib/quote-links';
@@ -39,8 +40,15 @@ import {
 import { themeSignature } from '@/lib/markdown-snapshot';
 import { rememberScroll, savedScroll, type ScrollSpot } from '@/store/scroll';
 import type { Item, ItemOf, SessionView } from '@/store/types';
+import {
+  createTurnNavSelector,
+  resolveTurnNavActiveKey,
+  TURN_NAV_MIN_WIDTH_PX,
+  type TurnNavQueryPosition,
+} from '@/lib/turn-nav';
 import { Deliverables } from './Deliverables';
 import { SelectionMenu } from './SelectionMenu';
+import { TurnNavigator } from './TurnNavigator';
 import {
   AskCard,
   BashItem,
@@ -558,6 +566,19 @@ export function Transcript({ s }: { s: SessionView }) {
   structureRef.current = structure;
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // The query rail beside the transcript, derived from the same visible rows the transcript renders.
+  const selectTurnNavItems = useRef(createTurnNavSelector()).current;
+  const turnNavItems = selectTurnNavItems(items, rowByKey, s.running, {
+    assistantEmpty: t('transcript.turnNav.emptyAssistant'),
+    assistantRunning: t('transcript.turnNav.runningAssistant'),
+    userFallback: t('transcript.turnNav.userFallback'),
+  });
+  const turnNavKeys = useMemo(() => new Set(turnNavItems.map((item) => item.key)), [turnNavItems]);
+  const turnNavKeysRef = useRef(turnNavKeys);
+  turnNavKeysRef.current = turnNavKeys;
+  const [activeTurnKey, setActiveTurnKey] = useState<string | undefined>(undefined);
+  const turnNavWide = useRef(false);
+  const turnNavSyncFrame = useRef(0);
 
   /** Index of the oldest mounted row; rows before it are not in the DOM yet. */
   const firstShown = useRef(0);
@@ -578,7 +599,7 @@ export function Transcript({ s }: { s: SessionView }) {
   /** A reopened conversation waiting for its anchor row to mount so it can be put back exactly. */
   const pendingAnchor = useRef<{ key: string; offset: number } | null>(null);
   /** A row revealItem asked for, waiting for the window/hydration change that mounts it. */
-  const pendingReveal = useRef<{ key: string; quote?: string } | null>(null);
+  const pendingReveal = useRef<{ key: string; quote?: string; align?: RevealAlign } | null>(null);
   /** Repaint after a chunk; also re-runs the quote marks once the rows they point at exist. */
   const [windowEpoch, bumpWindow] = useReducer((n: number) => n + 1, 0);
   // A width change invalidates the cached row layout; repaint so spacers use the new measurements.
@@ -605,6 +626,62 @@ export function Transcript({ s }: { s: SessionView }) {
     });
   }, [updateRange]);
   useEffect(() => () => cancelAnimationFrame(rangeFrame.current), []);
+
+  /** Highlight the query whose turn covers the top of the viewport. */
+  const syncTurnNavActive = useCallback(() => {
+    const el = scroller.current;
+    if (!el || !turnNavWide.current) return;
+    const keys = turnNavKeysRef.current;
+    if (keys.size < 2) {
+      setActiveTurnKey((previous) => (previous === undefined ? previous : undefined));
+      return;
+    }
+    const viewportRect = el.getBoundingClientRect();
+    const positions: TurnNavQueryPosition[] = [];
+    for (const row of el.querySelectorAll<HTMLElement>('[data-item-key]')) {
+      const key = row.dataset.itemKey;
+      if (!key || !keys.has(key)) continue;
+      const rect = row.getBoundingClientRect();
+      const start = el.scrollTop + rect.top - viewportRect.top;
+      positions.push({ key, start, end: start + rect.height });
+    }
+    const next = resolveTurnNavActiveKey({
+      positions,
+      scrollOffsetPx: el.scrollTop,
+      viewportHeightPx: el.clientHeight,
+    });
+    setActiveTurnKey((previous) => (previous === next ? previous : next));
+  }, []);
+  const scheduleTurnNavSync = useCallback(() => {
+    if (turnNavSyncFrame.current) return;
+    turnNavSyncFrame.current = requestAnimationFrame(() => {
+      turnNavSyncFrame.current = 0;
+      syncTurnNavActive();
+    });
+  }, [syncTurnNavActive]);
+  useEffect(() => () => cancelAnimationFrame(turnNavSyncFrame.current), []);
+
+  // The rail is hidden by CSS below TURN_NAV_MIN_WIDTH_PX; skip its geometry reads while hidden.
+  useLayoutEffect(() => {
+    const container = frame.current;
+    if (!container) return;
+    const checkWidth = () => {
+      const wide = container.clientWidth >= TURN_NAV_MIN_WIDTH_PX;
+      if (wide === turnNavWide.current) return;
+      turnNavWide.current = wide;
+      if (wide) scheduleTurnNavSync();
+    };
+    checkWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(checkWidth);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [scheduleTurnNavSync]);
+
+  useEffect(() => {
+    setActiveTurnKey(undefined);
+    scheduleTurnNavSync();
+  }, [sid, scheduleTurnNavSync]);
 
   // The transcript is replayed after the session opens, so the mount render has no rows yet. Decide
   // the first window on the first render that does, before those rows are parsed.
@@ -848,7 +925,8 @@ export function Transcript({ s }: { s: SessionView }) {
       rememberScroll(sid, { ...spotAt(el), stick: follow });
     }
     scheduleRangeUpdate();
-  }, [scheduleRangeUpdate, sid, spotAt]);
+    scheduleTurnNavSync();
+  }, [scheduleRangeUpdate, scheduleTurnNavSync, sid, spotAt]);
 
   /** The reader took over (wheel, touch, pointer) or a new jump replaced this one. */
   const cancelJump = useCallback(() => {
@@ -886,13 +964,13 @@ export function Transcript({ s }: { s: SessionView }) {
 
   /** Claim a reveal from outside the transcript, mounting a hidden row first when needed. */
   const startReveal = useCallback(
-    (key: string, quote?: string) => {
+    (key: string, quote?: string, align?: RevealAlign) => {
       const list = structureRef.current.rows;
       const index = structureRef.current.rowByKey.get(key) ?? -1;
       if (index < 0) return false;
       stick.current = false;
       startJump(false);
-      pendingReveal.current = { key, quote };
+      pendingReveal.current = { key, quote, align };
       if (windowing.current) {
         setRange((prev) => {
           const start = Math.max(0, index - REVEAL_WINDOW_BEFORE);
@@ -924,7 +1002,7 @@ export function Transcript({ s }: { s: SessionView }) {
     const passage = pending.quote ? findRange(node, pending.quote) : null;
     const smooth = !prefersReducedMotion();
     (passage?.startContainer.parentElement ?? node).scrollIntoView({
-      block: 'center',
+      block: pending.align ?? 'center',
       behavior: smooth ? 'smooth' : 'auto',
     });
     if (!passage || !flashQuoteRange(passage)) flashTranscriptItem(node);
@@ -941,6 +1019,11 @@ export function Transcript({ s }: { s: SessionView }) {
     },
     [],
   );
+
+  // Rows mount/unmount with the window; once they are in the DOM, refresh which query is active.
+  useLayoutEffect(() => {
+    scheduleTurnNavSync();
+  }, [range, windowEpoch, turnNavKeys, scheduleTurnNavSync]);
 
   const endRestore = () => {
     const el = scroller.current;
@@ -1008,11 +1091,12 @@ export function Transcript({ s }: { s: SessionView }) {
       else if (stick.current && !jumping.current) scrollToBottom(el);
       rememberPosition(el);
       scheduleRangeUpdate();
+      scheduleTurnNavSync();
     });
     observer.observe(el);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [scheduleRangeUpdate]);
+  }, [scheduleRangeUpdate, scheduleTurnNavSync]);
 
   // Sending a message returns to the bottom, wherever the view was left. The request is kept on
   // the session instead of inferred from the last item: a fast response can append an assistant
@@ -1081,6 +1165,7 @@ export function Transcript({ s }: { s: SessionView }) {
         // A measurement can move the scroll position under a reader who is not following the bottom.
         if (!restoring.current && !jumping.current && !stick.current) rememberScroll(sid, spotAt(el));
         scheduleRangeUpdate();
+        scheduleTurnNavSync();
       }
     });
   });
@@ -1107,11 +1192,13 @@ export function Transcript({ s }: { s: SessionView }) {
     rememberPosition(el);
     rememberScroll(sid, { ...spotAt(el), stick: false });
     scheduleRangeUpdate();
-  }, [rows, rowByKey, range, sid, spotAt, scheduleRangeUpdate]);
+    scheduleTurnNavSync();
+  }, [rows, rowByKey, range, sid, spotAt, scheduleRangeUpdate, scheduleTurnNavSync]);
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
+    scheduleTurnNavSync();
     // A reveal pins its target's window until the jump ends; otherwise follow the real offset.
     if (!jumping.current) scheduleRangeUpdate();
     const movedUp = el.scrollTop < last.current.top && el.scrollHeight >= last.current.height;
@@ -1153,9 +1240,15 @@ export function Transcript({ s }: { s: SessionView }) {
     waitForScrollEnd(el);
   };
 
+  const jumpToTurn = useCallback((key: string) => {
+    setActiveTurnKey(key);
+    revealItem(key, undefined, 'start');
+  }, []);
+
   return (
-    <div ref={frame} className="relative min-h-0 flex-1">
+    <div ref={frame} className="@container/conversation relative min-h-0 flex-1">
       <SelectionMenu sid={sid} scope={frame} />
+      <TurnNavigator items={turnNavItems} activeKey={activeTurnKey} onJump={jumpToTurn} />
       {/* A scroll surface: wheel, scroll and pointer events are not keyboard controls. */}
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
       <div

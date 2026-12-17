@@ -11,6 +11,8 @@ playwright-report/
 
 # Local scratch (package inspection, one-off caches)
 /.cache/
+# Chromium spellcheck dictionary downloaded into the working directory at runtime
+*.bdic
 
 # macOS
 .DS_Store

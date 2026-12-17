@@ -83,3 +83,36 @@ it('opens inline rename on double click and restores the title on Escape', () =>
   expect(screen.queryByRole('textbox', { name: 'Rename' })).toBeNull();
   expect(screen.getByRole('button', { name: title })).toBeTruthy();
 });
+
+it('does not show the title tooltip when a context menu closes from an outside click', async () => {
+  const { session } = mountSidebar('work', summary);
+  act(() => session.focus());
+  expect(screen.getByRole('tooltip').textContent).toContain(summary);
+
+  fireEvent.pointerDown(session, { button: 2 });
+  fireEvent.contextMenu(session, { button: 2 });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect((await screen.findAllByRole('menuitem')).length).toBeGreaterThan(0);
+
+  fireEvent.pointerDown(document.body, { button: 0 });
+  fireEvent.pointerUp(document.body, { button: 0 });
+  fireEvent.mouseDown(document.body, { button: 0 });
+  fireEvent.mouseUp(document.body, { button: 0 });
+  fireEvent.click(document.body);
+  await waitFor(() => expect(screen.queryAllByRole('menuitem')).toHaveLength(0));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  // Closing the menu restores focus to the row button; that restoration must not open the tooltip.
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  // Keyboard focus and pointer hover still open it.
+  session.blur();
+  act(() => session.focus());
+  expect(screen.getByRole('tooltip').textContent).toContain(summary);
+  fireEvent.keyDown(session, { key: 'Escape' });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  fireEvent.pointerMove(session, { pointerType: 'mouse' });
+  expect(await screen.findByRole('tooltip')).toBeTruthy();
+});
