@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MenuItemConstructorOptions, WebContents } from 'electron';
 import {
   app,
   BrowserWindow,
@@ -20,7 +19,6 @@ import {
   net,
   Notification,
   protocol,
-  screen,
   session,
   shell,
   Tray,
@@ -58,14 +56,10 @@ import { normalizeSettings } from '@shared/settings';
 import { normalizePrBar } from '@shared/pr-bar-settings';
 import { normalizeShortcuts } from '@shared/shortcuts';
 import {
-  ARTIFACT_ENTRY,
-  ARTIFACT_ID_PATTERN,
   ARTIFACT_PREVIEW_PARTITION,
   ARTIFACT_PREVIEW_SCHEME,
   ARTIFACT_SITE_DIR,
   artifactPreviewId,
-  ARTIFACT_THUMBNAIL,
-  artifactThumbnailName,
 } from '@shared/artifacts';
 import {
   isRemotePort,
@@ -87,21 +81,17 @@ import {
 } from '@shared/remote';
 import { childEnv } from '../agent/env';
 import { listPets, removePet, savePet } from '../agent/pets';
-import { ArtifactService } from '../agent/artifacts';
-import { ObjectStorage } from '../agent/storage';
 import {
   appDataDir,
   appDemoDir,
   appExtensionsDir,
   appPetsDir,
-  appArtifactsDir,
-  appRemoteArtifactsDir,
   defaultWorktreeDir,
   expandHome,
   piAgentDir,
   worktreeDir,
 } from '../agent/app-paths';
-import { readWorkspaceFile, resolveInside } from '../agent/files';
+import { readWorkspaceFile } from '../agent/files';
 import { WORKSPACE_WEB_PARTITION, workspaceHttpUrl } from '@shared/workspace-web';
 import { localPath } from '../agent/local-path';
 import { RemoteClient, pingRemote } from '../agent/remote/client';
@@ -125,6 +115,14 @@ import { Terminals, terminalShells } from './terminal';
 import { PluginServer, PLUGIN_SCHEME } from './plugins';
 import { checkForUpdate, downloadInstaller } from './updater';
 import { configureWindowsAppId } from './windows-app-id';
+import { ArtifactWindows } from './artifact-windows';
+import {
+  centeredOnOwner,
+  connectWorkspaceGuestInput,
+  harden,
+  savedWindowState,
+  trackWindowState,
+} from './window-helpers';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PRELOAD = path.join(here, '../preload/index.js');
@@ -161,7 +159,11 @@ protocol.registerSchemesAsPrivileged([
 const pluginServer = new PluginServer({
   call: (plugin, method, args) => agent.call('host:pluginCall', plugin, method, args),
 });
-const isWin = process.platform === 'win32';
+const artifactWindows = new ArtifactWindows({
+  icon: WINDOW_ICON,
+  dataDir: () => dataDir(),
+  remote: () => activeRemote,
+});
 let win: BrowserWindow | null = null;
 let settingsWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -333,139 +335,10 @@ function load(w: BrowserWindow, page: 'index' | 'settings' | 'diagram' | 'side',
   if (DEV_URL) void w.loadURL(`${DEV_URL}/${page}.html${hash ? `#${hash}` : ''}`);
   else void w.loadFile(path.join(RENDERER, `${page}.html`), hash ? { hash } : undefined);
 }
-type WindowOpenDisposition = 'default' | 'foreground-tab' | 'background-tab' | 'new-window' | 'other';
-
-function harden(
-  w: BrowserWindow,
-  onWindowOpen?: (details: { url: string; disposition: WindowOpenDisposition }) => boolean,
-) {
-  w.webContents.on('will-attach-webview', (_event, webPreferences) => {
-    // The preview accepts arbitrary pages, so never let a page supply a preload with app access.
-    delete webPreferences.preload;
-    webPreferences.nodeIntegration = false;
-    webPreferences.contextIsolation = true;
-    webPreferences.sandbox = true;
-  });
-  w.webContents.setWindowOpenHandler((details) => {
-    if (onWindowOpen?.(details)) return { action: 'deny' };
-    const { url } = details;
-    if (/^https?:/.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  w.webContents.on('will-navigate', (e, url) => {
-    if (!DEV_URL || !url.startsWith(DEV_URL)) e.preventDefault();
-  });
-  // Electron shows no right-click menu of its own. Pages that draw one (the sidebar, the file tree) stop the event first.
-  w.webContents.on('context-menu', (_e, p) => {
-    const flags = p.editFlags;
-    const copy = { role: 'copy', label: tr('main.copy') } as const;
-    const template: MenuItemConstructorOptions[] = p.isEditable
-      ? [
-          { role: 'cut', label: tr('main.cut'), enabled: flags.canCut },
-          { ...copy, enabled: flags.canCopy },
-          { role: 'paste', label: tr('main.paste'), enabled: flags.canPaste },
-          { type: 'separator' },
-          { role: 'selectAll', label: tr('main.selectAll'), enabled: flags.canSelectAll },
-        ]
-      : p.selectionText.trim()
-        ? [copy]
-        : [];
-    if (template.length) Menu.buildFromTemplate(template).popup({ window: w });
-  });
-}
-
-interface WindowState {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  maximized: boolean;
-}
-
-/** Center a child window over the main window, kept inside that display's work area. */
-function centeredOnOwner(width: number, height: number): { x: number; y: number } | null {
-  if (!win || win.isDestroyed()) return null;
-  const owner = win.getBounds();
-  const area = screen.getDisplayMatching(owner).workArea;
-  const x = Math.round(owner.x + (owner.width - width) / 2);
-  const y = Math.round(owner.y + (owner.height - height) / 2);
-  return {
-    x: Math.max(area.x, Math.min(x, area.x + Math.max(0, area.width - width))),
-    y: Math.max(area.y, Math.min(y, area.y + Math.max(0, area.height - height))),
-  };
-}
-
-/** The last size and position, if that spot is still on a connected display. */
-function savedWindowState(): WindowState | null {
-  const s = store.get<WindowState | null>('windowState', null);
-  if (!s || ![s.x, s.y, s.width, s.height].every(Number.isFinite)) return null;
-  const visible = screen.getAllDisplays().some((d) => {
-    const a = d.workArea;
-    return s.x < a.x + a.width - 80 && s.x + s.width > a.x + 80 && s.y >= a.y - 20 && s.y < a.y + a.height - 80;
-  });
-  return visible ? s : null;
-}
-function trackWindowState(w: BrowserWindow) {
-  let timer: NodeJS.Timeout | undefined;
-  const save = () => {
-    if (w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
-    const maximized = w.isMaximized();
-    // While maximized, keep the normal bounds so un-maximizing returns to them.
-    const prev = store.get<WindowState | null>('windowState', null);
-    const b = maximized && prev ? prev : w.getBounds();
-    store.set('windowState', { x: b.x, y: b.y, width: b.width, height: b.height, maximized });
-  };
-  const later = () => {
-    clearTimeout(timer);
-    timer = setTimeout(save, 400);
-  };
-  w.on('resize', later);
-  w.on('move', later);
-  w.on('maximize', later);
-  w.on('unmaximize', later);
-  w.on('close', () => {
-    clearTimeout(timer);
-    save();
-  });
-}
-
-function addBrowserEditMenu(owner: BrowserWindow, guest: WebContents) {
-  // The shell's edit menu doesn't receive events from embedded pages.
-  guest.on('context-menu', (_event, { editFlags, isEditable }) => {
-    if (owner.isDestroyed()) return;
-    const run = (action: 'cut' | 'copy' | 'paste' | 'selectAll') => () => {
-      if (!guest.isDestroyed()) guest[action]();
-    };
-    const copy = { label: tr('main.copy'), enabled: editFlags.canCopy, click: run('copy') };
-    const template: MenuItemConstructorOptions[] = isEditable
-      ? [
-          { label: tr('main.cut'), enabled: editFlags.canCut, click: run('cut') },
-          copy,
-          { label: tr('main.paste'), enabled: editFlags.canPaste, click: run('paste') },
-          { type: 'separator' },
-          { label: tr('main.selectAll'), enabled: editFlags.canSelectAll, click: run('selectAll') },
-        ]
-      : editFlags.canCopy
-        ? [copy]
-        : [];
-    if (template.length) Menu.buildFromTemplate(template).popup({ window: owner });
-  });
-}
-
-function connectWorkspaceGuestInput(owner: BrowserWindow, guest: WebContents, partition: string) {
-  addBrowserEditMenu(owner, guest);
-  // On Windows a mouse click can reach the guest while keyboard focus stays in the embedder.
-  if (isWin)
-    guest.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseDown' && mouse.button === 'left' && owner.isFocused()) {
-        owner.webContents.send('workspace-web:focus', partition);
-      }
-    });
-}
 
 function createWindow() {
   const dark = isDark();
-  const saved = savedWindowState();
+  const saved = savedWindowState(store);
   win = new BrowserWindow({
     icon: WINDOW_ICON,
     width: saved?.width ?? 1440,
@@ -487,7 +360,7 @@ function createWindow() {
     },
   });
   if (saved?.maximized) win.maximize();
-  trackWindowState(win);
+  trackWindowState(win, store);
   // The close button (and Cmd/Ctrl+W/Alt+F4) hides the window; only the tray's Quit ends the app.
   win.on('close', (event) => {
     if (quitting) return;
@@ -566,7 +439,8 @@ function createWindow() {
         event.preventDefault();
         return;
       }
-      const root = artifactFolder(id)
+      const root = artifactWindows
+        .folder(id)
         .then(({ root }) => path.join(root, ARTIFACT_SITE_DIR))
         .catch(() => '');
       artifactGuests.set(isolated, { id, partition });
@@ -675,7 +549,7 @@ function createSettingsWindow(section?: string) {
   const dark = isDark();
   const width = 960;
   const height = 720;
-  const position = centeredOnOwner(width, height) ?? {};
+  const position = centeredOnOwner(win, width, height) ?? {};
   settingsWin = new BrowserWindow({
     icon: WINDOW_ICON,
     width,
@@ -741,172 +615,6 @@ function openDiagram(svg: string) {
 }
 
 /** Artifact previews, by artifact id: one window each, reloaded when the artifact is opened again. */
-const artifactWindows = new Map<string, BrowserWindow>();
-
-/**
- * An artifact is arbitrary HTML the model wrote, so it opens in a plain sandboxed window: no preload (nothing of
- * this app is reachable from it), no Node, and it may only show its own files. Links to the web open in the browser.
- */
-async function openArtifact(id: string) {
-  if (!ARTIFACT_ID_PATTERN.test(id)) return;
-  const { root } = await artifactFolder(id);
-  const dir = path.join(root, ARTIFACT_SITE_DIR);
-  const entry = path.join(dir, ARTIFACT_ENTRY);
-  if (!fs.existsSync(entry)) throw new Error(tr('remote.artifact.none'));
-  const existing = artifactWindows.get(root);
-  if (existing && !existing.isDestroyed()) {
-    existing.show();
-    existing.focus();
-    void existing.loadFile(entry);
-    return;
-  }
-  const w = new BrowserWindow({
-    icon: WINDOW_ICON,
-    width: 1100,
-    height: 780,
-    minWidth: 360,
-    minHeight: 280,
-    title: tr('app.artifact'),
-    backgroundColor: '#ffffff',
-    autoHideMenuBar: true,
-    show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'artifact-preview' },
-  });
-  const inside = (url: string) => {
-    try {
-      const target = fileURLToPath(url);
-      return target === dir || target.startsWith(dir + path.sep);
-    } catch {
-      return false;
-    }
-  };
-  w.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  w.webContents.on('will-navigate', (e, url) => {
-    if (inside(url)) return;
-    e.preventDefault();
-    if (/^https?:/.test(url)) void shell.openExternal(url);
-  });
-  // Only the font list (settings font picker) is ever granted.
-  w.webContents.session.setPermissionRequestHandler((_wc, permission, allow) =>
-    allow((permission as string) === 'local-fonts'),
-  );
-  w.webContents.on('page-title-updated', (_e, title) => {
-    if (title.trim()) w.setTitle(title);
-  });
-  void w.loadFile(entry);
-  w.once('ready-to-show', () => w.show());
-  w.on('closed', () => artifactWindows.delete(root));
-  artifactWindows.set(root, w);
-}
-
-/**
- * Where an artifact's files are on this machine, and which version they are. A remote host's artifact is
- * fetched into a folder of its own first, so the preview window and the thumbnail work the same for both.
- */
-async function artifactFolder(id: string): Promise<{ root: string; version: number }> {
-  if (!activeRemote) {
-    const meta = new ArtifactService(dataDir(), new ObjectStorage(dataDir())).find(id);
-    return { root: path.join(appArtifactsDir(dataDir()), id), version: meta?.version ?? 0 };
-  }
-  const root = path.join(appRemoteArtifactsDir(dataDir()), activeRemote.info.id, id);
-  const versionFile = path.join(root, '.version');
-  let have = -1;
-  try {
-    have = Number(fs.readFileSync(versionFile, 'utf8'));
-  } catch {
-    // Never fetched.
-  }
-  if (!fs.existsSync(path.join(root, ARTIFACT_SITE_DIR, ARTIFACT_ENTRY))) have = -1;
-  const site = await activeRemote.client.call('artifacts:site', id, have);
-  if (!site) throw new Error(tr('remote.artifact.none'));
-  if (site.files) {
-    const dir = path.join(root, ARTIFACT_SITE_DIR);
-    fs.rmSync(dir, { recursive: true, force: true });
-    for (const file of site.files) {
-      const target = resolveInside(dir, file.rel);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, Buffer.from(file.data, 'base64'));
-    }
-    fs.mkdirSync(root, { recursive: true });
-    fs.writeFileSync(versionFile, String(site.version));
-  }
-  return { root, version: site.version };
-}
-
-/** One screenshot at a time: each one is a whole hidden page, and a grid of cards asks for many at once. */
-let thumbnailQueue: Promise<unknown> = Promise.resolve();
-const thumbnailRuns = new Map<string, Promise<string | null>>();
-
-/** The artifact's page rendered offscreen once per version and kept as a small JPEG next to it. */
-async function artifactThumbnail(id: string): Promise<string | null> {
-  if (!ARTIFACT_ID_PATTERN.test(id)) return null;
-  try {
-    const { root, version } = await artifactFolder(id);
-    return version ? await renderThumbnail(root, version) : null;
-  } catch {
-    return null;
-  }
-}
-
-function renderThumbnail(root: string, version: number): Promise<string | null> {
-  const file = path.join(root, artifactThumbnailName(version));
-  const asUrl = (buf: Buffer) => `data:image/jpeg;base64,${buf.toString('base64')}`;
-  try {
-    return Promise.resolve(asUrl(fs.readFileSync(file)));
-  } catch {
-    // Not captured yet.
-  }
-  const key = `${root}:${version}`;
-  const running = thumbnailRuns.get(key);
-  if (running) return running;
-  const run = thumbnailQueue.then(async () => {
-    const entry = path.join(root, ARTIFACT_SITE_DIR, ARTIFACT_ENTRY);
-    const { width, height, scaledWidth, quality, settleMs, timeoutMs } = ARTIFACT_THUMBNAIL;
-    const w = new BrowserWindow({
-      icon: WINDOW_ICON,
-      width,
-      height,
-      show: false,
-      backgroundColor: '#ffffff',
-      webPreferences: {
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
-        partition: 'artifact-preview',
-        backgroundThrottling: false,
-      },
-    });
-    try {
-      w.webContents.setAudioMuted(true);
-      w.webContents.session.setPermissionRequestHandler((_wc, _permission, deny) => deny(false));
-      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      await Promise.race([
-        w.loadFile(entry).then(() => new Promise((r) => setTimeout(r, settleMs))),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('thumbnail timed out')), timeoutMs)),
-      ]);
-      const image = (await w.webContents.capturePage()).resize({ width: scaledWidth, quality: 'good' });
-      const jpeg = image.toJPEG(quality);
-      // Older versions' shots are of no use any more.
-      for (const old of fs.readdirSync(path.dirname(file)))
-        if (/^thumbnail-\d+\.jpg$/.test(old)) fs.rmSync(path.join(path.dirname(file), old), { force: true });
-      fs.writeFileSync(file, jpeg);
-      return asUrl(jpeg);
-    } catch (err) {
-      console.error('[main] artifact thumbnail failed:', err);
-      return null;
-    } finally {
-      if (!w.isDestroyed()) w.destroy();
-      thumbnailRuns.delete(key);
-    }
-  });
-  thumbnailQueue = run;
-  thumbnailRuns.set(key, run);
-  return run;
-}
-
 /** Each popped-out side chat has its own window. */
 const sideWindows = new Map<string, { sessionId: string; chatId: string; w: BrowserWindow }>();
 const dockingSide = new Set<string>();
@@ -955,6 +663,11 @@ function routeHostEvent(event: HostEvent) {
     if (w && !w.isDestroyed()) w.webContents.send('host:event', event);
   };
   if (event.type === 'changed') {
+    send(win);
+    send(settingsWin);
+    return;
+  }
+  if (event.type === 'meta' || event.type === 'removed') {
     send(win);
     send(settingsWin);
     return;
@@ -1455,8 +1168,8 @@ const handlers: MainHandlers = {
   'browser-task:state': (sid) => browserTasks.view(sid),
   'browser-task:decide': (sid, id, decision) => browserTasks.decide(sid, id, decision),
   'browser-task:visible': (sid, id, visible) => browserTasks.visible(sid, id, visible),
-  'artifacts:preview': (id) => openArtifact(String(id)),
-  'artifacts:thumbnail': (id) => artifactThumbnail(String(id)),
+  'artifacts:preview': (id) => artifactWindows.open(String(id)),
+  'artifacts:thumbnail': (id) => artifactWindows.thumbnail(String(id)),
 
   'projects:list': () => projects(),
   'projects:add': async () => {

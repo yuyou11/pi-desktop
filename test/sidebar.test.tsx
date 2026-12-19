@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { invoke } from './renderer-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { getApp, setApp } from '@/store/app';
+import { archiveSession } from '@/store/actions';
 import { emptySession } from '@/store/transcript';
 import type { SessionKind, SessionMeta } from '@shared/protocol';
 
@@ -136,4 +137,51 @@ it('shows Projects in Code instead of the Chat sidebar', () => {
   act(() => setApp((state) => void (state.view = 'code')));
   view();
   expect(screen.getByRole('button', { name: 'Projects' })).toBeTruthy();
+});
+
+it('slides an archived row out before the host archives it', async () => {
+  vi.useFakeTimers();
+  try {
+    const mk = (id: string): SessionMeta =>
+      ({
+        id,
+        kind: 'work',
+        title: `Task ${id}`,
+        projectPath: '/project',
+        updatedAt: Date.now(),
+      }) as SessionMeta;
+    invoke.mockResolvedValue(null);
+    setApp((state) => {
+      state.view = 'work';
+      state.current = null;
+      state.sessions = {
+        a: { ...emptySession(mk('a')), loaded: true },
+        b: { ...emptySession(mk('b')), loaded: true },
+      };
+    });
+    const { container } = render(
+      <TooltipProvider delayDuration={0}>
+        <Sidebar />
+      </TooltipProvider>,
+    );
+    const rowA = screen.getByRole('button', { name: 'Task a' });
+    expect(rowA.closest('[data-exiting]')).toBeNull();
+
+    act(() => {
+      void archiveSession('a');
+    });
+    const leaving = container.querySelector('[data-exiting="true"]');
+    expect(leaving?.textContent).toContain('Task a');
+    expect(leaving?.getAttribute('aria-hidden')).toBe('true');
+    expect(invoke).not.toHaveBeenCalledWith('sessions:archive', 'a');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(invoke).toHaveBeenCalledWith('sessions:archive', 'a');
+    expect(getApp().sessions.a.meta.archived).toBe(true);
+    expect(getApp().exitingSessions.a).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -421,6 +421,7 @@ function SessionRow({
   const pointerContextMenu = useRef(false);
   const suppressTooltipFocus = useRef(false);
   const picked = useSelection().has(s.meta.id);
+  const exiting = useApp((st) => st.exitingSessions[s.meta.id] === true);
   const relativeTime = useAgo(s.meta.updatedAt || Date.now());
   const prNote = s.pr
     ? ` · PR #${s.pr.num} ${s.pr.state === 'open' && s.pr.draft ? t('sidebar.prDraft') : PR_STATE_KEY[s.pr.state as keyof typeof PR_STATE_KEY] ? t(PR_STATE_KEY[s.pr.state as keyof typeof PR_STATE_KEY]) : s.pr.state}`
@@ -437,158 +438,176 @@ function SessionRow({
   const tooltipText = [s.meta.title, description, status].filter(Boolean).join('\n');
   const autoUpdateMetadata = s.meta.autoUpdateMetadata !== false;
   return (
-    <ContextMenu
-      open={menuOpen}
-      onOpenChange={(open) => {
-        setMenuOpen(open);
-        if (open) {
-          setTooltipOpen(false);
-          if (pointerContextMenu.current) suppressTooltipFocus.current = true;
-        }
-      }}
+    <div
+      data-exiting={exiting || undefined}
+      aria-hidden={exiting || undefined}
+      className={cn(
+        'grid transition-[grid-template-rows] duration-150 ease-out motion-reduce:transition-none',
+        exiting ? 'pointer-events-none grid-rows-[0fr] delay-150' : 'grid-rows-[1fr] delay-0',
+      )}
     >
-      <ContextMenuTrigger asChild>
+      <div className="min-h-0 overflow-hidden">
         <div
-          {...sort.props}
           className={cn(
-            'group flex h-7 items-center gap-2 rounded-lg px-2.5 text-sm',
-            sort.line,
-            child && 'ml-4',
-            picked
-              ? 'bg-primary/15 text-foreground'
-              : active
-                ? 'bg-sidebar-accent text-foreground'
-                : 'text-sidebar-foreground hover:bg-sidebar-accent/70',
+            'translate-x-0 transition-[translate,opacity] duration-150 ease-in motion-reduce:transition-none',
+            exiting && '-translate-x-8 opacity-0',
           )}
-          onPointerDownCapture={() => {
-            pointerContextMenu.current = true;
-          }}
-          onKeyDownCapture={() => {
-            pointerContextMenu.current = false;
-          }}
-          onContextMenu={() => {
-            suppressTooltipFocus.current = pointerContextMenu.current;
-            setTooltipOpen(false);
-            if (!picked) select([]);
-          }}
         >
-          {renaming ? (
-            <InlineEdit
-              value={s.meta.title}
-              ariaLabel={t('sidebar.rename')}
-              maxLength={MAX_SESSION_TITLE}
-              className="flex-1"
-              onCommit={(next) => {
-                setRenaming(false);
-                void setSessionTitle(s.meta.id, next);
-              }}
-              onCancel={() => setRenaming(false)}
-            />
-          ) : (
-            <>
-              <Tooltip
-                open={tooltipOpen && !menuOpen}
-                onOpenChange={(open) => {
-                  if (open && (menuOpen || suppressTooltipFocus.current)) return;
-                  setTooltipOpen(open);
+          <ContextMenu
+            open={menuOpen}
+            onOpenChange={(open) => {
+              setMenuOpen(open);
+              if (open) {
+                setTooltipOpen(false);
+                if (pointerContextMenu.current) suppressTooltipFocus.current = true;
+              }
+            }}
+          >
+            <ContextMenuTrigger asChild>
+              <div
+                {...sort.props}
+                className={cn(
+                  'group flex h-7 items-center gap-2 rounded-lg px-2.5 text-sm',
+                  sort.line,
+                  child && 'ml-4',
+                  picked
+                    ? 'bg-primary/15 text-foreground'
+                    : active
+                      ? 'bg-sidebar-accent text-foreground'
+                      : 'text-sidebar-foreground hover:bg-sidebar-accent/70',
+                )}
+                onPointerDownCapture={() => {
+                  pointerContextMenu.current = true;
+                }}
+                onKeyDownCapture={() => {
+                  pointerContextMenu.current = false;
+                }}
+                onContextMenu={() => {
+                  suppressTooltipFocus.current = pointerContextMenu.current;
+                  setTooltipOpen(false);
+                  if (!picked) select([]);
                 }}
               >
-                <TooltipTrigger asChild>
-                  <button
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    aria-label={s.meta.title}
-                    onPointerMove={() => {
-                      if (!menuOpen) suppressTooltipFocus.current = false;
+                {renaming ? (
+                  <InlineEdit
+                    value={s.meta.title}
+                    ariaLabel={t('sidebar.rename')}
+                    maxLength={MAX_SESSION_TITLE}
+                    className="flex-1"
+                    onCommit={(next) => {
+                      setRenaming(false);
+                      void setSessionTitle(s.meta.id, next);
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Tab') suppressTooltipFocus.current = false;
-                    }}
-                    onFocus={(e) => {
-                      if (suppressTooltipFocus.current) e.preventDefault();
-                    }}
-                    onClick={(e) => {
-                      if (pick(e, s.meta.id, visible)) return;
-                      void openSession(s.meta.id);
-                      collapseSidebarIfCompact();
-                    }}
-                    onDoubleClick={() => setRenaming(true)}
-                  >
-                    <StatusIcon s={s} />
-                    <span className={cn('truncate', s.unread && 'font-semibold')}>{s.meta.title}</span>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right" className="text-wrap whitespace-pre-line">
-                  {tooltipText}
-                </TooltipContent>
-              </Tooltip>
-              {tag && (
-                <span
-                  className="max-w-[35%] shrink-0 truncate rounded bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground"
-                  title={s.meta.projectPath}
-                >
-                  {tag}
-                </span>
-              )}
-              {!s.waiting && !s.compacting && !s.running && (
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums group-hover:hidden">
-                  {relativeTime}
-                </span>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    className="hidden shrink-0 text-muted-foreground group-hover:block hover:text-foreground data-[state=open]:block"
-                    title={t('sidebar.more')}
-                    aria-label={t('sidebar.sessionActions')}
-                  >
-                    <MoreHorizontalIcon className="size-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-52">
-                  <SessionActions
-                    id={s.meta.id}
-                    pinned={s.meta.pinned}
-                    autoUpdateMetadata={autoUpdateMetadata}
-                    parts={DROPDOWN_PARTS}
-                    onRename={() => setRenaming(true)}
+                    onCancel={() => setRenaming(false)}
                   />
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <TooltipHint title={t('sidebar.archive')}>
-                <button
-                  className="hidden shrink-0 rounded p-0.5 text-muted-foreground group-hover:block hover:text-foreground"
-                  aria-label={t('sidebar.archive')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void archiveSessions([s.meta.id]);
-                  }}
-                >
-                  <ArchiveIcon className="size-3.5" />
-                </button>
-              </TooltipHint>
-            </>
-          )}
+                ) : (
+                  <>
+                    <Tooltip
+                      open={tooltipOpen && !menuOpen}
+                      onOpenChange={(open) => {
+                        if (open && (menuOpen || suppressTooltipFocus.current)) return;
+                        setTooltipOpen(open);
+                      }}
+                    >
+                      <TooltipTrigger asChild>
+                        <button
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          aria-label={s.meta.title}
+                          onPointerMove={() => {
+                            if (!menuOpen) suppressTooltipFocus.current = false;
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Tab') suppressTooltipFocus.current = false;
+                          }}
+                          onFocus={(e) => {
+                            if (suppressTooltipFocus.current) e.preventDefault();
+                          }}
+                          onClick={(e) => {
+                            if (pick(e, s.meta.id, visible)) return;
+                            void openSession(s.meta.id);
+                            collapseSidebarIfCompact();
+                          }}
+                          onDoubleClick={() => setRenaming(true)}
+                        >
+                          <StatusIcon s={s} />
+                          <span className={cn('truncate', s.unread && 'font-semibold')}>{s.meta.title}</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right" className="text-wrap whitespace-pre-line">
+                        {tooltipText}
+                      </TooltipContent>
+                    </Tooltip>
+                    {tag && (
+                      <span
+                        className="max-w-[35%] shrink-0 truncate rounded bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground"
+                        title={s.meta.projectPath}
+                      >
+                        {tag}
+                      </span>
+                    )}
+                    {!s.waiting && !s.compacting && !s.running && (
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums group-hover:hidden">
+                        {relativeTime}
+                      </span>
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          className="hidden shrink-0 text-muted-foreground group-hover:block hover:text-foreground data-[state=open]:block"
+                          title={t('sidebar.more')}
+                          aria-label={t('sidebar.sessionActions')}
+                        >
+                          <MoreHorizontalIcon className="size-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="min-w-52">
+                        <SessionActions
+                          id={s.meta.id}
+                          pinned={s.meta.pinned}
+                          autoUpdateMetadata={autoUpdateMetadata}
+                          parts={DROPDOWN_PARTS}
+                          onRename={() => setRenaming(true)}
+                        />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <TooltipHint title={t('sidebar.archive')}>
+                      <button
+                        className="hidden shrink-0 rounded p-0.5 text-muted-foreground group-hover:block hover:text-foreground"
+                        aria-label={t('sidebar.archive')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void archiveSessions([s.meta.id]);
+                        }}
+                      >
+                        <ArchiveIcon className="size-3.5" />
+                      </button>
+                    </TooltipHint>
+                  </>
+                )}
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent
+              className="min-w-52"
+              onCloseAutoFocus={() => {
+                if (!suppressTooltipFocus.current) return;
+                // FocusScope restores focus right after this handler; keep the tooltip closed for that restore.
+                window.setTimeout(() => {
+                  suppressTooltipFocus.current = false;
+                }, 0);
+              }}
+            >
+              <SessionActions
+                id={s.meta.id}
+                pinned={s.meta.pinned}
+                autoUpdateMetadata={autoUpdateMetadata}
+                parts={CONTEXT_PARTS}
+                onRename={() => setRenaming(true)}
+              />
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent
-        className="min-w-52"
-        onCloseAutoFocus={() => {
-          if (!suppressTooltipFocus.current) return;
-          // FocusScope restores focus right after this handler; keep the tooltip closed for that restore.
-          window.setTimeout(() => {
-            suppressTooltipFocus.current = false;
-          }, 0);
-        }}
-      >
-        <SessionActions
-          id={s.meta.id}
-          pinned={s.meta.pinned}
-          autoUpdateMetadata={autoUpdateMetadata}
-          parts={CONTEXT_PARTS}
-          onRename={() => setRenaming(true)}
-        />
-      </ContextMenuContent>
-    </ContextMenu>
+      </div>
+    </div>
   );
 }
 

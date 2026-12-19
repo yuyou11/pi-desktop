@@ -12,6 +12,17 @@ export const settings = defineMessages({
   'settings.section.data': { en: 'Data', zh: '数据' },
   'settings.section.storage': { en: 'Object storage', zh: '对象存储' },
   'settings.section.about': { en: 'About', zh: '关于' },
+  'settings.section.sessionManager': { en: 'Session management', zh: '会话管理' },
+  'settings.sessionManager.sub': {
+    en: 'Archived sessions stay on disk until you restore or delete them. Tick several to delete them permanently.',
+    zh: '已归档的会话保存在磁盘上，可以恢复，也可以彻底删除。勾选多项可批量删除。',
+  },
+  'settings.sessionManager.archived': { en: 'Archived sessions', zh: '已归档的会话' },
+  'settings.sessionManager.count': { en: '{n} archived', zh: '共 {n} 个' },
+  'settings.sessionManager.selectAll': { en: 'Select all', zh: '全选' },
+  'settings.sessionManager.selectSession': { en: 'Select {title}', zh: '选择“{title}”' },
+  'settings.sessionManager.selected': { en: '{n} selected', zh: '已选 {n} 项' },
+  'settings.sessionManager.deleteSelected': { en: 'Delete selected', zh: '删除所选' },
 
   'settings.localModels.sub': {
     en: 'Models that run on this computer. Their weights download on first use.',

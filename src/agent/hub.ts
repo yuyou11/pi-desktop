@@ -18,11 +18,9 @@ import {
   estimateTokens,
   formatSkillsForPrompt,
   getAgentDir,
-  getLatestCompactionEntry,
   hasTrustRequiringProjectResources,
   ModelRuntime,
   ProjectTrustStore,
-  sessionEntryToContextMessages,
   SessionManager,
   SettingsManager,
   type AgentSession,
@@ -62,7 +60,6 @@ import type {
   ModelInfo,
   OpenSessionResult,
   NestedFileOutput,
-  FileContent,
   OutputStyle,
   PermissionMode,
   PrStatus,
@@ -98,20 +95,14 @@ import {
   MAX_SESSION_TITLE,
   SHELL_SESSION_MODES,
 } from '@shared/protocol';
-import { decodeCommandMessage, encodeUserCommandMessage, isCommandMessage } from '@shared/command-message';
+import { encodeUserCommandMessage } from '@shared/command-message';
 import { bindRemotes, clonePrProject, fetchPrTips, findPrProject, parsePrUrl, resolvePr, trackPrHead } from './from-pr';
 import { expandUserCommand } from './prompt-template';
 import { sessionWorkspace } from '@shared/session-workspace';
-import {
-  decodePeerMessage,
-  encodePeerMessage,
-  isPeerMessage,
-  peerMessageBody,
-  queuedPeerMessages,
-} from '@shared/peer-message';
-import { decodePrEvent, encodePrEvent, isPrEvent } from '@shared/pr-event';
+import { encodePeerMessage, peerMessageBody, queuedPeerMessages } from '@shared/peer-message';
+import { encodePrEvent } from '@shared/pr-event';
 import { diffStats } from '@shared/tool-previews';
-import { decodeTaskMessage, encodeTaskMessage, isTaskMessage } from '@shared/task-message';
+import { encodeTaskMessage } from '@shared/task-message';
 import { BUILTIN_PET_IDS } from '@shared/pets';
 import type { DeepSeekExportSummary, DeepSeekImportRequest } from '@shared/deepseek';
 import type { CherryExportSummary, CherryImportRequest } from '@shared/cherry';
@@ -132,8 +123,6 @@ import {
 import { writeBuiltinSkills } from './builtin-skills';
 import { scaffoldPlugin } from './plugin-scaffold';
 import { validatePromptPayload } from './attachments';
-import { importDeepSeekChats, scanDeepSeekExport } from './deepseek';
-import { importCherryChats, scanCherryExport } from './cherry';
 import { KnowledgeManager } from './knowledge/manager';
 import { createKnowledgeExtension } from './knowledge/tools';
 import { KB_DIR_NAME } from './knowledge/constants';
@@ -175,6 +164,34 @@ import { CODEMODE_TOOL, hasScriptToolRow } from '@shared/script-tools';
 import { SCRIPT_TOOL_ENTRY, scriptToolResult, withScriptTools } from './script-tool-history';
 import { toWireEvent } from './events';
 import {
+  importableSessions,
+  importPiSession,
+  scanChatExport,
+  importChats,
+  scanCherryChatExport,
+  importCherryChatsFromBackup as importChatsFromCherry,
+  type ImportHost,
+} from './session-import';
+import {
+  isPlainUserMessage,
+  readSessionHeader,
+  readTranscript,
+  searchTranscript,
+  type TranscriptLine,
+} from './session-transcript';
+export { isPlainUserMessage, readSessionHeader, readTranscript, searchTranscript, type TranscriptLine };
+import { compactedMessages, dropContextAbove, omittedMessages } from './session-compaction';
+export { compactedMessages, dropContextAbove, omittedMessages };
+import {
+  fileOutput,
+  restoreSnapshot,
+  sameSnapshot,
+  snapshotContent,
+  snapshotFile,
+  type FileSnapshot,
+  type UndoRecord,
+} from './session-undo';
+import {
   locateSessionFile,
   readSessionFile,
   readSessionImage,
@@ -185,7 +202,8 @@ import {
 } from './files';
 import * as git from './git';
 import { ModelAdmin } from './model-admin';
-import { IDLE_FIRST_MS, PrWatcher, type PrPending } from './pr-watch';
+import { IDLE_FIRST_MS, type PrPending } from './pr-watch';
+import { PrWatchController, type PrWatchEntry } from './pr-watch-controller';
 import { allowsPrRepair, normalizePrBar, type PrBarSettings } from '@shared/pr-bar-settings';
 import * as naming from './naming';
 import { formatPeerHints } from './session-peers';
@@ -222,64 +240,6 @@ const UNDO_ENTRY_TYPE = 'pi-desktop-undo';
 /** Successful nested output outside the session: remember its exact path, never an undo snapshot. */
 const NESTED_OUTPUT_ENTRY_TYPE = 'pi-desktop-nested-output';
 /** Avoid putting unbounded file snapshots into a session's undo history. */
-const UNDO_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
-
-type FileSnapshot = { exists: boolean; data: string | null; recoverable: boolean };
-type UndoRecord = { toolCallId: string; path: string; before: FileSnapshot; after: FileSnapshot };
-
-function snapshotFile(file: string): FileSnapshot {
-  try {
-    const stat = fs.statSync(file);
-    if (!stat.isFile()) return { exists: false, data: null, recoverable: true };
-    if (stat.size > UNDO_SNAPSHOT_MAX_BYTES) return { exists: true, data: null, recoverable: false };
-    return { exists: true, data: fs.readFileSync(file).toString('base64'), recoverable: true };
-  } catch (err: any) {
-    return err?.code === 'ENOENT'
-      ? { exists: false, data: null, recoverable: true }
-      : { exists: true, data: null, recoverable: false };
-  }
-}
-
-function snapshotContent({ before, after }: UndoRecord): FileContent {
-  const old = before.data === null ? null : Buffer.from(before.data, 'base64');
-  const next = after.data === null ? null : Buffer.from(after.data, 'base64');
-  const binary = !before.recoverable || !after.recoverable || !!old?.includes(0) || !!next?.includes(0);
-  return {
-    before: binary ? null : (old?.toString('utf8') ?? null),
-    after: binary ? null : (next?.toString('utf8') ?? null),
-    binary,
-  };
-}
-
-function fileOutput(record: UndoRecord, meta: SessionMeta): NestedFileOutput {
-  return {
-    toolCallId: record.toolCallId,
-    path: record.path,
-    kind: record.before.exists ? 'edit' : 'write',
-    ...(!meta.baseCommit && { content: snapshotContent(record) }),
-  };
-}
-
-function sameSnapshot(actual: FileSnapshot, expected: FileSnapshot) {
-  return (
-    actual.recoverable && expected.recoverable && actual.exists === expected.exists && actual.data === expected.data
-  );
-}
-
-function restoreSnapshot(file: string, snapshot: FileSnapshot) {
-  if (!snapshot.recoverable) throw new Error(`The file is too large to undo safely: ${file}`);
-  if (!snapshot.exists) {
-    try {
-      fs.unlinkSync(file);
-    } catch (err: any) {
-      if (err?.code !== 'ENOENT') throw err;
-    }
-    return;
-  }
-  if (snapshot.data === null) throw new Error(`The previous contents could not be saved: ${file}`);
-  fs.writeFileSync(file, Buffer.from(snapshot.data, 'base64'));
-}
-
 /** Store key: the user said no to importing Claude Code's skills. */
 const CLAUDE_SKILLS_DECLINED = 'claudeSkillsDeclined';
 /** The session tools: how many sessions a listing names, how many messages a read returns at most. */
@@ -394,72 +354,6 @@ export interface HubOptions {
   demoModel?: boolean;
 }
 
-interface PrWatchEntry {
-  watcher: PrWatcher;
-  /** The PR this entry is watching: a different number means a different comment history. */
-  num?: number;
-  timer?: ReturnType<typeof setTimeout>;
-  /** The `gh` call in flight: disposing has to wait for it, or Windows keeps the worktree locked. */
-  read?: Promise<unknown>;
-  /** A look is running; another request waits for it instead of reading the same snapshot twice. */
-  busy?: boolean;
-  again?: boolean;
-}
-
-/** Messages the latest compaction summarized away: still in the session entries, no longer in the model's context. */
-export function compactedMessages(manager: SessionManager): AgentMessage[] {
-  const branch = manager.getBranch();
-  const latest = getLatestCompactionEntry(branch);
-  if (!latest) return [];
-  const at = branch.findIndex((entry) => entry.id === latest.id);
-  const kept = branch.findIndex((entry) => entry.id === latest.firstKeptEntryId);
-  // Everything before the kept tail, and never the summary itself: it is the card the transcript shows.
-  const end = kept >= 0 && (at < 0 || kept < at) ? kept : at;
-  if (end < 0) return [];
-  // SAFETY: the protocol reads a subset of SDK messages; their content blocks are structured-cloneable.
-  return branch.slice(0, end).flatMap((entry) => sessionEntryToContextMessages(entry)) as unknown as AgentMessage[];
-}
-
-/**
- * Drops everything above the newest handoff card from the model's context — the whole effect of a
- * rebuild. Append-only: the messages stay in the session file and behind the card.
- */
-export function dropContextAbove(manager: SessionManager): void {
-  // The projection is what the model would see: it already excludes what an earlier rebuild dropped.
-  const { entries } = manager.buildSessionProjection();
-  const isCard = (entry: { type: string; customType?: string }) =>
-    entry.type === 'custom_message' && entry.customType === HANDOFF_CUSTOM_TYPE;
-  const newest = entries.filter((item) => isCard(item.sourceEntry)).at(-1)?.sourceEntry.id;
-  for (const { sourceEntry } of entries) {
-    if (sourceEntry.type === 'message') manager.appendContextEdit(sourceEntry.id, null);
-    // An earlier card is dropped too, so only the newest one sits in the context.
-    else if (isCard(sourceEntry) && sourceEntry.id !== newest) manager.appendContextEdit(sourceEntry.id, null);
-  }
-}
-
-/**
- * Messages an idle rebuild took out of the model's context: the ones the newest handoff card stands
- * in for. They stay in the session file, so the transcript can show them again on demand.
- */
-export function omittedMessages(manager: SessionManager): AgentMessage[] {
-  const branch = manager.getBranch();
-  const cards = branch.filter((entry) => entry.type === 'custom_message' && entry.customType === HANDOFF_CUSTOM_TYPE);
-  const newest = cards.at(-1);
-  if (!newest) return [];
-  const omitted = new Set<string>();
-  for (const entry of branch)
-    if (entry.type === 'context_edit' && entry.replacement === null) omitted.add(entry.targetId);
-  if (!omitted.size) return [];
-  // Only after the previous rebuild's card: what that one replaced belongs behind it, not behind this one.
-  const previous = cards.at(-2);
-  const from = previous ? branch.indexOf(previous) : 0;
-  // SAFETY: the protocol reads a subset of SDK messages; their content blocks are structured-cloneable.
-  return branch
-    .slice(from, branch.indexOf(newest))
-    .filter((entry) => omitted.has(entry.id))
-    .flatMap((entry) => sessionEntryToContextMessages(entry)) as unknown as AgentMessage[];
-}
-
 export class SessionHub {
   readonly agentDir: string;
   models!: ModelRuntime;
@@ -507,14 +401,9 @@ export class SessionHub {
    * One PR watcher per live Code session. GitHub is the event source: the bar reads its status,
    * and the session's switches decide which of its changes are worth a turn of their own.
    */
-  private readonly prWatches = new Map<string, PrWatchEntry>();
+  private readonly pr: PrWatchController;
   /** Where each session's open PR merges into, when that is known. */
   private readonly prBases = new Map<string, string>();
-  /** The slow look at open PRs of sessions that are not open, and the `gh` call it has in flight. */
-  private idlePrTimer?: ReturnType<typeof setTimeout>;
-  private idlePrRead?: { id: string; read: Promise<unknown> };
-  private idlePrBusy = false;
-  private prWatchEpoch = 0;
   private prBar: PrBarSettings;
   private shuttingDown = false;
 
@@ -522,6 +411,16 @@ export class SessionHub {
     this.agentDir = opts.agentDir ?? getAgentDir();
     this.store = new Store(opts.dataDir);
     this.prBar = normalizePrBar(this.storedSettings().prBar);
+    this.pr = new PrWatchController({
+      bar: () => this.prBar,
+      meta: (id) => this.meta(id),
+      metas: () => this.metas,
+      hasLive: (id) => this.live.has(id),
+      shuttingDown: () => this.shuttingDown,
+      syncBranch: (m) => this.syncBranch(m),
+      publishPr: (m, status) => this.publishPr(m, status),
+      deliverPrEvent: (id, entry, pending) => this.deliverPrEvent(id, entry, pending),
+    });
     this.projects = new ProjectBook(this.store, (resource) => this.resourceChanged(resource));
     this.personas = new PersonaBook(this.store, opts.dataDir);
     this.activity = new ActivityRecorder(this.store);
@@ -616,7 +515,7 @@ export class SessionHub {
         if (!result.aborted && !this.shuttingDown) this.resourceChanged('models');
       })
       .catch(() => {});
-    this.scheduleIdlePrs(IDLE_FIRST_MS);
+    this.pr.scheduleIdle(IDLE_FIRST_MS);
   }
 
   /** Queue a catalog refresh behind any other refresh (each one reloads models.json). */
@@ -1098,7 +997,7 @@ export class SessionHub {
       await this.dispose(id);
       throw new Error('This session was closed while it was starting');
     }
-    this.startPrWatch(id);
+    this.pr.start(id);
     return live;
   }
 
@@ -1588,7 +1487,7 @@ export class SessionHub {
     live.status = status;
     this.emit({ type: 'status', sessionId: live.id, status });
     // A turn may have pushed commits: look at the PR soon, and deliver anything that waited.
-    if (status === 'idle') this.kickPrWatch(live.id, 2_000);
+    if (status === 'idle') this.pr.kick(live.id, 2_000);
   }
 
   // ------------------------------------------------------------ interactive requests
@@ -2261,7 +2160,7 @@ export class SessionHub {
     m.updatedAt = Date.now();
     this.save();
     this.emitMeta(m);
-    this.kickPrWatch(id, 1_000);
+    this.pr.kick(id, 1_000);
     // follow_up queues while streaming, but does not start an idle agent.
     if (busy && behavior === 'followUp' && !goal) return { disposition: await session.followUp(message, images) };
     return new Promise((resolve, reject) => {
@@ -2804,7 +2703,7 @@ export class SessionHub {
     }
     if (patch.suggestion)
       m.suggestions = { ...m.suggestions, [patch.suggestion.key]: { state: patch.suggestion.state } };
-    if (patch.prAuto || patch.pr !== undefined) this.kickPrWatch(id, 0);
+    if (patch.prAuto || patch.pr !== undefined) this.pr.kick(id, 0);
     if (patch.title?.trim()) {
       // A title set by the user is final: stop the placeholder/auto-naming path.
       Object.assign(m, { title: patch.title.trim().slice(0, MAX_SESSION_TITLE), titleLocked: true, autoName: false });
@@ -2905,6 +2804,7 @@ export class SessionHub {
     this.metas = this.metas.filter((x) => x.id !== id);
     for (const child of this.metas) if (child.parentId === id) delete child.parentId;
     this.save();
+    this.emit({ type: 'removed', sessionId: id });
     return result;
   }
 
@@ -3067,11 +2967,8 @@ export class SessionHub {
   }
 
   private async dispose(id: string) {
-    const watch = this.prWatches.get(id);
-    this.stopPrWatch(id);
     // A gh process running with the worktree as its cwd blocks deleting that worktree.
-    await watch?.read;
-    if (this.idlePrRead?.id === id) await this.idlePrRead.read;
+    await this.pr.release(id);
     const live = this.live.get(id);
     if (!live) return;
     this.abortSuggestion(id);
@@ -3450,11 +3347,11 @@ export class SessionHub {
   async prStatus(id: string) {
     const m = this.meta(id);
     if (!this.prBar.enabled) return null;
-    const epoch = this.prWatchEpoch;
+    const epoch = this.pr.epoch;
     await this.syncBranch(m);
-    if (epoch !== this.prWatchEpoch) return null;
+    if (epoch !== this.pr.epoch) return null;
     const pr = await git.prStatus(m.cwd, m.prBinding);
-    if (epoch !== this.prWatchEpoch) return null;
+    if (epoch !== this.pr.epoch) return null;
     // Publish null as well so a branch switch or a closed/deleted PR cannot leave stale metadata
     // in the renderer. A subsequent refresh can then discover a PR on the new current branch.
     this.publishPr(m, pr);
@@ -3522,140 +3419,15 @@ export class SessionHub {
     const { placement: _placement, ...nextWatch } = next;
     this.prBar = next;
     if (JSON.stringify(previousWatch) === JSON.stringify(nextWatch)) return;
-    this.prWatchEpoch++;
-    for (const entry of this.prWatches.values()) {
-      clearTimeout(entry.timer);
-      entry.again = false;
-      if (!next.enabled) entry.watcher.reset();
-    }
+    this.pr.resetForSettings(next.enabled);
     for (const live of this.live.values()) {
       if (live.prTurnAllowed && !live.prTurnAllowed()) {
         live.prAutomation = false;
         if (live.runtime.session.isStreaming) void this.abort(live.id).catch(() => {});
       }
-      if (next.enabled) this.startPrWatch(live.id);
+      if (next.enabled) this.pr.start(live.id);
     }
-    this.scheduleIdlePrs(next.enabled && !previousWatch.enabled ? IDLE_FIRST_MS : next.idleSeconds * 1000);
-  }
-
-  private startPrWatch(id: string) {
-    const m = this.meta(id);
-    if (m.kind !== 'code' || m.archived || !m.branch || !this.live.has(id)) return;
-    if (!this.prWatches.has(id)) this.prWatches.set(id, { watcher: new PrWatcher() });
-    this.kickPrWatch(id, 0);
-  }
-
-  private stopPrWatch(id: string) {
-    const entry = this.prWatches.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    this.prWatches.delete(id);
-  }
-
-  /** Look sooner than the schedule says, e.g. right after a turn that may have pushed. */
-  private kickPrWatch(id: string, delay = 0) {
-    if (!this.prBar.enabled || this.shuttingDown) return;
-    const entry = this.prWatches.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => void this.prTick(id), delay);
-    entry.timer.unref?.();
-  }
-
-  private async prTick(id: string) {
-    if (!this.prBar.enabled || this.shuttingDown) return;
-    const entry = this.prWatches.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    // Two overlapping looks could deliver the same event twice: the running one looks again instead.
-    if (entry.busy) {
-      entry.again = true;
-      return;
-    }
-    entry.busy = true;
-    try {
-      await this.prLook(id, entry);
-    } finally {
-      entry.busy = false;
-      if (entry.again && this.prWatches.get(id) === entry && this.prBar.enabled && !this.shuttingDown) {
-        entry.again = false;
-        entry.timer = setTimeout(() => void this.prTick(id), 500);
-        entry.timer.unref?.();
-      }
-    }
-  }
-
-  private async prLook(id: string, entry: PrWatchEntry) {
-    const m = this.meta(id);
-    const epoch = this.prWatchEpoch;
-    await this.syncBranch(m);
-    if (epoch !== this.prWatchEpoch || this.prWatches.get(id) !== entry || this.shuttingDown) return;
-    if (m.kind !== 'code' || m.archived || !m.branch || !this.live.has(id)) return this.stopPrWatch(id);
-    entry.read = git.readPr(m.cwd, m.prBinding).catch(() => null);
-    const snapshot = (await entry.read) as Awaited<ReturnType<typeof git.readPr>>;
-    entry.read = undefined;
-    // A look can outlive its session, or be overtaken by a newer one: drop the result then.
-    if (epoch !== this.prWatchEpoch || this.prWatches.get(id) !== entry || this.shuttingDown) return;
-    // A different PR (the branch got a new one) has its own comment history: baseline it again.
-    if (snapshot && snapshot.status.num !== entry.num) {
-      entry.num = snapshot.status.num;
-      entry.watcher.reset();
-    }
-    const result = entry.watcher.observe(snapshot, {
-      autoFixCi: m.autoFixCi,
-      autoMerge: m.autoMerge,
-      done: m.prAutoDone,
-      settings: this.prBar,
-    });
-    this.publishPr(m, result.status);
-    if (result.pending) void this.deliverPrEvent(id, entry, result.pending);
-    if (result.done) return;
-    entry.timer = setTimeout(() => void this.prTick(id), result.after);
-    entry.timer.unref?.();
-  }
-
-  private scheduleIdlePrs(delay: number) {
-    clearTimeout(this.idlePrTimer);
-    if (!this.prBar.enabled || !this.prBar.watchInactive || this.shuttingDown || this.idlePrBusy) return;
-    this.idlePrTimer = setTimeout(() => void this.lookIdlePrs(), delay);
-    this.idlePrTimer.unref?.();
-  }
-
-  /**
-   * A PR moves on while its session sits closed (merged, conflicting, new comments): read each open one
-   * in turn, so the sidebar and the inbox are not left with what was true when it was last opened.
-   * Live sessions are left to their own watch.
-   */
-  private async lookIdlePrs() {
-    if (!this.prBar.enabled || !this.prBar.watchInactive || this.shuttingDown || this.idlePrBusy) return;
-    this.idlePrBusy = true;
-    const epoch = this.prWatchEpoch;
-    const idle = this.metas.filter(
-      (m) => m.kind === 'code' && !m.archived && m.branch && m.pr?.state === 'open' && !this.prWatches.has(m.id),
-    );
-    try {
-      for (const { id } of idle) {
-        const m = this.metas.find((x) => x.id === id);
-        if (!m || m.archived || this.prWatches.has(id) || !fs.existsSync(m.cwd)) continue;
-        await this.syncBranch(m);
-        if (epoch !== this.prWatchEpoch || this.shuttingDown) return;
-        if (m.archived || this.prWatches.has(id) || !this.metas.includes(m)) continue;
-        const read = git.readPr(m.cwd, m.prBinding).catch(() => null);
-        this.idlePrRead = { id, read };
-        const snapshot = await read;
-        this.idlePrRead = undefined;
-        if (epoch !== this.prWatchEpoch || this.shuttingDown) return;
-        // Opened, archived or removed meanwhile: its own watch, or nobody, has the say now.
-        if (snapshot && this.metas.includes(m) && !m.archived && !this.prWatches.has(id))
-          this.publishPr(m, snapshot.status);
-      }
-    } catch {
-      // One unreadable repository must not end the looks for the rest.
-    } finally {
-      this.idlePrRead = undefined;
-      this.idlePrBusy = false;
-      this.scheduleIdlePrs(this.prBar.idleSeconds * 1000);
-    }
+    this.pr.scheduleIdle(next.enabled && !previousWatch.enabled ? IDLE_FIRST_MS : next.idleSeconds * 1000);
   }
 
   /** Keep the session's PR summary and the bar in step; the summary also survives a restart. */
@@ -3730,188 +3502,53 @@ export class SessionHub {
 
   /** Sessions the pi CLI created for this project that the desktop does not know yet. */
   importable(projectPath: string): ImportableSession[] {
-    const known = new Set(this.metas.map((m) => m.sessionFile).filter(Boolean));
-    const out: ImportableSession[] = [];
-    const walk = (dir: string, depth: number) => {
-      let entries: fs.Dirent[] = [];
-      try {
-        entries = fs.readdirSync(dir, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const e of entries) {
-        const p = path.join(dir, e.name);
-        if (e.isDirectory() && depth < 2) walk(p, depth + 1);
-        else if (e.name.endsWith('.jsonl') && !known.has(p)) {
-          const info = readSessionHeader(p);
-          if (info && path.resolve(info.cwd) === path.resolve(projectPath)) out.push({ file: p, ...info });
-        }
-      }
-    };
-    walk(this.opts.cliSessionsDir ?? path.join(this.agentDir, 'sessions'), 0);
-    return out.sort((a, b) => b.mtime - a.mtime);
+    return importableSessions(this.importHost(), projectPath);
   }
 
   async importSession(file: string): Promise<SessionMeta> {
-    const info = readSessionHeader(file);
-    if (!info) throw new Error('Not a pi session file');
-    const root = await git.repoRoot(info.cwd);
-    const branch = root ? await git.currentBranch(root) : null;
-    let baseBranch = branch;
-    let baseCommit = root ? await git.head(root) : null;
-    // On a feature branch the earlier work is what the diff should show: measure from where it left the default branch.
-    const trunk = root && branch && branch !== 'HEAD' ? await git.defaultBranch(root) : null;
-    const fork = trunk && trunk !== branch ? await git.mergeBase(root!, trunk) : null;
-    if (trunk && fork) {
-      baseBranch = trunk;
-      baseCommit = fork;
-    }
-    const meta: SessionMeta = {
-      id: crypto.randomUUID(),
-      kind: 'code',
-      ...this.titleState(info.name || info.firstPrompt?.slice(0, 60) || 'Imported session', false, 'Imported session'),
-      projectPath: info.cwd,
-      cwd: info.cwd,
-      branch,
-      baseBranch,
-      baseCommit,
-      worktree: false,
-      mode: 'auto',
-      outputStyle: 'default',
-      sessionFile: file,
-      createdAt: info.mtime,
-      updatedAt: info.mtime,
-      pr: null,
-      imported: true,
-    };
-    this.metas.unshift(meta);
-    this.save();
-    return meta;
+    return importPiSession(this.importHost(), file);
   }
 
   // ------------------------------------------------------------ DeepSeek chat import
 
   /** What a DeepSeek export holds, with the conversations already in the sidebar marked. */
   scanChatExport(zip: string): DeepSeekExportSummary {
-    const known = new Set(this.metas.map((m) => m.deepSeekId).filter(Boolean) as string[]);
-    return scanDeepSeekExport(zip, known);
+    return scanChatExport(this.importHost(), zip);
   }
 
   /** Import the chosen DeepSeek conversations as Chat sessions. */
   async importChats(request: DeepSeekImportRequest): Promise<SessionMeta[]> {
-    const rootDir = appChatsDir(this.opts.dataDir);
-    fs.mkdirSync(rootDir, { recursive: true });
-    const known = new Set(this.metas.map((m) => m.deepSeekId).filter(Boolean) as string[]);
-    const chats = await importDeepSeekChats({
-      zip: request.zip,
-      ids: request.ids,
-      rootDir,
-      onProgress: (done, total) => this.emit({ type: 'chat_import', done, total }),
-    });
-    const added: SessionMeta[] = [];
-    for (const chat of chats) {
-      // The converter writes before the host can skip: take back the folder a duplicate left behind.
-      if (known.has(chat.sourceId)) {
-        fs.rmSync(chat.cwd, { recursive: true, force: true });
-        continue;
-      }
-      const meta: SessionMeta = {
-        id: crypto.randomUUID(),
-        kind: 'chat',
-        // The conversation's own title belongs to the user's history: never rename it automatically.
-        title: chat.title,
-        autoName: false,
-        titleLocked: true,
-        autoNamed: false,
-        nameAttempted: true,
-        projectPath: chat.cwd,
-        cwd: chat.cwd,
-        branch: null,
-        baseBranch: null,
-        baseCommit: null,
-        worktree: false,
-        mode: 'auto',
-        outputStyle: 'default',
-        sessionFile: chat.sessionFile,
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
-        pr: null,
-        deepSeekId: chat.sourceId,
-        ...(chat.pinned ? { pinned: true } : {}),
-      };
-      added.push(meta);
-    }
-    if (!added.length) return [];
-    this.metas.push(...added);
-    this.metas.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    this.save();
-    for (const meta of added) this.emitMeta(meta);
-    return added;
+    return importChats(this.importHost(), request);
   }
 
   // ------------------------------------------------------------ Cherry Studio chat import
 
   /** What a Cherry Studio backup holds, with the conversations already in the sidebar marked. */
-  scanCherryExport(path: string): CherryExportSummary {
-    const known = new Set(this.metas.map((m) => m.cherryStudioId).filter(Boolean) as string[]);
-    return scanCherryExport(path, known);
+  scanCherryExport(backupPath: string): CherryExportSummary {
+    return scanCherryChatExport(this.importHost(), backupPath);
   }
 
   /** Import the chosen Cherry Studio conversations as Chat sessions. */
   async importCherryChats(request: CherryImportRequest): Promise<SessionMeta[]> {
-    const rootDir = appChatsDir(this.opts.dataDir);
-    fs.mkdirSync(rootDir, { recursive: true });
-    const known = new Set(this.metas.map((m) => m.cherryStudioId).filter(Boolean) as string[]);
-    const chats = await importCherryChats({
-      path: request.path,
-      ids: request.ids,
-      rootDir,
-      onProgress: (done, total) => this.emit({ type: 'chat_import', done, total }),
-    });
-    const added: SessionMeta[] = [];
-    for (const chat of chats) {
-      // The converter writes before the host can skip: take back the folder a duplicate left behind.
-      if (known.has(chat.sourceId)) {
-        fs.rmSync(chat.cwd, { recursive: true, force: true });
-        continue;
-      }
-      const meta: SessionMeta = {
-        id: crypto.randomUUID(),
-        kind: 'chat',
-        // The conversation's own title belongs to the user's history: never rename it automatically.
-        title: chat.title,
-        autoName: false,
-        titleLocked: true,
-        autoNamed: false,
-        nameAttempted: true,
-        projectPath: chat.cwd,
-        cwd: chat.cwd,
-        branch: null,
-        baseBranch: null,
-        baseCommit: null,
-        worktree: false,
-        mode: 'auto',
-        outputStyle: 'default',
-        sessionFile: chat.sessionFile,
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
-        pr: null,
-        cherryStudioId: chat.sourceId,
-        ...(chat.pinned ? { pinned: true } : {}),
-      };
-      added.push(meta);
-    }
-    if (!added.length) return [];
-    this.metas.push(...added);
-    this.metas.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    this.save();
-    for (const meta of added) this.emitMeta(meta);
-    return added;
+    return importChatsFromCherry(this.importHost(), request);
+  }
+
+  private importHost(): ImportHost {
+    return {
+      metas: this.metas,
+      agentDir: this.agentDir,
+      dataDir: this.opts.dataDir,
+      cliSessionsDir: this.opts.cliSessionsDir,
+      titleState: (title, autoName, fallback) => this.titleState(title, autoName, fallback),
+      save: () => this.save(),
+      emit: (event) => this.emit(event),
+      emitMeta: (meta) => this.emitMeta(meta),
+    };
   }
 
   async shutdown() {
     this.shuttingDown = true;
-    clearTimeout(this.idlePrTimer);
+    this.pr.stop();
     for (const c of this.namers) c.abort();
     this.namers.clear();
     for (const c of this.sideRuns.values()) c.abort();
@@ -3925,162 +3562,3 @@ export class SessionHub {
 }
 
 /** A message the user typed, as opposed to a slash command or one an app feature injected. */
-export function isPlainUserMessage(message: string): boolean {
-  return (
-    !!message.trim() &&
-    !isPeerMessage(message) &&
-    !isPrEvent(message) &&
-    !isCommandMessage(message) &&
-    !isTaskMessage(message)
-  );
-}
-
-export interface TranscriptLine {
-  role: 'user' | 'assistant' | 'toolResult';
-  text: string;
-}
-
-/** Enough of a match to recognise it, without flooding the context the rebuild just cleared. */
-const SNIPPET_BEFORE = 120;
-const SNIPPET_AFTER = 260;
-const TOOL_RESULT_CHARS = 600;
-
-/** One line describing a tool call, including the argument that makes it findable again. */
-function describeToolCall(block: { name?: string; arguments?: unknown }): string {
-  const args =
-    block.arguments && typeof block.arguments === 'object' ? (block.arguments as Record<string, unknown>) : {};
-  const where = args.path ?? args.file_path ?? args.command ?? args.pattern ?? args.query;
-  return `${block.name ?? 'tool'}(${typeof where === 'string' ? where : ''})`;
-}
-
-/** Everything one message contributed, so a search can match file paths and command lines too. */
-function searchableText(message: { role: string; content?: unknown; toolName?: string }): string {
-  const blocks: any[] = Array.isArray(message.content) ? message.content : [];
-  const body = typeof message.content === 'string' ? message.content : '';
-  if (message.role === 'user') {
-    const text = decodeUserContent(message.content).text;
-    return text.startsWith('[pi-desktop]') ? '' : text;
-  }
-  if (message.role === 'toolResult') {
-    const text =
-      body ||
-      blocks
-        .filter((b) => b.type === 'text')
-        .map((b) => b.text)
-        .join('\n');
-    return `${message.toolName ?? 'tool'}: ${text.slice(0, TOOL_RESULT_CHARS)}`;
-  }
-  return [
-    body,
-    ...blocks.filter((b) => b.type === 'text').map((b) => b.text),
-    ...blocks.filter((b) => b.type === 'toolCall').map(describeToolCall),
-  ]
-    .filter(Boolean)
-    .join('\n');
-}
-
-/** The text around a match, on one line, marked so the model knows it is an excerpt. */
-function snippet(text: string, at: number, length: number): string {
-  const from = Math.max(0, at - SNIPPET_BEFORE);
-  const piece = text
-    .slice(from, Math.min(text.length, at + length + SNIPPET_AFTER))
-    .replace(/\s+/gu, ' ')
-    .trim();
-  return `${from > 0 ? '…' : ''}${piece}${at + length + SNIPPET_AFTER < text.length ? '…' : ''}`;
-}
-
-/**
- * The messages of a session file that mention `query`, newest last, including tool calls and their
- * output: this is what a session reads when its own context was rebuilt from a handoff card.
- */
-export function searchTranscript(file: string, query: string, limit: number): TranscriptLine[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [];
-  const found: TranscriptLine[] = [];
-  try {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      if (!line) continue;
-      const entry = JSON.parse(line);
-      const message = entry.type === 'message' ? entry.message : null;
-      const role = message?.role;
-      if (role !== 'user' && role !== 'assistant' && role !== 'toolResult') continue;
-      const text = searchableText(message);
-      const at = text.toLowerCase().indexOf(needle);
-      if (at < 0) continue;
-      found.push({ role, text: snippet(text, at, needle.length) });
-    }
-  } catch {
-    // A file that is half-written or gone simply has no readable history.
-  }
-  // The most recent matches are the ones that usually matter.
-  return found.slice(-Math.max(1, Math.min(limit, 20)));
-}
-
-/** The text of the last `limit` user and assistant messages in a pi session file; tool traffic is left out. */
-export function readTranscript(file: string, limit: number): TranscriptLine[] {
-  const out: TranscriptLine[] = [];
-  try {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      if (!line) continue;
-      const entry = JSON.parse(line);
-      const message = entry.type === 'message' ? entry.message : null;
-      if (message?.role !== 'user' && message?.role !== 'assistant') continue;
-      const blocks: any[] = Array.isArray(message.content) ? message.content : [];
-      let text =
-        typeof message.content === 'string'
-          ? message.content
-          : blocks
-              .filter((b) => b.type === 'text')
-              .map((b) => b.text)
-              .join('');
-      if (message.role === 'user') {
-        text = decodeUserContent(message.content).text;
-        if (text.startsWith('[pi-desktop]')) continue;
-        const peer = decodePeerMessage(text);
-        if (peer) text = `(message from session "${peer.fromTitle}") ${peer.text}`;
-        // A turn the PR watcher started reads as what happened, not as a wall of instructions.
-        const event = decodePrEvent(text);
-        if (event) text = `(PR #${event.num} · ${event.summary}) ${event.instruction ?? ''}`.trim();
-        const command = decodeCommandMessage(text);
-        if (command) text = `(/${command.name}) ${command.prompt}`;
-        const task = decodeTaskMessage(text);
-        if (task) text = task.prompt;
-      } else if (!text) {
-        const tools = blocks.filter((b) => b.type === 'toolCall').map((b) => b.name);
-        if (!tools.length) continue;
-        text = `[used tools: ${[...new Set(tools)].join(', ')}]`;
-      }
-      out.push({ role: message.role, text: text.length > 2000 ? `${text.slice(0, 2000)}…` : text });
-    }
-  } catch {
-    // A file that is half-written or gone simply has no readable history.
-  }
-  return out.slice(-limit);
-}
-
-export function readSessionHeader(file: string): Omit<ImportableSession, 'file'> | null {
-  try {
-    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
-    const header = JSON.parse(lines[0]);
-    if (header.type !== 'session' || !header.cwd) return null;
-    let firstPrompt: string | null = null,
-      name: string | null = null;
-    for (const line of lines.slice(1, 400)) {
-      const e = JSON.parse(line);
-      if (e.type === 'session_info' && e.name) name = e.name;
-      if (!firstPrompt && e.type === 'message' && e.message?.role === 'user') {
-        const c = e.message.content;
-        firstPrompt =
-          typeof c === 'string'
-            ? c
-            : (c || [])
-                .filter((x: any) => x.type === 'text')
-                .map((x: any) => x.text)
-                .join('');
-      }
-    }
-    return { cwd: header.cwd, id: header.id, name, firstPrompt, mtime: fs.statSync(file).mtimeMs };
-  } catch {
-    return null;
-  }
-}

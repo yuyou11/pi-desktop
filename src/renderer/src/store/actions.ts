@@ -42,6 +42,7 @@ import { workspaceHttpUrl, workspaceWebPartition } from '@shared/workspace-web';
 import { cuePet } from '@/lib/pet-cue';
 import { showRequestToast } from '@/components/thread/RequestToast';
 import { playSound } from '@/lib/sounds';
+import { prefersReducedMotion } from '@/lib/motion';
 import { COMPACT_WINDOW_WIDTH, desktopCommands, MODES, VIEW_MODES, type ViewMode } from '@/lib/constants';
 import { fname, relPath } from '@/lib/format';
 import {
@@ -232,6 +233,8 @@ function flushEvents() {
   queue = [];
   const effects: [string, Effects][] = [];
   const recoveries: [string, Item & { kind: 'user' }][] = [];
+  const removed: string[] = [];
+  let currentRemoved = false;
   setApp((st) => {
     const view = st.prefs.viewMode;
     for (const ev of events) {
@@ -303,6 +306,18 @@ function flushEvents() {
             downloading: false,
             bytes: update.total,
           };
+        }
+        continue;
+      }
+      if (ev.type === 'removed') {
+        removed.push(ev.sessionId);
+        delete st.sessions[ev.sessionId];
+        delete st.exitingSessions[ev.sessionId];
+        for (const side of ['code', 'work'] as const)
+          if (st.lastByView[side] === ev.sessionId) st.lastByView[side] = null;
+        if (st.current === ev.sessionId) {
+          st.current = null;
+          currentRemoved = true;
         }
         continue;
       }
@@ -381,6 +396,11 @@ function flushEvents() {
       s = st.sessions[ev.sessionId];
     }
   });
+  for (const id of removed) {
+    forgetPanels(id);
+    forgetScroll(id);
+  }
+  if (currentRemoved) showWelcome();
   for (const [id, item] of recoveries) if (item.submission) drafts.recover(sessionDraftKey(id), item.submission);
   const suggestions = new Map<string, NonNullable<Effects['suggestion']>>();
   for (const [id, fx] of effects) {
@@ -1769,11 +1789,23 @@ export async function setSessionPinned(id: string, pinned: boolean) {
   }
 }
 
+/** How long a row takes to slide out and collapse; keep in sync with SessionRow's transition classes. */
+const ARCHIVE_LEAVE_MS = 300;
+
+function archiveLeaveDelay(): Promise<void> {
+  if (prefersReducedMotion()) return Promise.resolve();
+  return new Promise((resolve) => window.setTimeout(resolve, ARCHIVE_LEAVE_MS));
+}
+
 /** Archive keeps the conversation and any worktree on disk; the sidebar just stops listing it. */
 export async function archiveSession(id: string, quiet = false) {
   const s = getApp().sessions[id];
-  if (!s) return;
+  if (!s || s.meta.archived || getApp().exitingSessions[id]) return;
+  // Let the row slide left and the rows below move up before the session disappears from the list.
+  // The host only archives after the leave animation, so its meta event cannot cut the row short.
+  setApp((st) => void (st.exitingSessions[id] = true));
   try {
+    await archiveLeaveDelay();
     await call('sessions:archive', id);
     updateSession(id, (v) => {
       v.meta.archived = true;
@@ -1789,6 +1821,8 @@ export async function archiveSession(id: string, quiet = false) {
       });
   } catch (err) {
     fail(err);
+  } finally {
+    setApp((st) => void delete st.exitingSessions[id]);
   }
 }
 
@@ -1804,7 +1838,8 @@ export async function unarchiveSession(id: string) {
 /** Several at once: one toast, one undo. */
 export async function archiveSessions(ids: string[]) {
   if (ids.length < 2) return void (ids[0] && archiveSession(ids[0]));
-  const done = ids.filter((id) => getApp().sessions[id] && !getApp().sessions[id].meta.archived);
+  const { sessions, exitingSessions } = getApp();
+  const done = ids.filter((id) => sessions[id] && !sessions[id].meta.archived && !exitingSessions[id]);
   await Promise.all(done.map((id) => archiveSession(id, true)));
   toast(t('act.archivedMany', { n: done.length }), {
     action: { label: t('act.undo'), onClick: () => void Promise.all(done.map(unarchiveSession)) },

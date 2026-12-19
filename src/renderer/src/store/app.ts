@@ -128,6 +128,8 @@ export interface AppState {
   /** Thinking levels of the default model (welcome screens). */
   levels: ThinkingLevel[];
   sessions: Record<string, SessionView>;
+  /** Sessions playing their archive leave animation; removed once the host confirms. */
+  exitingSessions: Record<string, true>;
   paletteOpen: boolean;
   sessionsOpen: boolean;
   /** A footer menu opened by a slash command (/model, /permissions, /context). */
@@ -201,6 +203,7 @@ export const useApp = create<AppState>()(
     models: [],
     levels: [],
     sessions: {},
+    exitingSessions: {},
     paletteOpen: false,
     sessionsOpen: false,
     menu: null,

@@ -2,6 +2,7 @@
 // truth), so the main window and this one can never disagree.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
+  ArchiveRestoreIcon,
   BrainIcon,
   ChevronRightIcon,
   BriefcaseIcon,
@@ -96,6 +97,7 @@ import { ModelsSection } from './ModelsSection';
 import { PrivacySection } from './PrivacySection';
 import { ChannelsSection } from './ChannelsSection';
 import { DataSection } from './SettingsDataSection';
+import { SessionManagerSection } from './SessionManagerSection';
 import { StorageSection } from './StorageSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { UpdateSection } from './UpdateSection';
@@ -116,6 +118,7 @@ type Section =
   | 'privacy'
   | 'channels'
   | 'data'
+  | 'sessionManager'
   | 'storage'
   | 'about';
 /** A group inside a section: a leaf of the sidebar tree that scrolls to the group's DOM id (`group-<id>`). */
@@ -167,6 +170,7 @@ const SECTIONS: { id: Section; label: MessageKey | null; icon: ReactNode; groups
   { id: 'privacy', label: 'settings.section.privacy', icon: <ShieldCheckIcon className="size-4" /> },
   { id: 'channels', label: 'im.section', icon: <MessageCircleIcon className="size-4" /> },
   { id: 'data', label: 'settings.section.data', icon: <DownloadIcon className="size-4" /> },
+  { id: 'sessionManager', label: 'settings.section.sessionManager', icon: <ArchiveRestoreIcon className="size-4" /> },
   { id: 'storage', label: 'settings.section.storage', icon: <DatabaseIcon className="size-4" /> },
   { id: 'about', label: 'settings.section.about', icon: <InfoIcon className="size-4" /> },
 ];
@@ -1102,6 +1106,8 @@ export function SettingsApp() {
     );
   } else if (section === 'models') {
     body = <ModelsSection settings={settings} onChange={patch} />;
+  } else if (section === 'sessionManager') {
+    body = <SessionManagerSection />;
   } else if (section === 'storage') {
     body = <StorageSection />;
   } else if (section === 'privacy') {

@@ -993,6 +993,8 @@ export type HostEvent =
   /** A minutes recording was created, changed status, gained text, or was saved. */
   | { type: 'minutes'; recording: MinutesRecording }
   | { type: 'meta'; sessionId: string; meta: SessionMeta }
+  /** The session was permanently deleted; views drop it from their lists. */
+  | { type: 'removed'; sessionId: string }
   /** A model-requested child launch. Only a view still showing the source should follow it. */
   | ({ type: 'session_launch'; sessionId: string; launchId: string } & (
       | { phase: 'starting'; kind: SessionKind; prompt: string }
