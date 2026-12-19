@@ -2006,6 +2006,90 @@ describe('chat sessions', { timeout: 120_000 }, () => {
     expect(turn.finalText).toBe('Blocked');
   });
 
+  it('loads only MCP servers enabled for Chat and lets their tools run', async () => {
+    const called: string[] = [];
+    const server = createServer(async (req, res) => {
+      if (req.method !== 'POST') {
+        res.writeHead(405).end();
+        return;
+      }
+      let text = '';
+      for await (const chunk of req) text += chunk;
+      const request = JSON.parse(text);
+      if (request.method === 'tools/call') called.push(String(request.params?.name ?? ''));
+      if (request.id === undefined) {
+        res.writeHead(202).end();
+        return;
+      }
+      const result =
+        request.method === 'initialize'
+          ? {
+              protocolVersion: request.params.protocolVersion,
+              capabilities: { tools: {} },
+              serverInfo: { name: 'chat-mcp', version: '1.0.0' },
+            }
+          : request.method === 'tools/list'
+            ? {
+                tools: [
+                  {
+                    name: 'probe',
+                    description: 'Read probe',
+                    inputSchema: { type: 'object', properties: {} },
+                    annotations: { readOnlyHint: true },
+                  },
+                ],
+              }
+            : { content: [{ type: 'text', text: 'chat-probe-ok' }] };
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+    const mcpFile = path.join(agentDir, 'mcp.json');
+    const faux = fauxProvider({ provider: 'chat-mcp', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(faux.provider);
+    fs.writeFileSync(
+      mcpFile,
+      JSON.stringify({
+        mcpServers: {
+          chat_docs: { url: `http://127.0.0.1:${address.port}/mcp`, chatAvailable: true },
+          code_only: { url: `http://127.0.0.1:${address.port}/mcp`, exposure: 'direct' },
+        },
+      }),
+    );
+    let meta: Awaited<ReturnType<typeof driver.hub.create>> | undefined;
+    try {
+      faux.setResponses([
+        ({ messages }) => {
+          const names = getCurrentTools(messages).map(({ name }) => name);
+          expect(names).toContain('mcp__chat_docs__probe');
+          expect(names).not.toContain('mcp__code_only__probe');
+          return fauxAssistantMessage(fauxToolCall('mcp__chat_docs__probe', {}), { stopReason: 'toolUse' });
+        },
+        fauxAssistantMessage('The probe ran.'),
+      ]);
+      meta = await driver.hub.create({
+        kind: 'chat',
+        projectPath: null,
+        model: 'chat-mcp/m',
+        mode: 'auto',
+      });
+      driver.hub.update(meta.id, { autoUpdateMetadata: false });
+      const turn = await driver.run(meta.id, 'Call the probe');
+      const tool = turn.tools.find((item) => item.toolName === 'mcp__chat_docs__probe');
+      expect(tool?.isError).toBe(false);
+      expect(called).toContain('probe');
+      expect(turn.finalText).toBe('The probe ran.');
+    } finally {
+      fs.rmSync(mcpFile, { force: true });
+      if (meta) await driver.hub.archive(meta.id);
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    }
+  });
+
   it('imports a DeepSeek export once, and deleting the session takes its folder', async () => {
     const zipPath = path.join(tmp, 'export.zip');
     fs.writeFileSync(

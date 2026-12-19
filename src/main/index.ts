@@ -115,6 +115,8 @@ import { AgentClient } from './agent-client';
 import { BrowserTasks } from './browser-task';
 import { BROWSER_TASK_PARTITION, browserTaskUrl } from '@shared/browser-task';
 import { serveArtifactPreview } from './artifact-preview';
+import { serveMinutesAudio } from './minutes-audio';
+import { MINUTES_AUDIO_SCHEME, MINUTES_RECORDING_ID } from '@shared/minutes';
 import { migrateLegacyKeys } from './agent-auth';
 import { clipboardAttachments, type ClipboardItemLike } from './clipboard';
 import { openIn, openTargets, openWithSystem } from './open-in';
@@ -149,6 +151,10 @@ protocol.registerSchemesAsPrivileged([
   {
     scheme: ARTIFACT_PREVIEW_SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+  },
+  {
+    scheme: MINUTES_AUDIO_SCHEME,
+    privileges: { standard: true, secure: true, stream: true },
   },
 ]);
 /** Serves plugin pages and relays their calls; main never runs plugin code itself. */
@@ -491,6 +497,11 @@ function createWindow() {
     win?.hide();
   });
   load(win, 'index');
+  // The app's own windows are trusted local UI (microphone for minutes, fonts for Settings,
+  // clipboard writes); keep Chromium's default grant for this session. Guest webviews below
+  // get their own deny-by-default partitions.
+  win.webContents.session?.setPermissionCheckHandler?.(() => true);
+  win.webContents.session?.setPermissionRequestHandler?.((_wc, _permission, allow) => allow(true));
   harden(win, ({ url, disposition }) => {
     win?.webContents.send('preview:open', { partition: '', url, disposition });
     return true;
@@ -962,6 +973,15 @@ function routeHostEvent(event: HostEvent) {
     for (const entry of sideWindows.values()) if (entry.sessionId === event.sessionId) send(entry.w);
     return;
   }
+  if (event.type === 'localModel') {
+    send(settingsWin);
+    return;
+  }
+  if (event.type === 'knowledge') {
+    send(win);
+    send(settingsWin);
+    return;
+  }
   if (event.type === 'chat_import') {
     send(win);
     send(settingsWin);
@@ -1354,6 +1374,14 @@ const handlers: MainHandlers = {
     if (reveal || !fs.statSync(abs).isDirectory()) shell.showItemInFolder(abs);
     else void shell.openPath(abs);
   },
+  'minutes:reveal': (id) => {
+    const recording = String(id);
+    const dir = path.join(dataDir(), 'minutes', recording);
+    if (!MINUTES_RECORDING_ID.test(recording) || !fs.existsSync(dir)) throw new Error(tr('minutes.recordingMissing'));
+    const audio = path.join(dir, 'audio.wav');
+    if (fs.existsSync(audio)) shell.showItemInFolder(audio);
+    else void shell.openPath(dir);
+  },
   // A path a reply mentions. The user clicked it, so both actions are meant: the folder on a plain click,
   // the system's open-with on Ctrl/Cmd+click. `~` is the only shorthand to expand; a path that is gone
   // reports back instead of opening nothing.
@@ -1565,6 +1593,7 @@ const LOCAL_ONLY = new Set<string>([
   'work:addFolder',
   'sessions:openIn',
   'sessions:openPath',
+  'minutes:reveal',
   'workspace:localFile',
   'update:install',
 ]);
@@ -1691,6 +1720,7 @@ void app.whenReady().then(async () => {
   if (DEMO || (DEMO_ALLOWED && !workFolders().length)) ensureDemoWork();
   if (DEMO || (DEMO_ALLOWED && !projects().length)) ensureDemoProject();
   protocol.handle(PLUGIN_SCHEME, (request) => pluginServer.handle(request.url));
+  protocol.handle(MINUTES_AUDIO_SCHEME, (request) => serveMinutesAudio(request, dataDir()));
   registerIpc();
   void applyServe();
   nativeTheme.on('updated', () => {

@@ -116,3 +116,24 @@ it('does not show the title tooltip when a context menu closes from an outside c
   fireEvent.pointerMove(session, { pointerType: 'mouse' });
   expect(await screen.findByRole('tooltip')).toBeTruthy();
 });
+
+it('shows Projects in Code instead of the Chat sidebar', () => {
+  setApp((state) => {
+    state.view = 'work';
+    state.current = null;
+    state.sessions = {};
+  });
+  const view = () =>
+    render(
+      <TooltipProvider delayDuration={0}>
+        <Sidebar />
+      </TooltipProvider>,
+    );
+  const first = view();
+  expect(screen.queryByRole('button', { name: 'Projects' })).toBeNull();
+  first.unmount();
+
+  act(() => setApp((state) => void (state.view = 'code')));
+  view();
+  expect(screen.getByRole('button', { name: 'Projects' })).toBeTruthy();
+});

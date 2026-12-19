@@ -141,19 +141,10 @@ export const knowledge = defineMessages({
   'kb.searchNeedsIndex': { en: 'Build the index before searching.', zh: '先建立索引再检索。' },
   'kb.searchResultMeta': { en: '{file}:{line} · score {score}', zh: '{file}:{line} · 分数 {score}' },
 
-  'kb.modelTitle': { en: 'Embedding model', zh: '嵌入模型' },
   'kb.modelName': { en: 'Qwen3-Embedding-0.6B', zh: 'Qwen3-Embedding-0.6B' },
-  'kb.modelReady': { en: 'Ready · {size}', zh: '已就绪 · {size}' },
-  'kb.modelMissing': { en: 'Not downloaded · {size}', zh: '未下载 · {size}' },
-  'kb.download': { en: 'Download model', zh: '下载模型' },
   'kb.downloading': { en: 'Downloading {percent}%', zh: '正在下载 {percent}%' },
   'kb.downloadAssembling': { en: 'Assembling…', zh: '正在合并…' },
   'kb.speed': { en: '{speed}/s · {connections} connections', zh: '{speed}/s · {connections} 个连接' },
-  'kb.downloadFailed': { en: 'Download failed: {message}', zh: '下载失败：{message}' },
-  'kb.modelHint': {
-    en: 'Downloaded from hf-mirror on first use; search then runs locally without a key.',
-    zh: '首次使用时从 hf-mirror 下载；之后检索完全在本机运行，不需要 API 密钥。',
-  },
 
   'kb.attachTitle': { en: 'Knowledge bases for this conversation', zh: '本对话使用的知识库' },
   'kb.attachHint': { en: 'Attached to this conversation', zh: '已加入本对话' },

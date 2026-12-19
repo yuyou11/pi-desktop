@@ -12,6 +12,7 @@ import {
   InfoIcon,
   KeyboardIcon,
   MessageCircleIcon,
+  CpuIcon,
   MoonIcon,
   PlusIcon,
   SettingsIcon,
@@ -89,6 +90,7 @@ import {
   type PrBarSettings,
 } from '@shared/pr-bar-settings';
 import { FontPicker } from './FontPicker';
+import { LocalModelsSection } from './LocalModelsSection';
 import { ModelPicker } from './ModelPicker';
 import { ModelsSection } from './ModelsSection';
 import { PrivacySection } from './PrivacySection';
@@ -109,6 +111,7 @@ type Section =
   | 'work'
   | 'code'
   | 'models'
+  | 'localModels'
   | 'projects'
   | 'privacy'
   | 'channels'
@@ -150,6 +153,7 @@ const SECTIONS: { id: Section; label: MessageKey | null; icon: ReactNode; groups
     ],
   },
   { id: 'models', label: 'settings.section.models', icon: <BrainIcon className="size-4" /> },
+  { id: 'localModels', label: 'settings.section.localModels', icon: <CpuIcon className="size-4" /> },
   {
     id: 'projects',
     label: 'settings.section.projects',
@@ -772,6 +776,8 @@ export function SettingsApp() {
     );
   } else if (section === 'profile') {
     body = <UserProfileSection />;
+  } else if (section === 'localModels') {
+    body = <LocalModelsSection />;
   } else if (section === 'general') {
     body = (
       <>

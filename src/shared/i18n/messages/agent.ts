@@ -200,6 +200,10 @@ export const agent = defineMessages({
     en: 'Chat is read-only: it cannot change files or run commands. Explain what you would do instead, and suggest a Code or Work session for the change.',
     zh: 'Chat 是只读的：不能修改文件或运行命令。请说明你会怎么做，并建议在 Code 或 Work 会话里动手。',
   },
+  'ag.chatMcp': {
+    en: 'MCP servers enabled for Chat in Customize: {servers}. Their tools are available here like the built-in ones; all other tools that change this computer remain unavailable.',
+    zh: '在 Customize 中启用了 Chat 可用的 MCP 服务器：{servers}。它们的工具和内置工具一样可用；其它能修改这台电脑的工具仍然不可用。',
+  },
   'ag.toolRead': { en: 'Read files', zh: '读取文件' },
   'ag.toolGrep': { en: 'Search by content', zh: '按内容搜索' },
   'ag.toolFind': { en: 'Find by file name', zh: '按文件名查找' },

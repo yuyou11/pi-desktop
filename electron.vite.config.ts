@@ -14,6 +14,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
+  "media-src 'self' pidesk-minutes: blob: data:",
   'frame-src http: https: file: pidesk-plugin:',
   "connect-src 'none'",
 ].join('; ');
@@ -36,6 +37,7 @@ export default defineConfig({
           agent: resolve(__dirname, 'src/agent/index.ts'),
           // Forked with ELECTRON_RUN_AS_NODE so onnxruntime stays out of the utilityProcess.
           'knowledge-worker': resolve(__dirname, 'src/agent/knowledge/worker.ts'),
+          'speech-worker': resolve(__dirname, 'src/agent/speech/worker.ts'),
         },
         output: { format: 'es' },
       },

@@ -43,6 +43,7 @@ const blank: ConnectorDraft = {
   url: '',
   pairs: [],
   description: '',
+  chatAvailable: false,
   exposure: DEFAULT_MCP_EXPOSURE,
 };
 
@@ -272,6 +273,18 @@ function ConnectorForm({
             ]}
           />
         </Field>
+        <Field label={t('connectors.chatAvailable')} hint={t('connectors.chatAvailable.hint')}>
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={draft.chatAvailable === true}
+              onCheckedChange={(on) => set({ chatAvailable: on })}
+              aria-label={t('connectors.chatAvailable')}
+            />
+            <span className="text-sm text-muted-foreground">
+              {t(draft.chatAvailable ? 'connectors.chatOn' : 'connectors.chatOff')}
+            </span>
+          </div>
+        </Field>
         <div className="flex gap-2 pt-1">
           <Button onClick={() => void save()} disabled={busy}>
             {t('connectors.save')}
@@ -329,6 +342,7 @@ function ConnectorDetail({
         <div className="flex items-center gap-2">
           <Badge variant="secondary">{t(c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}</Badge>
           <Badge variant="secondary">{c.transport === 'http' ? 'HTTP' : 'stdio'}</Badge>
+          {c.chatAvailable && <Badge variant="secondary">{t('connectors.chatBadge')}</Badge>}
           {c.overridden && (
             <>
               <Badge variant="secondary">{t('connectors.overridden')}</Badge>
@@ -385,6 +399,7 @@ export function ConnectorsSection({ catalog, project, onCatalog, title, sub }: P
       url: current.url ?? '',
       pairs: current.pairs,
       description: current.description ?? '',
+      chatAvailable: current.chatAvailable,
       exposure: current.exposure,
       timeout: current.timeout,
       protocol: current.protocol,
@@ -446,6 +461,7 @@ export function ConnectorsSection({ catalog, project, onCatalog, title, sub }: P
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono text-sm font-medium">{c.name}</span>
                   <Badge variant="secondary">{t(c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}</Badge>
+                  {c.chatAvailable && <Badge variant="secondary">{t('connectors.chatBadge')}</Badge>}
                   {c.tools.length > 0 && (
                     <span className="text-xs text-muted-foreground">
                       {t('connectors.nTools', { n: c.tools.length })}

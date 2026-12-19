@@ -73,6 +73,7 @@ export const widgets = defineMessages({
   'ctx.excerpt': { en: 'Excerpt', zh: '摘录' },
   'ctx.folder': { en: 'Folder', zh: '文件夹' },
   'ctx.file': { en: 'File', zh: '文件' },
+  'ctx.recording': { en: 'Recording transcript', zh: '录音识别文字' },
 
   'overview.title': { en: 'Session overview', zh: '会话概览' },
   'overview.summary': { en: 'Summary', zh: '会话摘要' },

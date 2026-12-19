@@ -195,6 +195,33 @@ describe('@ context (diff, terminal, session)', () => {
     });
   });
 
+  it('sends only a recording transcript with a reliability note and decodes the card', () => {
+    const reference: ContextReference = {
+      id: 'r',
+      kind: 'recording',
+      path: '',
+      title: 'Weekly sync',
+      recordingId: 'min_1',
+      text: 'Recognized meeting words',
+    };
+    const prompt = referencePrompt('Summarize', [reference]);
+    expect(prompt).toContain('Context from "recording: Weekly sync (id min_1)"');
+    expect(prompt).toContain('speech-recognition transcript');
+    expect(prompt).toContain('not guaranteed to be accurate or complete');
+    expect(prompt).toContain('Recognized meeting words');
+    expect(prompt).not.toContain('pidesk-minutes');
+    expect(prompt).not.toContain('audio.wav');
+    const decoded = decodeReferencePrompt(prompt)?.references[0];
+    expect(decoded).toMatchObject({
+      kind: 'recording',
+      title: 'Weekly sync',
+      recordingId: 'min_1',
+      path: '',
+      text: 'Recognized meeting words',
+    });
+    expect(decoded?.comment).toBeUndefined();
+  });
+
   it('splits a message into text and the badges drawn inline', () => {
     const references: ContextReference[] = [
       { id: 'd', kind: 'diff', path: '', token: DIFF_TOKEN, text: '1 changed file, +2 −1' },

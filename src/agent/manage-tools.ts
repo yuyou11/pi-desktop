@@ -51,6 +51,7 @@ export interface CustomizeHost {
     url?: string;
     pairs?: string[];
     description?: string;
+    chatAvailable?: boolean;
   }): Promise<unknown>;
   setConnectorEnabled(name: string, scope: 'user' | 'project', enabled: boolean): Promise<unknown>;
   removeConnector(name: string, scope: 'user' | 'project'): Promise<unknown>;
@@ -307,7 +308,7 @@ function registerCustomize(pi: ExtensionAPI, host: CustomizeHost) {
     description:
       'Add, switch on/off or remove skills, connectors (MCP servers) and plugins. Actions: ' +
       'create_skill (name, description, body, scope); set_skill_disabled (file from pidesk_customize_list, disabled); ' +
-      'save_connector (name, scope, transport, then command/args/env for stdio or url/headers for http; original_name to rename); ' +
+      'save_connector (name, scope, transport, then command/args/env for stdio or url/headers for http; original_name to rename; chat_available to make it available in Chat, off by default); ' +
       'set_connector_enabled (name, scope, enabled); remove_connector (name, scope); ' +
       'install_plugin / remove_plugin (source like npm:pi-web-access or git:github.com/user/repo, scope). ' +
       'Connectors and plugins run code on this machine: only add ones the user asked for. New sessions load changes automatically; ask the user to run /reload in existing sessions.',
@@ -343,6 +344,9 @@ function registerCustomize(pi: ExtensionAPI, host: CustomizeHost) {
       pairs: Type.Optional(
         Type.Array(Type.String(), { description: 'stdio: KEY=VALUE env entries. http: "Header: value" entries' }),
       ),
+      chat_available: Type.Optional(
+        Type.Boolean({ description: 'save_connector: also make the server available in Chat sessions (default off)' }),
+      ),
       source: Type.Optional(Type.String({ description: 'Plugin source, e.g. npm:pi-web-access' })),
     }),
     annotations: { destructiveHint: true },
@@ -375,6 +379,7 @@ function registerCustomize(pi: ExtensionAPI, host: CustomizeHost) {
             url: p.url,
             pairs: p.pairs,
             description: p.description,
+            chatAvailable: p.chat_available,
           });
           return text(tr('ag.connectorSavedReload', { name: p.name!, scope }));
         case 'set_connector_enabled':

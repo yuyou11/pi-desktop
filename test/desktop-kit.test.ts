@@ -597,6 +597,17 @@ describe('Chat sessions', () => {
     ])
       expect(CHAT_TOOL_NAMES).not.toContain(name);
   });
+
+  it('lets opted-in MCP tools through the Chat gate and still refuses other tools', async () => {
+    const kit = load({
+      state: { mode: 'bypass', profile: 'chat', outputStyle: 'default', allowed: new Set() },
+      chatMcpAllowsTool: (name) => name.startsWith('mcp__docs__'),
+    });
+    const denied = { block: true, reason: tr('ag.chatReadOnly') };
+    await expect(kit.call({ query: 'x' }, 'mcp__docs__search')).resolves.toBeUndefined();
+    await expect(kit.call({ query: 'x' }, 'mcp__other__search')).resolves.toEqual(denied);
+    await expect(kit.call({ path: 'note.txt' }, 'write')).resolves.toEqual(denied);
+  });
 });
 
 describe('Read-only command classification', () => {

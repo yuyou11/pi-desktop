@@ -76,6 +76,7 @@ import {
 } from './layout';
 import { clearSuggestion, primeSuggestion, resumeSuggestion } from './predict';
 import { notifyResource, subscribeResource } from './resources';
+import { applyMinutesEvent, openMinutesList, setMinutesScreen, setSelectedMinutes } from './minutes';
 import { notifyPluginEvent } from '@/plugin/events';
 import { chooseBase, workspaceDefaults } from './welcome-branches';
 import { projectPathKey } from '@shared/project-path';
@@ -178,6 +179,10 @@ function scheduleFlush(streamOnly: boolean) {
 export function handleHostEvent(ev: HostEvent) {
   // Login prompts belong to the settings window; model changes refresh the pickers.
   if (ev.type === 'auth_prompt' || ev.type === 'auth_event') return;
+  if (ev.type === 'minutes') {
+    applyMinutesEvent(ev.recording);
+    return;
+  }
   // Host-owned data: the views showing it read it again, each its own way (see store/resources.ts).
   if (ev.type === 'changed') {
     notifyResource(ev.resource);
@@ -235,6 +240,8 @@ function flushEvents() {
         ev.type === 'auth_prompt' ||
         ev.type === 'auth_event' ||
         ev.type === 'remote_link' ||
+        ev.type === 'localModel' ||
+        ev.type === 'minutes' ||
         ev.type === 'terminal_data' ||
         ev.type === 'terminal_exit'
       )
@@ -612,6 +619,7 @@ const noPage = (st: AppState) => {
   st.workProjects = false;
   st.personasPage = false;
   st.knowledgePage = false;
+  st.minutesPage = false;
   st.mcpPage = false;
   st.pluginPage = null;
 };
@@ -683,6 +691,23 @@ export function showKnowledge() {
     st.menu = null;
   });
   void loadKnowledge();
+}
+
+/** Open the Chat-side meeting minutes recorder/list. */
+export function showMinutes() {
+  openMinutesList();
+  setApp((st) => {
+    noPage(st);
+    st.minutesPage = true;
+    st.menu = null;
+  });
+}
+
+/** Leave the minutes page; an active recording keeps running in the recorder service. */
+export function closeMinutes() {
+  setApp((st) => {
+    st.minutesPage = false;
+  });
 }
 
 /** Open the MCP services page, reusing the connectors management UI. */
@@ -847,14 +872,6 @@ export async function removeKnowledgeBase(id: string) {
     await loadKnowledge();
   } catch (err) {
     toast.error(errText(err));
-  }
-}
-
-export async function downloadKnowledgeModel() {
-  try {
-    await call('knowledge:downloadModel');
-  } catch (err) {
-    toast.error(t('kb.downloadFailed', { message: errText(err) }));
   }
 }
 
@@ -2251,7 +2268,13 @@ export function openDiffRef(path: string, line?: number, side?: 'old' | 'new' | 
 }
 /** A card of a sent message: go to what it refers to. `quoted` is the transcript item a reply points at. */
 export function openContextReference(reference: ContextReference, quoted: string | null) {
-  if (reference.kind === 'quote') {
+  if (reference.kind === 'recording') {
+    showMinutes();
+    if (reference.recordingId) {
+      setSelectedMinutes(reference.recordingId);
+      setMinutesScreen('detail');
+    }
+  } else if (reference.kind === 'quote') {
     if (!quoted || !revealItem(quoted, reference.text)) toast.info(t('act.quoteGone'));
   } else if (reference.directory) toast.info(t('act.folderNoPreview'));
   else if (reference.side) openDiffRef(reference.path, reference.startLine, reference.side);

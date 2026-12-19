@@ -1,6 +1,8 @@
 // The agent host's calls, bound to one session hub. Pi Desktop's host process and the `pi-remote` plugin
 // (a hub living inside a plain pi) serve the very same set, so a remote client cannot tell them apart.
 import { TEMPORARY_WORKSPACE } from '@shared/activity';
+import { KB_MODEL_APPROX_BYTES } from '@shared/knowledge';
+import { LOCAL_MODEL_IDS } from '@shared/local-models';
 import type { HOST_CHANNELS } from '@shared/protocol';
 import * as git from './git';
 import { readCustomizeFile } from './customize';
@@ -77,6 +79,28 @@ export function sessionHandlers(
     'knowledge:downloadModel': withHub((h) => h.knowledge.downloadModel()),
     'knowledge:search': withHub((h, request) => h.knowledge.searchRequest(request)),
     'knowledge:cancelSearch': withHub((h, searchId) => h.knowledge.cancelSearch(String(searchId))),
+    'localModels:status': withHub((h) => [
+      { id: 'embedding', totalBytes: KB_MODEL_APPROX_BYTES, ...h.knowledge.modelStatus() },
+      h.speech.status(),
+    ]),
+    'localModels:download': withHub(async (h, id) => {
+      const model = String(id);
+      if (!(LOCAL_MODEL_IDS as readonly string[]).includes(model)) throw new Error(`Unknown local model: ${model}`);
+      if (model === 'embedding') {
+        await h.knowledge.downloadModel();
+        return;
+      }
+      await h.speech.download();
+    }),
+    'minutes:list': withHub((h) => h.minutes.list()),
+    'minutes:start': withHub((h) => h.minutes.start()),
+    'minutes:audio': withHub((h, id, pcm) => h.minutes.appendAudio(String(id), String(pcm ?? ''))),
+    'minutes:pause': withHub((h, id) => h.minutes.pause(String(id))),
+    'minutes:resume': withHub((h, id) => h.minutes.resume(String(id))),
+    'minutes:stop': withHub((h, id) => h.minutes.stop(String(id))),
+    'minutes:rename': withHub((h, id, title) => h.minutes.rename(String(id), String(title ?? ''))),
+    'minutes:delete': withHub((h, id) => h.minutes.remove(String(id))),
+    'minutes:updateText': withHub((h, id, text) => h.minutes.updateText(String(id), String(text ?? ''))),
     'sessions:setKnowledge': withHub((h, id, ids) =>
       h.setKnowledge(String(id), Array.isArray(ids) ? ids.map(String) : []),
     ),

@@ -60,6 +60,8 @@ import type { ScheduledTask, TaskDraft } from './schedule';
 import type { SearchResult } from './text-search';
 import type { PromptTokens } from './usage';
 import type { UpdateCheck, UpdateProgress } from './update';
+import type { LocalModelId, LocalModelProgress, LocalModelStatus } from './local-models';
+import type { MinutesRecording } from './minutes';
 
 export type SessionKind = 'code' | 'work' | 'chat';
 export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypass';
@@ -505,6 +507,8 @@ export interface ConnectorInfo {
   pairs: string[];
   description?: string;
   enabled: boolean;
+  /** Whether Chat sessions load this server; off by default. */
+  chatAvailable: boolean;
   exposure: McpExposure;
   timeout?: number;
   protocol?: McpProtocol;
@@ -527,6 +531,8 @@ export interface ConnectorDraft {
   /** KEY=VALUE for stdio env, or Header: value pairs for http. */
   pairs?: string[];
   description?: string;
+  /** `true` makes the server available in Chat sessions; `false` clears it (the default). */
+  chatAvailable?: boolean;
   exposure?: McpExposure;
   /** `null` clears a field; `undefined` leaves the stored value as it is. */
   timeout?: number | null;
@@ -966,6 +972,8 @@ export const HOST_RESOURCES = [
   'channels',
   'personas',
   'knowledge',
+  'localModels',
+  'minutes',
 ] as const;
 export type HostResource = (typeof HOST_RESOURCES)[number];
 
@@ -980,6 +988,10 @@ export type HostEvent =
   | { type: 'git_fetched'; sessionId: string }
   /** Live progress of a knowledge-base index run or the shared model download. */
   | { type: 'knowledge'; update: KnowledgeProgress }
+  /** Live progress of a local model download shown in Settings → Local models. */
+  | { type: 'localModel'; update: LocalModelProgress }
+  /** A minutes recording was created, changed status, gained text, or was saved. */
+  | { type: 'minutes'; recording: MinutesRecording }
   | { type: 'meta'; sessionId: string; meta: SessionMeta }
   /** A model-requested child launch. Only a view still showing the source should follow it. */
   | ({ type: 'session_launch'; sessionId: string; launchId: string } & (
@@ -1795,6 +1807,22 @@ export interface Api {
   /** Attach (or clear) the knowledge bases this conversation may search. */
   'sessions:setKnowledge'(id: string, ids: string[]): SessionMeta;
 
+  // ---- local models (downloaded on first use; managed from Settings → Local models)
+  'localModels:status'(): LocalModelStatus[];
+  'localModels:download'(id: LocalModelId): void;
+
+  // ---- meeting minutes: recording, live transcription and saved audio
+  'minutes:list'(): MinutesRecording[];
+  'minutes:start'(): MinutesRecording;
+  'minutes:audio'(id: string, pcm: string): void;
+  'minutes:pause'(id: string): MinutesRecording;
+  'minutes:resume'(id: string): MinutesRecording;
+  'minutes:stop'(id: string): MinutesRecording;
+  'minutes:rename'(id: string, title: string): MinutesRecording;
+  'minutes:delete'(id: string): void;
+  'minutes:updateText'(id: string, text: string): MinutesRecording;
+  'minutes:reveal'(id: string): void;
+
   /** Cover image of a card as a data URL, or null when it has none. */
   'personas:cover'(id: string): string | null;
 }
@@ -1971,6 +1999,17 @@ export const HOST_CHANNELS = [
   'knowledge:search',
   'knowledge:cancelSearch',
   'sessions:setKnowledge',
+  'localModels:status',
+  'localModels:download',
+  'minutes:list',
+  'minutes:start',
+  'minutes:audio',
+  'minutes:pause',
+  'minutes:resume',
+  'minutes:stop',
+  'minutes:rename',
+  'minutes:delete',
+  'minutes:updateText',
   'personas:cover',
 ] as const satisfies readonly ApiChannel[];
 
@@ -1983,6 +2022,7 @@ export const MAIN_CHANNELS = [
   'update:install',
   'app:revealPath',
   'app:openLocalPath',
+  'minutes:reveal',
   'app:pickFolder',
   'app:pickFiles',
   'settings:open',

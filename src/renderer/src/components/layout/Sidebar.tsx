@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArchiveIcon,
   BoxIcon,
@@ -22,6 +22,7 @@ import {
   MonitorSmartphoneIcon,
   MoonIcon,
   MoreHorizontalIcon,
+  MicIcon,
   PanelLeftIcon,
   PencilIcon,
   PinIcon,
@@ -76,6 +77,7 @@ import {
   showArtifacts,
   showCustomize,
   showKnowledge,
+  showMinutes,
   showMcp,
   showPersonas,
   showPluginPage,
@@ -86,6 +88,7 @@ import {
 } from '@/store/actions';
 import { setApp, useApp, useSessionSummaries, type AppView } from '@/store/app';
 import { isSessionMerged } from '@/store/session-switcher';
+import { useMinutes } from '@/store/minutes';
 import { InlineEdit } from '@/components/common/InlineEdit';
 import { Tooltip, TooltipContent, TooltipHint, TooltipTrigger } from '@/components/ui/tooltip';
 import type { MessageKey } from '@shared/i18n';
@@ -637,7 +640,7 @@ const NAV_ITEMS: {
     label: 'sidebar.projects',
     hint: 'sidebar.projectsHint',
     icon: <BoxIcon className="size-4" />,
-    views: ['work'],
+    views: ['code'],
     open: () => showProjects(),
   },
   {
@@ -676,7 +679,7 @@ const NAV_ITEMS: {
 
 const NAV_PINNED_KEY = 'pi.sidebar.pinned';
 const NAV_MORE_KEY = 'pi.sidebar.navMore';
-const DEFAULT_PINNED: Record<AppView, NavId[]> = { work: ['projects', 'scheduled'], code: ['scheduled'] };
+const DEFAULT_PINNED: Record<AppView, NavId[]> = { work: ['scheduled'], code: ['projects', 'scheduled'] };
 
 function readStored<T>(key: string, fallback: T): T {
   try {
@@ -1079,6 +1082,7 @@ function SessionSection({
 function WorkNav() {
   const t = useT();
   const page = usePage();
+  const minutesPage = useApp((s) => s.minutesPage);
   const sessions = useSessionSummaries();
   const current = useApp((s) => s.current);
   const mine = sessions.filter((s) => (s.meta.kind === 'work' || s.meta.kind === 'chat') && !s.meta.archived);
@@ -1095,6 +1099,14 @@ function WorkNav() {
           <>
             <NavItem icon={<ListChecksIcon className="size-4" />} onClick={showTaskWelcome}>
               {t('main.newTask')}
+            </NavItem>
+            <NavItem
+              icon={<MicIcon className="size-4" />}
+              active={minutesPage}
+              onClick={showMinutes}
+              hint={t('sidebar.minutesHint')}
+            >
+              {t('sidebar.minutes')}
             </NavItem>
           </>
         }
@@ -1125,6 +1137,34 @@ function WorkNav() {
   );
 }
 
+function BrandLabel() {
+  const t = useT();
+  const recording = useMinutes((state) => state.recordings.some((item) => item.status === 'recording'));
+  const [showRecording, setShowRecording] = useState(false);
+  useEffect(() => {
+    if (!recording) {
+      setShowRecording(false);
+      return;
+    }
+    const timer = window.setInterval(() => setShowRecording((value) => !value), 2200);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+  if (!recording) return <span className="truncate font-medium">Pi Desktop</span>;
+  return (
+    <span className="relative h-5 min-w-0 flex-1 overflow-hidden" aria-live="polite">
+      <span
+        className={cn(
+          'flex flex-col transition-transform duration-500 ease-in-out motion-reduce:transition-none',
+          showRecording ? '-translate-y-1/2' : 'translate-y-0',
+        )}
+      >
+        <span className="flex h-5 items-center truncate font-medium">Pi Desktop</span>
+        <span className="flex h-5 items-center truncate font-medium">{t('sidebar.minutesRecording')}</span>
+      </span>
+    </span>
+  );
+}
+
 function UserMenu() {
   const t = useT();
   const info = useApp((s) => s.info);
@@ -1134,7 +1174,7 @@ function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger className="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent">
         <span className="spark shrink-0" />
-        <span className="truncate font-medium">Pi Desktop</span>
+        <BrandLabel />
         {info?.demo && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">DEMO</span>}
         <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
       </DropdownMenuTrigger>

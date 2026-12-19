@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   catalog,
+  chatMcpAccess,
   clearConnectorOverride,
   connectors,
   createSkill,
@@ -123,6 +124,7 @@ describe('customize connectors', () => {
       pairs: ['Authorization: Bearer ${T}'],
     });
     expect((await c).connectors).toMatchObject([{ name: 'docs', transport: 'http', enabled: true }]);
+    expect((await c).connectors[0].chatAvailable).toBe(false);
     expect(connectors(env)).toEqual((await catalog(env)).connectors);
     c = setConnectorEnabled(env, 'docs', 'user', false);
     expect((await c).connectors[0].enabled).toBe(false);
@@ -141,6 +143,35 @@ describe('customize connectors', () => {
     expect((await c).connectors[0].target).toBe('npx -y x');
     c = removeConnector(env, 'docs2', 'user');
     expect((await c).connectors).toEqual([]);
+  });
+
+  it('stores whether a connector is available in Chat, off by default', async () => {
+    const file = path.join(env.agentDir, 'mcp.json');
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }));
+    try {
+      let c = await saveConnector(env, {
+        name: 'docs',
+        scope: 'user',
+        transport: 'http',
+        url: 'https://example.com/mcp',
+        chatAvailable: true,
+      });
+      expect(c.connectors[0].chatAvailable).toBe(true);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.docs.chatAvailable).toBe(true);
+
+      c = await saveConnector(env, {
+        originalName: 'docs',
+        name: 'docs',
+        scope: 'user',
+        transport: 'http',
+        url: 'https://example.com/mcp',
+        chatAvailable: false,
+      });
+      expect(c.connectors[0].chatAvailable).toBe(false);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.docs.chatAvailable).toBeUndefined();
+    } finally {
+      fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }));
+    }
   });
 
   it('rejects bad input', () => {
@@ -328,6 +359,48 @@ describe('customize connectors', () => {
       expect(all.servers.find((s) => s.name === 'direct')!.config.exposure).toBe('direct');
     } finally {
       fs.writeFileSync(userFile, JSON.stringify({ mcpServers: {} }));
+    }
+  });
+
+  it('loads only Chat-enabled MCP servers in Chat and exposes their tools directly', () => {
+    const file = path.join(env.agentDir, 'mcp.json');
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          docs: {
+            url: 'https://example.com/mcp',
+            chatAvailable: true,
+            exposure: 'codemode',
+            toolExposure: { search: 'codemode', secret: 'hidden' },
+          },
+          off: { url: 'https://example.com/off' },
+          hidden: { url: 'https://example.com/hidden', chatAvailable: true, exposure: 'hidden' },
+          disabled: { url: 'https://example.com/disabled', chatAvailable: true, enabled: false },
+        },
+      }),
+    );
+    try {
+      const access = chatMcpAccess({ ...env, project: null, projectTrusted: false });
+      expect(access.servers).toEqual(['docs']);
+      expect(access.config.servers.map((s) => s.name)).toEqual(['docs']);
+      expect(access.config.servers[0].config).toMatchObject({
+        url: 'https://example.com/mcp',
+        exposure: 'direct',
+        toolExposure: { search: 'direct', secret: 'hidden' },
+      });
+      expect(access.toolAllowlist).toEqual([
+        'mcp__docs__*',
+        'list_mcp_resources',
+        'list_mcp_resource_templates',
+        'read_mcp_resource',
+      ]);
+      expect(access.allowsTool('mcp__docs__search')).toBe(true);
+      expect(access.allowsTool('mcp__off__search')).toBe(false);
+      expect(access.allowsTool('list_mcp_resources')).toBe(true);
+      expect(access.allowsTool('write')).toBe(false);
+    } finally {
+      fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }));
     }
   });
 });

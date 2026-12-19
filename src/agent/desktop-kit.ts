@@ -165,6 +165,8 @@ export interface KitHost {
   agents?(): AgentType[];
   /** Enabled MCP servers the parent knows, for the task tool's description. */
   mcpServers?(): string[];
+  /** MCP tools opted into Chat; lets those calls through the Chat read-only gate. */
+  chatMcpAllowsTool?(name: string): boolean;
   /** Pushes the progress of a background task to the UI (its tool call has already returned). */
   taskUpdate?(update: TaskUpdate): void;
   /** Lets the UI stop a background task by its tool call id; returns the untrack function. */
@@ -644,7 +646,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
     pi.on('tool_call', async (event, ctx) => {
       const name = event.toolName;
       // A chat never changes this computer, whatever its permission mode says.
-      if (state.profile === 'chat' && !CHAT_TOOL_NAMES.includes(name))
+      if (state.profile === 'chat' && !CHAT_TOOL_NAMES.includes(name) && !host.chatMcpAllowsTool?.(name))
         return { block: true, reason: tr('ag.chatReadOnly') };
       const mode = parentPermissions?.mode ?? state.mode;
       const input = event.input as Record<string, unknown>;

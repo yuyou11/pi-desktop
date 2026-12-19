@@ -6,11 +6,38 @@ export const settings = defineMessages({
   'settings.section.profile': { en: 'About you', zh: '关于我' },
   'settings.section.general': { en: 'General', zh: '通用' },
   'settings.section.models': { en: 'Models', zh: '模型管理' },
+  'settings.section.localModels': { en: 'Local models', zh: '本地模型' },
   'settings.section.projects': { en: 'Projects & folders', zh: '项目与文件夹' },
   'settings.section.remote': { en: 'Remote', zh: '远程' },
   'settings.section.data': { en: 'Data', zh: '数据' },
   'settings.section.storage': { en: 'Object storage', zh: '对象存储' },
   'settings.section.about': { en: 'About', zh: '关于' },
+
+  'settings.localModels.sub': {
+    en: 'Models that run on this computer. Their weights download on first use.',
+    zh: '在本机运行的模型，权重在首次使用时下载。',
+  },
+  'settings.localModels.embedding': { en: 'Embedding model', zh: '嵌入模型' },
+  'settings.localModels.embeddingName': { en: 'Qwen3-Embedding-0.6B', zh: 'Qwen3-Embedding-0.6B' },
+  'settings.localModels.embeddingHint': {
+    en: 'Offline search for local knowledge bases; no API key needed.',
+    zh: '离线检索本地知识库，不需要 API 密钥。',
+  },
+  'settings.localModels.speech': { en: 'Speech recognition model', zh: '语音识别模型' },
+  'settings.localModels.speechName': { en: 'Paraformer-zh-streaming', zh: 'Paraformer-zh-streaming' },
+  'settings.localModels.speechHint': {
+    en: 'Streaming Chinese and English recognition; downloads from hf-mirror or ModelScope on first use.',
+    zh: '中英文流式语音识别，首次使用时从 hf-mirror 或魔搭下载。',
+  },
+  'settings.localModels.ready': { en: 'Ready · {size}', zh: '已就绪 · {size}' },
+  'settings.localModels.missing': { en: 'Not downloaded · {size}', zh: '未下载 · {size}' },
+  'settings.localModels.checking': { en: 'Checking…', zh: '检测中…' },
+  'settings.localModels.download': { en: 'Download model', zh: '下载模型' },
+  'settings.localModels.downloading': { en: 'Downloading {percent}%', zh: '正在下载 {percent}%' },
+  'settings.localModels.assembling': { en: 'Assembling…', zh: '正在合并…' },
+  'settings.localModels.preparing': { en: 'Preparing download…', zh: '准备下载…' },
+  'settings.localModels.speed': { en: '{speed}/s · {connections} connections', zh: '{speed}/s · {connections} 个连接' },
+  'settings.localModels.downloadFailed': { en: 'Download failed: {message}', zh: '下载失败：{message}' },
 
   'settings.data.sub': {
     en: 'Import conversation history from other apps.',

@@ -3,8 +3,6 @@ import { toast } from 'sonner';
 import {
   BookOpenIcon,
   ChevronLeftIcon,
-  CpuIcon,
-  DownloadIcon,
   FileTextIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -44,7 +42,6 @@ import {
   closeKnowledge,
   closeKnowledgeDetail,
   createKnowledgeBase,
-  downloadKnowledgeModel,
   indexKnowledgeBase,
   loadKnowledge,
   openKnowledgeBase,
@@ -73,11 +70,6 @@ function phaseLabel(t: ReturnType<typeof useT>, progress: KnowledgeProgress): st
         percent: progress.total ? Math.floor((progress.done / progress.total) * 100) : 0,
       });
   }
-}
-
-function speedLabel(bytesPerSecond: number | undefined): string {
-  if (!bytesPerSecond || bytesPerSecond <= 0) return '—';
-  return `${sizeLabel(bytesPerSecond)}/s`;
 }
 
 /** Numeric completion; phases that cannot count yet (walking) have no total. */
@@ -206,80 +198,6 @@ function Bar({ value }: { value: number }) {
         style={{ transform: `scaleX(${scale})` }}
       />
     </div>
-  );
-}
-
-function ModelDownloadProgress() {
-  const t = useT();
-  const progress = useKnowledgeProgress();
-  if (!progress) return null;
-  return (
-    <div className="space-y-1.5 mt-3">
-      <Bar value={progress.total ? (progress.done / progress.total) * 100 : 0} />
-      <div className="flex justify-between text-[11px] text-muted-foreground">
-        <span>{phaseLabel(t, progress)}</span>
-        <span>
-          {t('kb.speed', {
-            speed: speedLabel(progress.bytesPerSecond),
-            connections: progress.connections ?? 0,
-          })}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/** The shared embedding model: nothing ships with the app, the first use downloads it. */
-function ModelCard({ compact = false }: { compact?: boolean }) {
-  const t = useT();
-  const model = useApp((st) => st.knowledge.model);
-  const status = useProgressValue('kb-model', (progress) => {
-    if (progress?.kind === 'download' || (progress?.kind === 'index' && progress.phase === 'downloading')) {
-      return 'downloading';
-    }
-    if ((progress?.kind === 'index' || progress?.kind === 'import') && progress.phase !== 'downloading') {
-      return 'indexing';
-    }
-    return 'idle';
-  });
-  const downloading = status === 'downloading';
-  const indexing = status === 'indexing';
-
-  return (
-    <section
-      className={
-        compact
-          ? 'rounded-xl surface-flat border border-border p-3'
-          : 'mt-6 rounded-xl surface-flat border border-border p-4'
-      }
-    >
-      <div className="flex items-start gap-3">
-        <CpuIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-medium">{t('kb.modelTitle')}</h3>
-            <span className="text-[11px] text-muted-foreground">{t('kb.modelName')}</span>
-            {model?.ready ? (
-              <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] text-success">
-                {t('kb.modelReady', { size: sizeLabel(model.bytes) })}
-              </span>
-            ) : (
-              <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
-                {t('kb.modelMissing', { size: '~614 MB' })}
-              </span>
-            )}
-          </div>
-          {!compact && <p className="mt-1 text-xs text-muted-foreground">{t('kb.modelHint')}</p>}
-          {downloading && <ModelDownloadProgress />}
-        </div>
-        {!model?.ready && !downloading && !indexing && (
-          <Button size="sm" variant="secondary" onClick={() => void downloadKnowledgeModel()}>
-            <DownloadIcon aria-hidden className="size-3.5" />
-            {t('kb.download')}
-          </Button>
-        )}
-      </div>
-    </section>
   );
 }
 
@@ -920,7 +838,6 @@ function DetailIndexAction({ base }: { base: KnowledgeBase }) {
 function Detail({ detail, onSettings }: { detail: KnowledgeBaseDetail; onSettings: () => void }) {
   const t = useT();
   const base = detail.base;
-  const model = useApp((st) => st.knowledge.model);
   const running = base.indexing;
 
   const remove = async () => {
@@ -1015,7 +932,6 @@ function Detail({ detail, onSettings }: { detail: KnowledgeBaseDetail; onSetting
         <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto lg:flex-row lg:overflow-visible">
           <FileBrowser detail={detail} />
           <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-80 lg:overflow-y-auto">
-            {!model?.ready && <ModelCard compact />}
             <SearchTest detail={detail} />
           </aside>
         </div>
@@ -1070,8 +986,6 @@ export function KnowledgePage() {
               {t('kb.add')}
             </Button>
           </div>
-
-          <ModelCard />
 
           <div className="space-y-3 mt-4 pb-10">
             {bases.length === 0

@@ -198,6 +198,14 @@ export const customize = defineMessages({
   'connectors.tip': { en: 'Use /reload to apply changes in existing sessions.', zh: '已有会话用 /reload 应用改动。' },
   'connectors.nTools': { en: '{n} tools', zh: '{n} 个工具' },
   'connectors.empty': { en: 'No connectors yet.', zh: '还没有连接器。' },
+  'connectors.chatAvailable': { en: 'Available in Chat', zh: '在 Chat 中可用' },
+  'connectors.chatAvailable.hint': {
+    en: 'Off by default. When on, the server loads in Chat sessions and its tools are available directly.',
+    zh: '默认关闭。开启后，该服务会在 Chat 会话中加载，其工具可直接使用。',
+  },
+  'connectors.chatOn': { en: 'On', zh: '开启' },
+  'connectors.chatOff': { en: 'Off', zh: '关闭' },
+  'connectors.chatBadge': { en: 'Chat', zh: 'Chat 可用' },
 
   'agents.saved': { en: 'Saved; new sessions will use it', zh: '已保存，新会话生效' },
   'agents.edit': { en: 'Edit {name}', zh: '编辑 {name}' },

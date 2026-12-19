@@ -16,6 +16,7 @@ import {
   SettingsManager,
   type LoadedMcpConfig,
 } from '@earendil-works/pi-coding-agent';
+import { mcpNamespace, validateMcpServerConfig } from '@earendil-works/pi-mcp';
 import { DEFAULT_MCP_EXPOSURE, MCP_EXPOSURES, MCP_PROTOCOLS } from '@shared/protocol';
 import { PLUGIN_RESOURCE_KINDS } from '@shared/protocol';
 import type {
@@ -395,6 +396,7 @@ export function connectors(env: CustomizeEnv): ConnectorInfo[] {
       pairs: Object.entries<any>((http ? raw.headers : raw.env) ?? {}).map(([k, v]) => `${k}${http ? ': ' : '='}${v}`),
       description: typeof raw.description === 'string' ? raw.description : undefined,
       enabled: raw.enabled !== false,
+      chatAvailable: raw.chatAvailable === true,
       exposure: MCP_EXPOSURES.includes(raw.exposure) ? raw.exposure : DEFAULT_MCP_EXPOSURE,
       ...(typeof raw.timeout === 'number' ? { timeout: raw.timeout } : {}),
       ...(MCP_PROTOCOLS.includes(raw.protocol) ? { protocol: raw.protocol as McpProtocol } : {}),
@@ -478,6 +480,10 @@ export function saveConnector(env: CustomizeEnv, draft: ConnectorDraft): Promise
   }
   if (draft.description?.trim()) entry.description = draft.description.trim();
   else delete entry.description;
+  if (draft.chatAvailable !== undefined) {
+    if (draft.chatAvailable) entry.chatAvailable = true;
+    else delete entry.chatAvailable;
+  }
   // The default is left out of the file, like pi's own config.
   if (draft.exposure !== undefined) {
     if (draft.exposure === DEFAULT_MCP_EXPOSURE) delete entry.exposure;
@@ -655,6 +661,69 @@ export function subagentMcpConfig(env: CustomizeEnv, names?: readonly string[]):
     });
   }
   return { servers, errors: [] };
+}
+
+/** Tool names pi registers for servers with MCP resources. */
+const MCP_RESOURCE_TOOL_NAMES = ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'] as const;
+
+export interface ChatMcpAccess {
+  /** Filtered config for the Chat session's MCP extension: only servers opted into Chat. */
+  config: LoadedMcpConfig;
+  /** Names of the servers loaded in Chat. */
+  servers: string[];
+  /** Tool name/pattern allowlist additions for the Chat session. */
+  toolAllowlist: string[];
+  /** Whether a Chat session may call this tool (an opted-in MCP server's tool or resource tool). */
+  allowsTool(name: string): boolean;
+}
+
+/**
+ * MCP servers available in a Chat session. Chat has neither codemode nor tool_search, so servers
+ * explicitly enabled for Chat keep their `hidden` tools hidden and otherwise expose tools directly.
+ * Servers not opted in are not loaded at all.
+ */
+export function chatMcpAccess(env: CustomizeEnv): ChatMcpAccess {
+  const servers: LoadedMcpConfig['servers'] = [];
+  const errors: string[] = [];
+  const names: string[] = [];
+  for (const c of effectiveConnectors(env)) {
+    if (c.config.chatAvailable !== true || c.config.enabled === false) continue;
+    const mapped: RawServer = {
+      ...c.config,
+      exposure: c.config.exposure === 'hidden' ? 'hidden' : 'direct',
+    };
+    if (isRecord(c.config.toolExposure)) {
+      mapped.toolExposure = Object.fromEntries(
+        Object.entries(c.config.toolExposure).map(([tool, value]) => [tool, value === 'hidden' ? 'hidden' : 'direct']),
+      );
+    }
+    if (mapped.exposure === 'hidden') continue;
+    const validated = validateMcpServerConfig(c.name, mapped);
+    const source = c.scope === 'project' ? mcpFile(env, 'project') : mcpFile(env, 'user');
+    if (validated.kind === 'invalid') {
+      errors.push(`${source}: ${validated.error}`);
+      continue;
+    }
+    servers.push({
+      name: c.name,
+      // SAFETY: validated by pi-mcp's validator above.
+      config: validated.config as unknown as LoadedMcpConfig['servers'][number]['config'],
+      source,
+      scope: c.scope === 'project' ? 'project' : 'global',
+      ...(c.overridden ? { override: mcpFile(env, 'project') } : {}),
+    });
+    names.push(c.name);
+  }
+  const prefixes = names.map((name) => `${mcpNamespace(name)}__`);
+  const patterns = prefixes.map((prefix) => `${prefix}*`);
+  const toolAllowlist = names.length ? [...patterns, ...MCP_RESOURCE_TOOL_NAMES] : [];
+  const resourceTools = new Set<string>(names.length ? MCP_RESOURCE_TOOL_NAMES : []);
+  return {
+    config: { servers, errors },
+    servers: names,
+    toolAllowlist,
+    allowsTool: (name) => resourceTools.has(name) || prefixes.some((prefix) => name.startsWith(prefix)),
+  };
 }
 
 // ------------------------------------------------------------ plugins (pi packages)

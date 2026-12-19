@@ -1,4 +1,4 @@
-import { MessageSquareIcon, QuoteIcon, FolderIcon, ReplyIcon, XIcon } from 'lucide-react';
+import { AudioLinesIcon, MessageSquareIcon, QuoteIcon, FolderIcon, ReplyIcon, XIcon } from 'lucide-react';
 import { referenceLocation, type ContextReference } from '@shared/context-reference';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/lib/i18n';
@@ -23,13 +23,15 @@ export function ContextCards({
     <div className="flex max-h-60 flex-wrap gap-2 overflow-auto" aria-label={t('ctx.attached')}>
       {references.map((reference) => {
         const Icon =
-          reference.kind === 'quote'
-            ? ReplyIcon
-            : reference.kind === 'comment'
-              ? MessageSquareIcon
-              : reference.directory
-                ? FolderIcon
-                : QuoteIcon;
+          reference.kind === 'recording'
+            ? AudioLinesIcon
+            : reference.kind === 'quote'
+              ? ReplyIcon
+              : reference.kind === 'comment'
+                ? MessageSquareIcon
+                : reference.directory
+                  ? FolderIcon
+                  : QuoteIcon;
         return (
           <div
             key={reference.id}
@@ -52,7 +54,7 @@ export function ContextCards({
             <div className="flex items-center gap-1.5">
               <Icon className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate font-mono text-xs" title={referenceLocation(reference)}>
-                {referenceLocation(reference)}
+                {reference.kind === 'recording' ? reference.title || t('ctx.recording') : referenceLocation(reference)}
               </span>
               {onRemove && (
                 <Button
@@ -90,11 +92,13 @@ export function ContextCards({
                   ? 'ctx.reply'
                   : reference.kind === 'comment'
                     ? 'ctx.comment'
-                    : reference.kind === 'excerpt'
-                      ? 'ctx.excerpt'
-                      : reference.directory
-                        ? 'ctx.folder'
-                        : 'ctx.file',
+                    : reference.kind === 'recording'
+                      ? 'ctx.recording'
+                      : reference.kind === 'excerpt'
+                        ? 'ctx.excerpt'
+                        : reference.directory
+                          ? 'ctx.folder'
+                          : 'ctx.file',
               )}
             </span>
           </div>

@@ -137,6 +137,8 @@ import { importCherryChats, scanCherryExport } from './cherry';
 import { KnowledgeManager } from './knowledge/manager';
 import { createKnowledgeExtension } from './knowledge/tools';
 import { KB_DIR_NAME } from './knowledge/constants';
+import { SpeechModelManager } from './speech/model';
+import { MinutesManager } from './minutes/manager';
 import toolsPrompt from './tools-prompt.md?raw';
 import workPrompt from './work-prompt.md?raw';
 import chatPrompt from './chat-prompt.md?raw';
@@ -474,6 +476,10 @@ export class SessionHub {
   readonly activity: ActivityRecorder;
   /** Local files and folders the model may search; the registry and its indexing jobs. */
   readonly knowledge: KnowledgeManager;
+  /** The local speech recognition model, downloaded on first use. */
+  readonly speech: SpeechModelManager;
+  /** Meeting-minutes recordings and their streaming speech worker. */
+  readonly minutes: MinutesManager;
   /** The user's S3-compatible bucket, for everything the app keeps off this machine. */
   readonly storage: ObjectStorage;
   /** The model's web pages, which can be published to that bucket. */
@@ -520,8 +526,35 @@ export class SessionHub {
     this.personas = new PersonaBook(this.store, opts.dataDir);
     this.activity = new ActivityRecorder(this.store);
     this.knowledge = new KnowledgeManager(opts.dataDir, {
-      progress: (update) => this.emit({ type: 'knowledge', update }),
-      changed: () => this.resourceChanged('knowledge'),
+      progress: (update) => {
+        this.emit({ type: 'knowledge', update });
+        if ((update.phase === 'downloading' || update.phase === 'assembling') && update.file) {
+          this.emit({
+            type: 'localModel',
+            update: {
+              id: 'embedding',
+              file: update.file,
+              done: update.done,
+              total: update.total,
+              bytesPerSecond: update.bytesPerSecond ?? 0,
+              connections: update.connections ?? 0,
+              phase: update.phase,
+            },
+          });
+        }
+      },
+      changed: () => {
+        this.resourceChanged('knowledge');
+        this.resourceChanged('localModels');
+      },
+    });
+    this.speech = new SpeechModelManager(opts.dataDir, {
+      progress: (update) => this.emit({ type: 'localModel', update }),
+      changed: () => this.resourceChanged('localModels'),
+    });
+    this.minutes = new MinutesManager(opts.dataDir, {
+      update: (recording) => this.emit({ type: 'minutes', recording }),
+      changed: () => this.resourceChanged('minutes'),
     });
     this.storage = new ObjectStorage(opts.dataDir);
     this.artifacts = new ArtifactService(opts.dataDir, this.storage);
@@ -1143,6 +1176,7 @@ export class SessionHub {
   private factory(live: Live): CreateAgentSessionRuntimeFactory {
     return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
       const m = this.meta(live.id);
+      const chatMcp = m.kind === 'chat' ? customize.chatMcpAccess(this.customizeEnv(null)) : undefined;
       const projectTrusted = !hasTrustRequiringProjectResources(cwd) || this.trust.get(cwd) === true;
       const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
       // pi installs missing packages as the session starts, and stumbles on a half-cloned one.
@@ -1154,11 +1188,11 @@ export class SessionHub {
         modelRuntime: this.models,
         resourceLoaderOptions: {
           extensionFactories: [
-            createDesktopKit(this.kitHost(live)),
+            createDesktopKit(this.kitHost(live, chatMcp?.allowsTool)),
             sessionGoal,
             desktopCodemode,
             createToolSearchExtension(),
-            createMcpExtension(),
+            createMcpExtension(chatMcp ? { loadConfig: () => chatMcp.config } : undefined),
             createKnowledgeExtension({
               list: () => this.knowledge.list(),
               selected: () => this.meta(live.id).knowledgeBaseIds ?? [],
@@ -1177,7 +1211,11 @@ export class SessionHub {
             m.kind === 'work'
               ? [toolsPrompt, workPrompt, mathPrompt]
               : m.kind === 'chat'
-                ? [chatPrompt, mathPrompt]
+                ? [
+                    chatPrompt,
+                    ...(chatMcp?.servers.length ? [tr('ag.chatMcp', { servers: chatMcp.servers.join(', ') })] : []),
+                    mathPrompt,
+                  ]
                 : [
                     toolsPrompt,
                     ...(m.prBinding
@@ -1200,7 +1238,7 @@ export class SessionHub {
         sessionStartEvent,
         model: this.findModel(m.model),
         thinkingLevel: m.thinking ?? undefined,
-        tools: m.kind === 'chat' ? [...CHAT_TOOL_NAMES] : EXTRA_TOOLS,
+        tools: m.kind === 'chat' ? [...CHAT_TOOL_NAMES, ...(chatMcp?.toolAllowlist ?? [])] : EXTRA_TOOLS,
       });
       return { ...created, services, diagnostics: services.diagnostics };
     };
@@ -1210,7 +1248,7 @@ export class SessionHub {
     return normalizeSettings(this.store.get<Partial<Settings>>('settings', {}));
   }
 
-  private kitHost(live: Live): KitHost {
+  private kitHost(live: Live, chatMcpAllowsTool?: (name: string) => boolean): KitHost {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const hub = this;
     return {
@@ -1288,6 +1326,7 @@ export class SessionHub {
       },
       agents: () => loadAgents(appAgentsDir(this.opts.dataDir)),
       mcpServers: () => this.mcpServerNames(live.id),
+      chatMcpAllowsTool,
       get schedule(): ScheduleHost | undefined {
         const scheduler = hub.scheduler;
         if (!scheduler || !hub.storedSettings().aiSchedule) return undefined;
@@ -3880,6 +3919,7 @@ export class SessionHub {
     for (const c of this.suggesters.values()) c.abort();
     this.suggesters.clear();
     this.knowledge.dispose();
+    this.minutes.dispose();
     await Promise.all([...this.live.keys()].map((id) => this.dispose(id)));
   }
 }

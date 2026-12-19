@@ -86,6 +86,7 @@ const ActivityPage = lazy(() => import('@/activity/ActivityPage').then((m) => ({
 const ArchivedPage = lazy(() => import('@/archived/ArchivedPage').then((m) => ({ default: m.ArchivedPage })));
 const PersonasPage = lazy(() => import('@/personas/PersonasPage').then((m) => ({ default: m.PersonasPage })));
 const KnowledgePage = lazy(() => import('@/knowledge/KnowledgePage').then((m) => ({ default: m.KnowledgePage })));
+const MinutesPage = lazy(() => import('@/minutes/MinutesPage').then((m) => ({ default: m.MinutesPage })));
 const ArtifactsPage = lazy(() => import('@/artifacts/ArtifactsPage').then((m) => ({ default: m.ArtifactsPage })));
 const ProjectsPage = lazy(() => import('@/projects/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const PluginPage = lazy(() => import('@/plugin/PluginPage').then((m) => ({ default: m.PluginPage })));
@@ -547,6 +548,8 @@ function CreatingThread({ preview }: { preview: NonNullable<AppState['creating']
 
 /** How long the right dock takes to hand its width to the conversation (and to take it back). */
 const WORKSPACE_ANIM_MS = 220;
+/** How long the minutes page takes to animate out before it leaves the layout. */
+const MINUTES_EXIT_MS = 220;
 
 /**
  * Open and close the right dock through its width (see the `data-workspace-split` rules in
@@ -771,6 +774,19 @@ export function Main() {
   const projects = useApp((st) => st.workProjects);
   const personasPage = useApp((st) => st.personasPage);
   const knowledgePage = useApp((st) => st.knowledgePage);
+  const minutesPage = useApp((st) => st.minutesPage);
+  const [leavingMinutes, setLeavingMinutes] = useState(false);
+  const [prevMinutesPage, setPrevMinutesPage] = useState(minutesPage);
+  if (prevMinutesPage !== minutesPage) {
+    setPrevMinutesPage(minutesPage);
+    if (minutesPage) setLeavingMinutes(false);
+    else if (!prefersReducedMotion()) setLeavingMinutes(true);
+  }
+  useEffect(() => {
+    if (!leavingMinutes) return;
+    const timer = window.setTimeout(() => setLeavingMinutes(false), MINUTES_EXIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [leavingMinutes]);
   const pluginPage = useApp((st) => st.pluginPage);
   const plugins = useApp((st) => st.plugins);
   // The plugin page's title is the plugin's own (its manifest names it); the others have a fixed one.
@@ -838,11 +854,40 @@ export function Main() {
   // A stable render remembers its pane; a switch keeps rendering that one until the new pane's
   // commit, so the sidebar and the star paint before anything is mounted or unmounted.
   if (!switching) heldPane.current = pane;
+  const minutesPane = (
+    <Suspense fallback={<PaneLoader />}>
+      <MinutesPage />
+    </Suspense>
+  );
   return (
     <main className="flex h-full min-w-0 flex-col bg-background">
       <Header sid={page ? undefined : (sessionId ?? undefined)} title={title} />
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {heavySwitch ? (
+        {minutesPage ? (
+          <div key="page-minutes" className="flex min-h-0 flex-1 flex-col">
+            {minutesPane}
+          </div>
+        ) : leavingMinutes ? (
+          <>
+            <div
+              key="page-minutes"
+              aria-hidden
+              className="minutes-page-leave pointer-events-none absolute inset-0 z-20 flex min-h-0 flex-col overflow-hidden bg-background"
+            >
+              {minutesPane}
+            </div>
+            {heavySwitch ? (
+              <>
+                {heldPane.current}
+                <div aria-hidden className="absolute inset-0 z-10 grid place-items-center bg-background">
+                  <span className="spark switch-spark" />
+                </div>
+              </>
+            ) : (
+              pane
+            )}
+          </>
+        ) : heavySwitch ? (
           <>
             {heldPane.current}
             <div aria-hidden className="absolute inset-0 z-10 grid place-items-center bg-background">

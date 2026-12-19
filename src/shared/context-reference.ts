@@ -4,7 +4,7 @@
 // A reference picked with @ also leaves a token in the message text (`@diff`,
 // `@term:zsh-1`, `@session:fix-login-bug`); the transcript and the composer draw
 // that token as a badge, and the decode below brings the reference back after a reload.
-export type ContextKind = 'excerpt' | 'comment' | 'path' | 'quote' | 'diff' | 'terminal' | 'session';
+export type ContextKind = 'excerpt' | 'comment' | 'path' | 'quote' | 'diff' | 'terminal' | 'session' | 'recording';
 
 export interface ContextReference {
   id: string;
@@ -20,6 +20,8 @@ export interface ContextReference {
   token?: string;
   /** session: the other session to read. terminal: the tab's title. */
   sessionId?: string;
+  /** recording: the minutes recording this transcript belongs to. */
+  recordingId?: string;
   title?: string;
 }
 
@@ -30,11 +32,14 @@ export const MAX_CONTEXT_ITEMS = 20;
 export const DIFF_TOKEN = '@diff';
 export const TERMINAL_TOKEN_PREFIX = '@term:';
 export const SESSION_TOKEN_PREFIX = '@session:';
+export const RECORDING_TRANSCRIPT_NOTE =
+  'This is the speech-recognition transcript of a recording file (not the audio itself). It may contain recognition errors or omissions and is not guaranteed to be accurate or complete; verify important details before relying on it.';
 
 /** Location strings. They are prompt text (English, like the block headers) and what decode reads back. */
 const DIFF_LOCATION = 'changes since the session base';
 const TERMINAL_LOCATION = 'terminal: ';
 const SESSION_LOCATION = 'session: ';
+const RECORDING_LOCATION = 'recording: ';
 
 /** A title folded into one token: words joined by dashes, so the token survives as a word. */
 export function tokenSlug(title: string): string {
@@ -62,6 +67,8 @@ export function referenceLocation(reference: ContextReference): string {
   if (reference.kind === 'terminal') return `${TERMINAL_LOCATION}${reference.title ?? ''}`;
   if (reference.kind === 'session')
     return `${SESSION_LOCATION}${reference.title ?? ''} (id ${reference.sessionId ?? ''})`;
+  if (reference.kind === 'recording')
+    return `${RECORDING_LOCATION}${reference.title ?? ''}${reference.recordingId ? ` (id ${reference.recordingId})` : ''}`;
   if (reference.kind === 'quote') return 'conversation';
   const range = reference.startLine
     ? `:${reference.startLine}${reference.endLine && reference.endLine !== reference.startLine ? `–${reference.endLine}` : ''}`
@@ -106,6 +113,7 @@ export function referencePrompt(text: string, references: ContextReference[]): s
           `Read them with pidesk_read_session(session_id: "${reference.sessionId ?? ''}") when they matter.`,
       );
     }
+    if (reference.kind === 'recording') lines.push(RECORDING_TRANSCRIPT_NOTE);
     if (reference.text !== undefined) {
       const longest = Math.max(2, ...Array.from(reference.text.matchAll(/`+/g), (match) => match[0].length));
       const fence = '`'.repeat(longest + 1);
@@ -126,6 +134,7 @@ const HEAD_KINDS: Record<string, ContextReference['kind']> = {
   'Context from': 'excerpt',
 };
 const SESSION_LOCATION_BACK = /^session: (.*) \(id ([^()]*)\)$/;
+const RECORDING_LOCATION_BACK = /^recording: (.*?)(?: \(id ([^()]*)\))?$/;
 
 /** The reference an @ block stands for, read back from its location; null for cards and paths. */
 function tokenReference(id: string, location: string): ContextReference | null {
@@ -137,6 +146,15 @@ function tokenReference(id: string, location: string): ContextReference | null {
   const session = SESSION_LOCATION_BACK.exec(location);
   if (session)
     return { id, kind: 'session', path: '', title: session[1], sessionId: session[2], token: sessionToken(session[1]) };
+  const recording = RECORDING_LOCATION_BACK.exec(location);
+  if (recording)
+    return {
+      id,
+      kind: 'recording',
+      path: '',
+      title: recording[1],
+      recordingId: recording[2],
+    };
   return null;
 }
 
@@ -170,6 +188,9 @@ export function decodeReferencePrompt(prompt: string): { text: string; reference
       }
     } else if (reference.kind === 'quote') reference.path = '';
     rest = rest.slice(head[0].length).replace(/^\n\n/, '');
+    if (reference.kind === 'recording' && rest.startsWith(`${RECORDING_TRANSCRIPT_NOTE}\n\n`)) {
+      rest = rest.slice(RECORDING_TRANSCRIPT_NOTE.length + 2);
+    }
     const fence = /^(`{3,})\n/.exec(rest);
     if (fence) {
       const close = rest.indexOf(`\n${fence[1]}`, fence[0].length - 1);

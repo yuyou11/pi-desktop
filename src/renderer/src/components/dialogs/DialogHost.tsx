@@ -205,7 +205,12 @@ export function DialogHost() {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel onClick={() => spec.resolve(false)}>{t('dialog.cancel')}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => spec.resolve(true)}>{spec.action}</AlertDialogAction>
+              <AlertDialogAction
+                variant={spec.destructive ? 'destructive' : 'default'}
+                onClick={() => spec.resolve(true)}
+              >
+                {spec.action}
+              </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

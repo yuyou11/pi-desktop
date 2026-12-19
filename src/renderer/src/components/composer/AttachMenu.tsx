@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PaperclipIcon, PlugZapIcon, PlusIcon, Settings2Icon } from 'lucide-react';
+import { AudioLinesIcon, PaperclipIcon, PlugZapIcon, PlusIcon, Settings2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ConnectorInfo, SessionMeta } from '@shared/protocol';
+import { formatMinutesDuration, formatMinutesTime, type MinutesRecording } from '@shared/minutes';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -9,13 +10,18 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { call, errText } from '@/lib/api';
-import { useT } from '@/lib/i18n';
+import { useLocale, useT } from '@/lib/i18n';
 import { useShortcutTarget } from '@/lib/shortcut-keys';
 import { showMcp } from '@/store/actions';
 import { useApp } from '@/store/app';
+import { drafts, useDrafts } from '@/store/drafts';
+import { loadMinutes, useMinutes } from '@/store/minutes';
 import { subscribeResource } from '@/store/resources';
 import { pickAttachments } from './ComposerInput';
 import { FootButton } from './Menus';
@@ -27,11 +33,13 @@ import { FootButton } from './Menus';
  */
 export function AttachMenu({ meta }: { meta?: SessionMeta }) {
   const t = useT();
+  const locale = useLocale();
   const view = useApp((st) => st.view);
   const prefProject = useApp((st) => st.prefs.project);
   const project = meta ? (meta.kind === 'code' ? meta.projectPath : null) : view === 'code' ? prefProject : null;
   const target = useShortcutTarget('attachments', t('composer.composerMenu'));
   const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
+  const recordings = useMinutes((state) => state.recordings);
   const [pending, setPending] = useState<string | null>(null);
   const epoch = useRef(0);
 
@@ -61,6 +69,27 @@ export function AttachMenu({ meta }: { meta?: SessionMeta }) {
     }
   };
 
+  const attachRecording = (recording: MinutesRecording) => {
+    const key = useDrafts.getState().active;
+    if (!key) return;
+    if (!recording.text.trim()) {
+      toast.warning(t('composer.recordingEmptyText'));
+      return;
+    }
+    const added = drafts.addReference(key, {
+      id: crypto.randomUUID(),
+      kind: 'recording',
+      path: '',
+      title: recording.title || formatMinutesTime(recording.createdAt, locale),
+      recordingId: recording.id,
+      text: recording.text,
+    });
+    if (added)
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLTextAreaElement>('textarea[data-composer-input]')?.focus(),
+      );
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -78,6 +107,29 @@ export function AttachMenu({ meta }: { meta?: SessionMeta }) {
           <PaperclipIcon className="size-3.5" />
           {t('composer.addFiles')}
         </DropdownMenuItem>
+        <DropdownMenuSub onOpenChange={(open) => open && void loadMinutes()}>
+          <DropdownMenuSubTrigger>
+            <AudioLinesIcon className="size-3.5" />
+            {t('composer.recordings')}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-72 w-72 overflow-y-auto">
+            {recordings.length > 0 ? (
+              recordings.map((recording) => (
+                <DropdownMenuItem key={recording.id} onSelect={() => attachRecording(recording)}>
+                  <AudioLinesIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {recording.title || formatMinutesTime(recording.createdAt, locale)}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {formatMinutesDuration(recording.durationMs)}
+                  </span>
+                </DropdownMenuItem>
+              ))
+            ) : (
+              <div className="px-2.5 py-1.5 text-xs text-muted-foreground">{t('composer.recordingsEmpty')}</div>
+            )}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           {t('composer.mcpServices')}
