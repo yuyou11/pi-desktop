@@ -206,6 +206,20 @@ export const customize = defineMessages({
   'connectors.chatOn': { en: 'On', zh: '开启' },
   'connectors.chatOff': { en: 'Off', zh: '关闭' },
   'connectors.chatBadge': { en: 'Chat', zh: 'Chat 可用' },
+  'connectors.builtin': { en: 'Built-in', zh: '内置' },
+  'connectors.builtinReadOnly': {
+    en: 'Built-in services cannot be edited or removed',
+    zh: '内置服务不可编辑或删除',
+  },
+  'connectors.computerUse.target': { en: 'Built-in Windows service', zh: '内置 Windows 服务' },
+  'connectors.computerUse.description': {
+    en: 'Operate Windows applications and windows with UI Automation, screenshots and input',
+    zh: '通过 UI 自动化、截图和输入操作 Windows 应用与窗口',
+  },
+  'connectors.computerUse.note': {
+    en: 'Owned by Pi Desktop; only the switch can be changed. Applies to new Work and Code sessions.',
+    zh: '由 Pi Desktop 提供，只能开关；对新的 Work 和 Code 会话生效。',
+  },
 
   'agents.saved': { en: 'Saved; new sessions will use it', zh: '已保存，新会话生效' },
   'agents.edit': { en: 'Edit {name}', zh: '编辑 {name}' },

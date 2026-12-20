@@ -26,6 +26,7 @@
   <a href="#架构">架构</a> ·
   <a href="#测试">测试</a> ·
   <a href="#打包与发布">打包与发布</a> ·
+  <a href="#开源声明与致谢">开源声明</a> ·
   <a href="#已知限制--下一步">已知限制</a>
 </p>
 
@@ -58,6 +59,7 @@
 - 🤖 **子 agent 与后台任务**：`explore` / `plan` 内置，自定义身份放 `~/.pi-desktop/agents/`。
 - ⏰ **定时任务**：手动 / 每小时 / 每天 / 工作日 / 每周 / 一次性 / cron。
 - 🧩 **Customize**：技能、MCP、插件、提示模板，读写 pi 自己的文件，和 CLI 一致。
+- 🖥️ **Computer Use（仅 Windows）**：内置 MCP 服务，在 Customize → Connectors 或 Pi Desktop 菜单 → MCP 服务里只能开关，不能修改、删除或覆盖；默认关闭，对之后新建的 Work / Code 会话生效，Chat 和子代理不注册。完整复用 DSH 的 Windows helper 与动画器：UI Automation 树、窗口截图（长边 2048 px / 2 MiB 的模型图像准备）、窗口内后台输入与显式系统键鼠输入；操作时在被控窗口上绘制 DSH 的钴蓝色边框和指针 / 点击 / 拖动反馈，输入等到动画到达派发点才发出。同时沿用 DSH 的 `prepare`→`dispatch` 门控、超时 / 取消的宽限确认、held-input 提醒与清理、输入间隔等待和完整操作指引；Linux 版不包含在内。
 - 🎭 **人格卡片**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。
 - 🌐 **远程**：遥控另一台电脑上的 Pi Desktop 或装了 `pi-remote` 的 pi 命令行。
 - 📎 **附件与引用**：粘贴截图、拖入文件，Diff / 文件正文里选代码加评论。
@@ -506,6 +508,27 @@ make release DRY_RUN=1         # 只打印要打的 tag，不真的打、不 pus
 README 里的界面图由 `npm run build && node scripts/screenshots.mjs` 用离线演示模型重新生成到 `docs/screenshots/`。
 
 图标是 `scripts/make-icon.mjs` 用纯 Node（SDF 画形状 + 手写 PNG 编码，无依赖）生成的，改完跑 `make icon` 会一起更新 `build/icon.png`、`build/icon-win.png` 和 `build/icons/`。
+
+## 开源声明与致谢
+
+本仓库是在 [LiusCraft/pi-desktop](https://github.com/LiusCraft/pi-desktop) 基础上继续修改的个人分支，不是上游的官方发行版。完整版权行、许可文本和授权范围见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；此处是摘要。
+
+| 项目 | 在本项目中的使用 | 许可 |
+|---|---|---|
+| [LiusCraft/pi-desktop](https://github.com/LiusCraft/pi-desktop) | 上游项目：界面、整体架构与基础功能；本分支在其代码基础上修改 | [MIT](https://github.com/LiusCraft/pi-desktop/blob/main/LICENSE) |
+| [pi coding agent](https://github.com/badlogic/pi-mono) | 通过 `@earendil-works/pi-ai`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp` 直接复用 pi SDK | [MIT](https://github.com/badlogic/pi-mono/blob/main/LICENSE) |
+| [shadcn/ui](https://github.com/shadcn-ui/ui) | 界面组件基础 | [MIT](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md) |
+| [vahidkowsari/pi-local-rag](https://github.com/vahidkowsari/pi-local-rag) | 本地知识库：PDF / DOCX 抽取、Qwen3 本地嵌入与混合检索的参考实现，本项目在此基础上改写 | [MIT](https://github.com/vahidkowsari/pi-local-rag/blob/main/LICENSE) |
+| [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) | Auto 模式 auto-review：风险分级、封闭决策协议与审查提示词的参考实现 | [MIT](https://github.com/deepseek-ai/deepseek-harness/blob/master/LICENSE) |
+
+以下项目仅参考设计或兼容格式，未复用其源代码：
+
+- [Cherry Studio](https://github.com/CherryHQ/cherry-studio) 以 [AGPL-3.0](https://github.com/CherryHQ/cherry-studio/blob/main/LICENSE) 发布。本项目参考其知识库的托管副本方式，并兼容其 v2 备份 / 数据库的对话导入格式。
+- Claude desktop、Claude Code 是 Anthropic 的非开源产品，仅作为界面和交互体验参考；本项目与 Anthropic 无关联，未包含其代码或素材，相关名称与商标归其权利人所有。
+
+内置的 Deepy 小鲸鱼、鲸娘桌宠素材（位于 `src/renderer/src/assets/pets/`）不适用本项目的 MIT 许可：素材的 `pack.json` 标注作者为 DSH-TUI，授权说明为「DSH-TUI 吉祥物，作者授权 dsh-go 使用」，来源为 DSH-TUI 的 Clawd on Desk 主题包与 <https://dshtui.com/pets/whale-girl-emoji/>。
+
+除上表项目外，其余第三方依赖的许可随各自的 npm 包提供；本项目自身的代码与修改按根目录 [LICENSE](LICENSE) 的 MIT License 分发。
 
 ## 已知限制 / 下一步
 

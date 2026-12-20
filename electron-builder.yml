@@ -45,6 +45,10 @@ files:
 extraResources:
   - from: build/icon.png
     to: icon.png
+  - from: LICENSE
+    to: LICENSE
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 
 asar: false
 # Chromium locale packs are ~45 MB; the UI only ships zh-CN and en.
@@ -65,6 +69,12 @@ win:
         - x64
   # No code signing by default; set CSC_LINK / CSC_KEY_PASSWORD (or WIN_CSC_*) to sign.
   artifactName: Pi-Desktop-${version}-win-${arch}-setup.${ext}
+  extraResources:
+    # Windows-only Computer Use helper and animator, copied unmodified from
+    # @deepseek-ai/dsh-cua-windows and @deepseek-ai/dsh-cua-animations.
+    # Kept under `win` so Linux packages never ship (or extract) the Windows executables.
+    - from: vendor/computer-use/win-x64
+      to: computer-use/win-x64
 
 nsis:
   oneClick: false

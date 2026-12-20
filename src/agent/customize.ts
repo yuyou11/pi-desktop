@@ -19,6 +19,7 @@ import {
 import { mcpNamespace, validateMcpServerConfig } from '@earendil-works/pi-mcp';
 import { DEFAULT_MCP_EXPOSURE, MCP_EXPOSURES, MCP_PROTOCOLS } from '@shared/protocol';
 import { PLUGIN_RESOURCE_KINDS } from '@shared/protocol';
+import { COMPUTER_USE_MCP_NAME, isBuiltinMcpName } from '@shared/computer-use';
 import type {
   ConnectorDraft,
   ConnectorInfo,
@@ -48,6 +49,12 @@ export interface CustomizeEnv {
   claudeSkillsDeclined: boolean;
   /** Tools currently offered by a server in connected sessions (or the last tools Pi Desktop saved). */
   mcpTools?: (server: string) => ConnectorTool[];
+  /** Pi Desktop's own Windows Computer Use MCP server. It is not stored in mcp.json. */
+  computerUse?: {
+    available: boolean;
+    readonly enabled: boolean;
+    setEnabled: (enabled: boolean) => void;
+  };
 }
 
 /** Same home folder pi uses to find `~/.agents/skills`. */
@@ -350,6 +357,8 @@ function effectiveConnectors(env: CustomizeEnv): EffectiveConnector[] {
   const userServers = readJson(mcpFile(env, 'user')).mcpServers;
   if (isRecord(userServers)) {
     for (const [name, raw] of Object.entries(userServers)) {
+      // The built-in name is reserved; a hand-edited mcp.json entry cannot shadow or replace it.
+      if (isBuiltinMcpName(name)) continue;
       if (isRecord(raw) && hasEndpoint(raw)) out.set(name, { name, scope: 'user', config: raw, overridden: false });
     }
   }
@@ -357,6 +366,7 @@ function effectiveConnectors(env: CustomizeEnv): EffectiveConnector[] {
   const projectServers = readJson(mcpFile(env, 'project')).mcpServers;
   if (!isRecord(projectServers)) return [...out.values()];
   for (const [name, raw] of Object.entries(projectServers)) {
+    if (isBuiltinMcpName(name)) continue;
     if (!isRecord(raw)) continue;
     if (isOverrideEntry(raw)) {
       const base = out.get(name);
@@ -407,6 +417,22 @@ export function connectors(env: CustomizeEnv): ConnectorInfo[] {
       tools: env.mcpTools?.(name) ?? [],
     });
   }
+  if (env.computerUse?.available) {
+    out.unshift({
+      name: COMPUTER_USE_MCP_NAME,
+      builtin: true,
+      scope: 'user',
+      overridden: false,
+      transport: 'stdio',
+      target: tr('connectors.computerUse.target'),
+      pairs: [],
+      description: tr('connectors.computerUse.description'),
+      enabled: env.computerUse.enabled,
+      chatAvailable: false,
+      exposure: 'direct',
+      tools: env.mcpTools?.(COMPUTER_USE_MCP_NAME) ?? [],
+    });
+  }
   return out;
 }
 
@@ -418,6 +444,9 @@ const splitPair = (line: string, sep: string): [string, string] | null => {
 export function saveConnector(env: CustomizeEnv, draft: ConnectorDraft): Promise<CustomizeCatalog> {
   const name = draft.name.trim();
   if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(tr('ag.nameRuleShort'));
+  if (isBuiltinMcpName(name) || (draft.originalName !== undefined && isBuiltinMcpName(draft.originalName))) {
+    throw new Error(tr('connectors.builtinReadOnly'));
+  }
   const file = mcpFile(env, draft.scope);
   const config = readJson(file);
   const servers: Record<string, RawServer> = isRecord(config.mcpServers) ? config.mcpServers : {};
@@ -559,12 +588,17 @@ export function saveConnector(env: CustomizeEnv, draft: ConnectorDraft): Promise
   return catalog(env);
 }
 
-export function setConnectorEnabled(
+export async function setConnectorEnabled(
   env: CustomizeEnv,
   name: string,
   scope: 'user' | 'project',
   enabled: boolean,
 ): Promise<CustomizeCatalog> {
+  if (isBuiltinMcpName(name)) {
+    if (scope !== 'user' || !env.computerUse?.available) throw new Error(tr('ag.connectorMissing', { name }));
+    await env.computerUse.setEnabled(enabled);
+    return catalog(env);
+  }
   if (scope === 'user' && env.project) {
     const userEntry = readJson(mcpFile(env, 'user')).mcpServers?.[name];
     const projectFile = mcpFile(env, 'project');
@@ -592,6 +626,7 @@ export function setConnectorEnabled(
 }
 
 export function removeConnector(env: CustomizeEnv, name: string, scope: 'user' | 'project'): Promise<CustomizeCatalog> {
+  if (isBuiltinMcpName(name)) throw new Error(tr('connectors.builtinReadOnly'));
   const file = mcpFile(env, scope);
   const config = readJson(file);
   if (config.mcpServers?.[name]) delete config.mcpServers[name];
@@ -610,6 +645,7 @@ export function removeConnector(env: CustomizeEnv, name: string, scope: 'user' |
 
 /** Remove the project override entry of a user-scoped server, making the global entry apply again. */
 export function clearConnectorOverride(env: CustomizeEnv, name: string): Promise<CustomizeCatalog> {
+  if (isBuiltinMcpName(name)) throw new Error(tr('connectors.builtinReadOnly'));
   if (!env.project) throw new Error(tr('ag.needProject'));
   const file = mcpFile(env, 'project');
   const config = readJson(file);
@@ -661,6 +697,47 @@ export function subagentMcpConfig(env: CustomizeEnv, names?: readonly string[]):
     });
   }
   return { servers, errors: [] };
+}
+
+/**
+ * MCP config for a normal (non-Chat) session. Same entries as pi's mcp.json loaders, minus the
+ * reserved built-in name, which pi connects from the extension registration instead.
+ */
+export function sessionMcpConfig(env: CustomizeEnv): LoadedMcpConfig {
+  const servers: LoadedMcpConfig['servers'] = [];
+  const errors: string[] = [];
+  // Project MCP servers need the same trust decision as pi's own loader.
+  const scoped = env.project && !env.projectTrusted ? { ...env, project: null } : env;
+  const user = readJson(mcpFile(scoped, 'user'));
+  let autoEnableCodemode = typeof user.autoEnableCodemode === 'boolean' ? user.autoEnableCodemode : undefined;
+  if (scoped.project) {
+    const project = readJson(mcpFile(scoped, 'project'));
+    if (typeof project.autoEnableCodemode === 'boolean') autoEnableCodemode = project.autoEnableCodemode;
+  }
+  for (const c of effectiveConnectors(scoped)) {
+    const validated = validateMcpServerConfig(c.name, c.config);
+    const source = c.scope === 'project' ? mcpFile(scoped, 'project') : mcpFile(scoped, 'user');
+    if (validated.kind === 'invalid') {
+      errors.push(`${source}: ${validated.error}`);
+      continue;
+    }
+    servers.push({
+      name: c.name,
+      // SAFETY: validated by pi-mcp's validator above.
+      config: validated.config as unknown as LoadedMcpConfig['servers'][number]['config'],
+      source,
+      scope: c.scope === 'project' ? 'project' : 'global',
+      ...(c.overridden ? { override: mcpFile(scoped, 'project') } : {}),
+    });
+  }
+  return {
+    servers,
+    errors,
+    ...(autoEnableCodemode === undefined ? {} : { autoEnableCodemode }),
+    ...(scoped.project && fs.existsSync(mcpFile(scoped, 'project'))
+      ? { projectConfig: mcpFile(scoped, 'project') }
+      : {}),
+  };
 }
 
 /** Tool names pi registers for servers with MCP resources. */

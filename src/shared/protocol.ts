@@ -492,6 +492,8 @@ export interface ConnectorTool {
 }
 export interface ConnectorInfo {
   name: string;
+  /** Provided by Pi Desktop itself: it can only be enabled or disabled, never edited or removed. */
+  builtin?: boolean;
   /** Where the server is defined; a project override keeps the user definition as its scope. */
   scope: 'user' | 'project';
   /** A project override entry in `.pi/mcp.json` adjusts this user-scoped server. */

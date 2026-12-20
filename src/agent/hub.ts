@@ -126,6 +126,8 @@ import { validatePromptPayload } from './attachments';
 import { KnowledgeManager } from './knowledge/manager';
 import { createKnowledgeExtension } from './knowledge/tools';
 import { KB_DIR_NAME } from './knowledge/constants';
+import { COMPUTER_USE_DEFAULT_ENABLED, type ComputerUseSettings } from '@shared/computer-use';
+import { createComputerUseMcpExtension } from './computer-use/mcp';
 import { SpeechModelManager } from './speech/model';
 import { MinutesManager } from './minutes/manager';
 import toolsPrompt from './tools-prompt.md?raw';
@@ -1075,7 +1077,8 @@ export class SessionHub {
   private factory(live: Live): CreateAgentSessionRuntimeFactory {
     return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
       const m = this.meta(live.id);
-      const chatMcp = m.kind === 'chat' ? customize.chatMcpAccess(this.customizeEnv(null)) : undefined;
+      const mcpEnv = this.customizeEnv(m.kind === 'chat' ? null : cwd);
+      const chatMcp = m.kind === 'chat' ? customize.chatMcpAccess(mcpEnv) : undefined;
       const projectTrusted = !hasTrustRequiringProjectResources(cwd) || this.trust.get(cwd) === true;
       const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
       // pi installs missing packages as the session starts, and stumbles on a half-cloned one.
@@ -1091,7 +1094,10 @@ export class SessionHub {
             sessionGoal,
             desktopCodemode,
             createToolSearchExtension(),
-            createMcpExtension(chatMcp ? { loadConfig: () => chatMcp.config } : undefined),
+            ...(m.kind === 'chat' ? [] : [createComputerUseMcpExtension({ enabled: () => this.computerUseEnabled() })]),
+            createMcpExtension(
+              chatMcp ? { loadConfig: () => chatMcp.config } : { loadConfig: () => customize.sessionMcpConfig(mcpEnv) },
+            ),
             createKnowledgeExtension({
               list: () => this.knowledge.list(),
               selected: () => this.meta(live.id).knowledgeBaseIds ?? [],
@@ -1145,6 +1151,18 @@ export class SessionHub {
 
   private storedSettings(): Settings {
     return normalizeSettings(this.store.get<Partial<Settings>>('settings', {}));
+  }
+
+  /** The built-in Windows Computer Use MCP switch; absent means off. */
+  private computerUseEnabled(): boolean {
+    if (process.platform !== 'win32') return false;
+    const stored = this.store.get<Partial<ComputerUseSettings>>('computerUse', {});
+    return typeof stored.enabled === 'boolean' ? stored.enabled : COMPUTER_USE_DEFAULT_ENABLED;
+  }
+
+  private setComputerUseEnabled(enabled: boolean): void {
+    if (process.platform !== 'win32') throw new Error(tr('ag.computerUse.windowsOnly'));
+    this.store.set('computerUse', { enabled } satisfies ComputerUseSettings);
   }
 
   private kitHost(live: Live, chatMcpAllowsTool?: (name: string) => boolean): KitHost {
@@ -1609,12 +1627,21 @@ export class SessionHub {
   /** Where the Customize page reads and writes: pi's agent dir plus the selected project. */
   customizeEnv(project: string | null): customize.CustomizeEnv {
     const dir = project && fs.existsSync(project) ? project : null;
+    const computerUseEnabled = () => this.computerUseEnabled();
+    const setComputerUseEnabled = (enabled: boolean) => this.setComputerUseEnabled(enabled);
     return {
       agentDir: this.agentDir,
       project: dir,
       projectTrusted: !!dir && (!hasTrustRequiringProjectResources(dir) || this.trust.get(dir) === true),
       claudeSkillsDeclined: this.store.get<boolean>(CLAUDE_SKILLS_DECLINED, false),
       mcpTools: (server) => this.mcpToolList(server),
+      computerUse: {
+        available: process.platform === 'win32',
+        get enabled() {
+          return computerUseEnabled();
+        },
+        setEnabled: setComputerUseEnabled,
+      },
     };
   }
 

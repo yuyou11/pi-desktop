@@ -38,6 +38,8 @@ export default defineConfig({
           // Forked with ELECTRON_RUN_AS_NODE so onnxruntime stays out of the utilityProcess.
           'knowledge-worker': resolve(__dirname, 'src/agent/knowledge/worker.ts'),
           'speech-worker': resolve(__dirname, 'src/agent/speech/worker.ts'),
+          // Built-in Windows Computer Use MCP stdio server (spawned by pi's MCP client).
+          'computer-use-server': resolve(__dirname, 'src/agent/computer-use/server.ts'),
         },
         output: { format: 'es' },
       },

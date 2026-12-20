@@ -121,6 +121,14 @@ export const agent = defineMessages({
   },
   'ag.needCommand': { en: 'Enter the command to run', zh: '请填写要运行的命令' },
   'ag.connectorMissing': { en: 'Connector {name} not found', zh: '找不到连接器 {name}' },
+  'ag.computerUse.description': {
+    en: 'Built-in Windows desktop control through UI Automation, screenshots and simulated input',
+    zh: '内置 Windows 桌面操作：UI 自动化、截图和模拟输入',
+  },
+  'ag.computerUse.windowsOnly': {
+    en: 'Computer Use is available only on Windows',
+    zh: 'Computer Use 仅支持 Windows',
+  },
   'ag.badTimeout': {
     en: 'Timeout must be a positive number of seconds',
     zh: '超时必须为正数（秒）',

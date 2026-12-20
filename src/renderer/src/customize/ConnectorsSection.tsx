@@ -327,20 +327,26 @@ function ConnectorDetail({
               onCheckedChange={onToggle}
               aria-label={t(c.enabled ? 'connectors.disable' : 'connectors.enable')}
             />
-            <Button size="sm" variant="outline" onClick={onEdit}>
-              <PencilIcon className="size-3.5" />
-              {t('connectors.editBtn')}
-            </Button>
-            <Button size="sm" variant="outline" className="text-destructive" onClick={onRemove}>
-              <Trash2Icon className="size-3.5" />
-              {t('connectors.deleteBtn')}
-            </Button>
+            {!c.builtin && (
+              <>
+                <Button size="sm" variant="outline" onClick={onEdit}>
+                  <PencilIcon className="size-3.5" />
+                  {t('connectors.editBtn')}
+                </Button>
+                <Button size="sm" variant="outline" className="text-destructive" onClick={onRemove}>
+                  <Trash2Icon className="size-3.5" />
+                  {t('connectors.deleteBtn')}
+                </Button>
+              </>
+            )}
           </div>
         }
       />
       <div className="mb-4 rounded-xl surface-flat bg-card px-4 py-3 text-sm">
         <div className="flex items-center gap-2">
-          <Badge variant="secondary">{t(c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}</Badge>
+          <Badge variant="secondary">
+            {t(c.builtin ? 'connectors.builtin' : c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}
+          </Badge>
           <Badge variant="secondary">{c.transport === 'http' ? 'HTTP' : 'stdio'}</Badge>
           {c.chatAvailable && <Badge variant="secondary">{t('connectors.chatBadge')}</Badge>}
           {c.overridden && (
@@ -353,6 +359,7 @@ function ConnectorDetail({
           )}
         </div>
         <div className="mt-2 font-mono text-xs break-all text-muted-foreground">{c.target}</div>
+        {c.builtin && <div className="mt-2 text-xs text-muted-foreground">{t('connectors.computerUse.note')}</div>}
       </div>
       <h3 className="mb-2 text-sm font-medium text-muted-foreground">
         {t('connectors.tools')}
@@ -460,7 +467,9 @@ export function ConnectorsSection({ catalog, project, onCatalog, title, sub }: P
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono text-sm font-medium">{c.name}</span>
-                  <Badge variant="secondary">{t(c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}</Badge>
+                  <Badge variant="secondary">
+                    {t(c.builtin ? 'connectors.builtin' : c.scope === 'user' ? 'skills.personal' : 'skills.projectOpt')}
+                  </Badge>
                   {c.chatAvailable && <Badge variant="secondary">{t('connectors.chatBadge')}</Badge>}
                   {c.tools.length > 0 && (
                     <span className="text-xs text-muted-foreground">
