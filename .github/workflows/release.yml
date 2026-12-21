@@ -1,7 +1,7 @@
 name: release
 
-# A tag builds the Windows installer and the Linux AppImage + deb, and
-# attaches them to the same GitHub Release. No macOS build: dmgs are not shipped.
+# A tag builds the Windows installer and the Linux AppImage, deb, rpm + pacman
+# packages, and attaches them to the same GitHub Release. No macOS build: dmgs are not shipped.
 # `make release` creates the tag for you, bumping the latest tag (patch);
 # `make release VERSION=0.2.0` tags an explicit version.
 on:
@@ -81,26 +81,38 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: npm pkg set version="${GITHUB_REF_NAME#v}"
 
+      - name: Install Linux packaging tools
+        # rpmbuild builds the rpm; bsdtar + zstd build the pacman archive.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm libarchive-tools zstd xz-utils
+
       - run: npm run dist:linux
       - run: bash scripts/check-linux-appimage.sh
 
       - name: Checksum
         working-directory: dist
         run: |
-          sha256sum Pi-Desktop-*-linux-x86_64.AppImage Pi-Desktop-*-linux-amd64.deb > SHA256SUMS-linux.txt
+          sha256sum \
+            Pi-Desktop-*-linux-x86_64.AppImage \
+            Pi-Desktop-*-linux-amd64.deb \
+            Pi-Desktop-*-linux-x86_64.rpm \
+            pi-desktop-*-1-x86_64.pkg.tar.zst > SHA256SUMS-linux.txt
           cat SHA256SUMS-linux.txt
 
-      - name: Upload the AppImage and the deb to the release
+      - name: Upload the Linux packages to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/upload-release.sh dist/*.AppImage dist/*.deb dist/SHA256SUMS-linux.txt
+        run: bash scripts/upload-release.sh dist/*.AppImage dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS-linux.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-appimage
+          name: linux-packages
           path: |
             dist/*.AppImage
             dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/SHA256SUMS-linux.txt
           if-no-files-found: error

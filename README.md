@@ -70,7 +70,7 @@
 
 正常使用不用构建：
 - Windows：[Releases](https://github.com/LiusCraft/pi-desktop/releases/latest) 下载并运行 `Pi-Desktop-<版本>-win-x64-setup.exe`。
-- Linux x86_64：从同一 Release 下载 `Pi-Desktop-<版本>-linux-x86_64.AppImage`，赋予执行权限后直接运行（见 [Linux](#linux)）。
+- Linux x86_64：从同一 Release 选择 `Pi-Desktop-<版本>-linux-x86_64.AppImage`、`Pi-Desktop-<版本>-linux-amd64.deb`、`Pi-Desktop-<版本>-linux-x86_64.rpm` 或 `pi-desktop-<版本>-1-x86_64.pkg.tar.zst`（见 [Linux](#linux)）。
 
 从源码跑：
 
@@ -462,24 +462,34 @@ Windows 上 agent 的 `bash` 工具需要一个真的 bash：Pi Desktop 启动�
 
 ### Linux
 
-发布格式为 **x86_64 AppImage**，不用安装 Node。下载后，在文件所在目录运行（将版本号换成实际版本）：
+Release 提供 x86_64 的 **AppImage、deb、rpm 和 pacman 包**，都不用安装 Node（将版本号换成实际版本）：
 
 ```bash
+# AppImage：任意发行版，赋予执行权限后直接运行
 chmod +x Pi-Desktop-0.2.0-linux-x86_64.AppImage
 ./Pi-Desktop-0.2.0-linux-x86_64.AppImage
+
+# Debian / Ubuntu
+sudo dpkg -i Pi-Desktop-0.2.0-linux-amd64.deb
+
+# Fedora / RHEL / openSUSE
+sudo dnf install ./Pi-Desktop-0.2.0-linux-x86_64.rpm
+
+# Arch Linux / CachyOS
+sudo pacman -U pi-desktop-0.2.0-1-x86_64.pkg.tar.zst
 ```
 
 如提示缺少 `libfuse.so.2`，安装发行版的 FUSE 2 兼容库（Ubuntu 22.04 为 `libfuse2`，24.04 为 `libfuse2t64`）。升级时退出旧版本，换用新的 AppImage 即可。
 
-从源码打包需在 x86_64 Linux 上使用 Node 22.19+、Python 3、make 和 C++ 编译器（`npm ci` 会编译终端依赖 `node-pty`）：
+从源码打包需在 x86_64 Linux 上使用 Node 22.19+、Python 3、make 和 C++ 编译器（`npm ci` 会编译终端依赖 `node-pty`）。要同时打 rpm 和 pacman 包还需要 `rpmbuild`、`bsdtar` 和 `zstd`（Ubuntu/Debian：`sudo apt-get install rpm libarchive-tools zstd xz-utils`；Arch：`sudo pacman -S rpm`）：
 
 ```bash
 npm ci
 npm run pack:linux     # 解包版：dist/linux-unpacked/pi-desktop
-npm run dist:linux     # 发布包：dist/Pi-Desktop-<版本>-linux-x86_64.AppImage
+npm run dist:linux     # 发布包：AppImage + deb + rpm + pacman
 ```
 
-Arch Linux / CachyOS 可以直接打 pacman 包（无需 AppImage 的 FUSE 依赖）：
+只打 Arch Linux / CachyOS 的 pacman 包（无需 AppImage 的 FUSE 依赖）：
 
 ```bash
 npm run dist:arch      # dist/pi-desktop-<版本>-1-x86_64.pkg.tar.zst
@@ -497,9 +507,9 @@ make release DRY_RUN=1         # 只打印要打的 tag，不真的打、不 pus
 
 版本号以 tag 为准，CI 里写进 package.json，所以本地不 bump 也不提交。`scripts/release.mjs` 会先挡住几种常见误操作：worktree 脏、版本不比最新 tag 大（`FORCE=1` 可绕过）、tag 已在本地或 origin 存在；push 失败会把本地 tag 删掉，方便改完重试。`make release` 只打 tag + push，不 push 分支，HEAD 没推到上游时会给个 warning。
 
-推上去的 `v*` tag 触发 `.github/workflows/release.yml`：Windows 的 x64 安装包和 Linux 的 x86_64 AppImage + deb 并行构建，上传到同名 Release。本仓库不发布 macOS 产物。Linux 用户可在下载目录运行 `sha256sum -c SHA256SUMS-linux.txt` 校验 AppImage 和 deb。
+推上去的 `v*` tag 触发 `.github/workflows/release.yml`：Windows 的 x64 安装包和 Linux 的 x86_64 AppImage + deb + rpm + pacman 并行构建，上传到同名 Release。本仓库不发布 macOS 产物。Linux 用户可在下载目录运行 `sha256sum -c SHA256SUMS-linux.txt` 校验这四个 Linux 包。
 
-`.github/workflows/build.yml` 在 PR 上检查打包结果：Windows 检查解包目录；Ubuntu 22.04 跑 lint、类型检查、测试和覆盖率，构建并解开最终的 AppImage，检查应用入口、pi SDK 和 pi-remote，并用包内的 Electron 加载 `node-pty`。也可以在分支上手动运行 `release.yml`，从 workflow artifacts 下载 AppImage 试用，不会发布 Release。
+`.github/workflows/build.yml` 在 PR 上检查打包结果：Windows 检查解包目录；Ubuntu 22.04 跑 lint、类型检查、测试和覆盖率，构建全部 Linux 包并解开最终的 AppImage，检查应用入口、pi SDK 和 pi-remote，并用包内的 Electron 加载 `node-pty`。也可以在分支上手动运行 `release.yml`，从 workflow artifacts 下载 Linux 包试用，不会发布 Release。
 
 ### 一个刻意的选择
 

@@ -168,7 +168,7 @@
         <div class="wrap hero-copy">
           <p class="eyebrow">
             <span class="eyebrow-dot" aria-hidden="true"></span>
-            v0.9.5 · 基于 <a href="https://github.com/badlogic/pi-mono">pi coding agent</a>
+            v0.9.6 · 基于 <a href="https://github.com/badlogic/pi-mono">pi coding agent</a>
           </p>
           <h1>把 coding agent<br /><em>放回桌面。</em></h1>
           <p class="hero-lede">
@@ -179,14 +179,14 @@
           <div class="cta-row">
             <a class="button button-primary" href="https://github.com/yuyou11/pi-desktop/releases/latest">
               <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-              下载 v0.9.5
+              下载 v0.9.6
             </a>
             <a class="button button-secondary" href="https://github.com/yuyou11/pi-desktop">
               查看源码
               <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
             </a>
           </div>
-          <p class="hero-meta">Windows x64 · Linux x64（deb / AppImage）· MIT · 不需要 API Key 也能体验</p>
+          <p class="hero-meta">Windows x64 · Linux x64（deb / rpm / pacman / AppImage）· MIT · 不需要 API Key 也能体验</p>
         </div>
 
         <div class="wrap hero-visual">
@@ -604,8 +604,8 @@
               <div>
                 <h3>只做 Windows 与 Linux</h3>
                 <p>
-                  deb 由 CI 在 ubuntu-22.04 上产出并随 Release 发布；AppImage 从 434 MB 降到 221 MB，
-                  剔掉了 onnxruntime 在 linux/x64 上塞进来的 CUDA / TensorRT provider。
+                  AppImage、deb、rpm 和 pacman 包由 CI 在 ubuntu-22.04 上产出并随 Release 发布；
+                  AppImage 从 434 MB 降到 221 MB，剔掉了 onnxruntime 在 linux/x64 上塞进来的 CUDA / TensorRT provider。
                 </p>
                 <p class="change-tag">打包 · CI</p>
               </div>
@@ -662,19 +662,31 @@
           <div class="download-grid">
             <a class="download-card reveal" href="https://github.com/yuyou11/pi-desktop/releases/latest">
               <span class="download-os">Windows</span>
-              <span class="download-file">Pi-Desktop-0.9.5-win-x64-setup.exe</span>
+              <span class="download-file">Pi-Desktop-0.9.6-win-x64-setup.exe</span>
               <span class="download-hint">NSIS 安装包 · 未签名，SmartScreen 会提示</span>
               <span class="download-action">去下载 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span>
             </a>
             <a class="download-card reveal" href="https://github.com/yuyou11/pi-desktop/releases/latest">
               <span class="download-os">Debian / Ubuntu</span>
-              <span class="download-file">Pi-Desktop-0.9.5-linux-amd64.deb</span>
+              <span class="download-file">Pi-Desktop-0.9.6-linux-amd64.deb</span>
               <span class="download-hint">x64 · <code>sudo dpkg -i</code></span>
               <span class="download-action">去下载 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span>
             </a>
             <a class="download-card reveal" href="https://github.com/yuyou11/pi-desktop/releases/latest">
+              <span class="download-os">Fedora / RHEL</span>
+              <span class="download-file">Pi-Desktop-0.9.6-linux-x86_64.rpm</span>
+              <span class="download-hint">x64 · <code>sudo dnf install</code></span>
+              <span class="download-action">去下载 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span>
+            </a>
+            <a class="download-card reveal" href="https://github.com/yuyou11/pi-desktop/releases/latest">
+              <span class="download-os">Arch Linux / CachyOS</span>
+              <span class="download-file">pi-desktop-0.9.6-1-x86_64.pkg.tar.zst</span>
+              <span class="download-hint">x64 · <code>sudo pacman -U</code></span>
+              <span class="download-action">去下载 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span>
+            </a>
+            <a class="download-card reveal" href="https://github.com/yuyou11/pi-desktop/releases/latest">
               <span class="download-os">任意 Linux</span>
-              <span class="download-file">Pi-Desktop-0.9.5-linux-x86_64.AppImage</span>
+              <span class="download-file">Pi-Desktop-0.9.6-linux-x86_64.AppImage</span>
               <span class="download-hint">chmod +x 后直接运行，需要 FUSE 2</span>
               <span class="download-action">去下载 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span>
             </a>
@@ -698,7 +710,7 @@
 npm run dev                  # 开发模式，界面热更新
 npm run build &amp;&amp; npm start    # 构建后运行
 npm run build &amp;&amp; npm run demo # 离线演示项目
-npm run dist:linux           # 出 AppImage + deb</code></pre>
+npm run dist:linux           # 出 AppImage + deb + rpm + pacman</code></pre>
             </div>
           </div>
 

@@ -13,7 +13,7 @@ CURRENT_VERSION := $(shell node -p "require('./package.json').version")
 DIST := dist
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev demo test icon win-app win-installer linux-app linux-appimage linux-pacman \
+.PHONY: help install dev demo test icon win-app win-installer linux-app linux-packages linux-appimage linux-pacman \
 	release clean distclean
 
 help: ## Show this help
@@ -49,9 +49,11 @@ win-installer: ## Build the Windows NSIS installer (x64)
 linux-app: ## Build an unpacked Linux x64 app (dist/linux-unpacked)
 	$(NPM) run pack:linux
 
-linux-appimage: ## Build the Linux x64 AppImage and deb
+linux-packages: ## Build the Linux x64 AppImage, deb, rpm and pacman packages
 	$(NPM) run dist:linux
-	@echo Built $(DIST)/Pi-Desktop-$(CURRENT_VERSION)-linux-*
+	@echo Built $(DIST)/Pi-Desktop-$(CURRENT_VERSION)-linux-* $(DIST)/pi-desktop-$(CURRENT_VERSION)-1-x86_64.pkg.tar.zst
+
+linux-appimage: linux-packages
 
 linux-pacman: ## Build the Arch Linux / CachyOS pacman package (x86_64)
 	$(NPM) run dist:arch

@@ -97,12 +97,22 @@ linux:
     - target: deb
       arch:
         - x64
+    - target: rpm
+      arch:
+        - x64
+    - target: pacman
+      arch:
+        - x64
   artifactName: Pi-Desktop-${version}-linux-${arch}.${ext}
 
 deb:
   synopsis: A Claude-desktop style agent app built on the pi coding agent SDK
 
-# Arch Linux / CachyOS: `npm run dist:arch`, then `sudo pacman -U` the result.
+rpm:
+  synopsis: A Claude-desktop style agent app built on the pi coding agent SDK
+
+# Arch Linux / CachyOS: `sudo pacman -U` the result of `npm run dist:arch` (pacman only)
+# or `npm run dist:linux` (all Linux packages).
 pacman:
   synopsis: A Claude-desktop style agent app built on the pi coding agent SDK
   compression: zstd

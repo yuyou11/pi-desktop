@@ -75,6 +75,12 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
+      - name: Install Linux packaging tools
+        # rpmbuild builds the rpm; bsdtar + zstd build the pacman archive.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm libarchive-tools zstd xz-utils
+
       - run: npm run dist:linux
       - name: Check the packaged AppImage
         run: bash scripts/check-linux-appimage.sh
