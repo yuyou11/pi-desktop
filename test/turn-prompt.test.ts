@@ -8,6 +8,7 @@ const target = (): PromptSectionTarget => ({ sections: {} });
 
 const persona = (patch: Partial<PersonaText> = {}): PersonaText => ({
   name: 'Architect',
+  description: 'Shown to teammates.',
   identity: 'A backend engineer.',
   personality: '',
   background: '',
@@ -27,6 +28,7 @@ describe('applyTurnPrompt', () => {
     });
 
     expect(options.sections[TURN_SECTIONS.persona]).toContain('A backend engineer.');
+    expect(options.sections[TURN_SECTIONS.persona]).not.toContain('Shown to teammates.');
     expect(options.sections[TURN_SECTIONS.user]).toBe('Call me A-Li.');
     expect(options.sections[TURN_SECTIONS.project]).toBe('Project notes.');
     expect(options.sections[TURN_SECTIONS.style]).toBe('Be concise.');

@@ -16,7 +16,7 @@ import type { CherryExportSummary, CherryImportRequest } from './cherry';
 import type { Forge } from './forge';
 import type { PeerMessage } from './peer-message';
 import type { PetDef } from './pets';
-import type { PersonaCard, PersonaDraft } from './personas';
+import type { PersonaCard, PersonaDraft, PersonaTeam, PersonaTeamDraft } from './personas';
 import type {
   KnowledgeBase,
   KnowledgeBaseDetail,
@@ -70,7 +70,7 @@ import type {
 import type { MinutesRecording } from './minutes';
 
 export type SessionKind = 'code' | 'work' | 'chat';
-export type PermissionMode = 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypass';
+export type PermissionMode = 'auto' | 'default' | 'workspace' | 'plan' | 'bypass';
 export type OutputStyle = 'default' | 'proactive' | 'concise' | 'explanatory' | 'learning';
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
@@ -78,10 +78,10 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type ThinkingLevelMap = Partial<Record<ThinkingLevel, string | null>>;
 export type StreamingBehavior = 'steer' | 'followUp';
 
-export const PERMISSION_MODES: readonly PermissionMode[] = ['auto', 'default', 'acceptEdits', 'plan', 'bypass'];
+export const PERMISSION_MODES: readonly PermissionMode[] = ['auto', 'default', 'workspace', 'plan', 'bypass'];
 export const OUTPUT_STYLES: readonly OutputStyle[] = ['default', 'proactive', 'concise', 'explanatory', 'learning'];
 export const PERMISSION_CHOICES = ['Allow', 'Always allow', 'Deny'] as const;
-export const PLAN_CHOICES = ['Approve & auto-accept edits', 'Approve, ask for edits', 'Keep planning'] as const;
+export const PLAN_CHOICES = ['Approve & edit workspace', 'Approve, ask for edits', 'Keep planning'] as const;
 export type PermissionChoice = (typeof PERMISSION_CHOICES)[number];
 export type PlanChoice = (typeof PLAN_CHOICES)[number];
 
@@ -1794,6 +1794,10 @@ export interface Api {
   'personas:list'(): PersonaCard[];
   'personas:save'(draft: PersonaDraft): PersonaCard;
   'personas:remove'(id: string): void;
+  /** Persona teams: named groups with a lead persona that can lend its members to subagents. */
+  'personas:teams'(): PersonaTeam[];
+  'personas:saveTeam'(draft: PersonaTeamDraft): PersonaTeam;
+  'personas:removeTeam'(id: string): void;
 
   // ---- knowledge bases (local files and folders the model may search)
   'knowledge:list'(): KnowledgeBase[];
@@ -1998,6 +2002,9 @@ export const HOST_CHANNELS = [
   'personas:list',
   'personas:save',
   'personas:remove',
+  'personas:teams',
+  'personas:saveTeam',
+  'personas:removeTeam',
   'knowledge:list',
   'knowledge:detail',
   'knowledge:browse',

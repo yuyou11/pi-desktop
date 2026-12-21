@@ -150,8 +150,8 @@ describe('replies', () => {
 
   it('resolves a permission mode by number, id or the label it showed', () => {
     expect(resolvePermissionMode('1')).toBe('auto');
-    expect(resolvePermissionMode('acceptEdits')).toBe('acceptEdits');
-    expect(resolvePermissionMode('Accept edits')).toBe('acceptEdits');
+    expect(resolvePermissionMode('workspace')).toBe('workspace');
+    expect(resolvePermissionMode('Workspace edits')).toBe('workspace');
     expect(resolvePermissionMode('nope')).toBeUndefined();
   });
 
@@ -182,6 +182,16 @@ describe('replies', () => {
     expect(text).toContain('1. Architect (current)');
     expect(text).toContain('2. Reviewer (next /new)');
     expect(formatPersonas([], null, null)).toContain('Personas page');
+  });
+
+  it('shows a persona description in the list for other people', () => {
+    const cards = [
+      { id: 'persona-architect', name: 'Architect', description: 'Calm design reviews' },
+      { id: 'persona-reviewer', name: 'Reviewer', description: '' },
+    ];
+    const text = formatPersonas(cards, 'persona-architect', null);
+    expect(text).toContain('1. Architect — Calm design reviews (current)');
+    expect(text).toContain('2. Reviewer\n');
   });
 
   it('lists the control commands in /help', () => {
@@ -236,6 +246,7 @@ const PERSONA_CARDS = [
   {
     id: 'persona-architect',
     name: 'Architect',
+    description: '',
     identity: '',
     personality: '',
     background: '',
@@ -248,6 +259,7 @@ const PERSONA_CARDS = [
   {
     id: 'persona-reviewer',
     name: 'Reviewer',
+    description: '',
     identity: '',
     personality: '',
     background: '',

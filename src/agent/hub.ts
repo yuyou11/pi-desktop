@@ -93,6 +93,7 @@ import {
   AUTO_REVIEW_MIN_TIMEOUT,
   MAX_SESSION_DESCRIPTION,
   MAX_SESSION_TITLE,
+  PERMISSION_MODES,
   SHELL_SESSION_MODES,
 } from '@shared/protocol';
 import { encodeUserCommandMessage } from '@shared/command-message';
@@ -140,7 +141,7 @@ import { applyChildPath } from './env';
 import * as customize from './customize';
 import { DesktopPlugins } from './plugins';
 import { PluginHosts } from './plugin-host';
-import { agentCatalog, agentPrompt, loadAgents, removeAgent, saveAgent } from './agents';
+import { agentCatalog, agentPrompt, loadAgents, removeAgent, saveAgent, type AgentType } from './agents';
 import type { CustomizeHost, ScheduleHost, SettingsHost } from './manage-tools';
 import { listPets, removePet, savePet } from './pets';
 import { ArtifactService } from './artifacts';
@@ -216,6 +217,7 @@ import { ActivityRecorder } from './activity';
 import { Store } from './store';
 import { ProjectBook } from './remote/workspace';
 import { PersonaBook } from './personas';
+import { personaAgentName, personaPreview } from '@shared/personas';
 import { readUserProfile, writeUserProfile } from './user-profile';
 import { editProject, projectContext, remember } from './work-project';
 import type { WorkScope } from './work-scope';
@@ -478,6 +480,10 @@ export class SessionHub {
       return m ? { origin: m.kind, session: m.id } : undefined;
     };
     this.metas = this.store.get<SessionMeta[]>('sessions', []);
+    for (const meta of this.metas) {
+      if ((meta.mode as string) === 'acceptEdits') meta.mode = 'workspace';
+      if (!PERMISSION_MODES.includes(meta.mode)) meta.mode = meta.kind === 'chat' ? 'auto' : 'workspace';
+    }
     this.trust = new ProjectTrustStore(this.agentDir);
   }
 
@@ -780,7 +786,7 @@ export class SessionHub {
       supportsFast(this.findModel(opts.model), this.admin.fastCapability(opts.fastModel))
         ? { fastModel: opts.fastModel }
         : {}),
-      mode: opts.mode || 'auto',
+      mode: opts.mode || (opts.kind === 'chat' ? 'auto' : 'workspace'),
       outputStyle: opts.outputStyle || 'default',
       sessionFile: null,
       createdAt: Date.now(),
@@ -1180,6 +1186,15 @@ export class SessionHub {
       persona: {
         // Read fresh every turn: editing or removing the card applies to its sessions at once.
         card: () => hub.personas.get(hub.meta(live.id).personaId),
+        ledTeams: () => hub.personas.teamsLedBy(hub.meta(live.id).personaId),
+      },
+      personaManage: {
+        list: () => hub.personas.list(),
+        save: (draft) => hub.afterChangeSync('personas', () => hub.personas.save(draft)),
+        remove: (id) => hub.afterChangeSync('personas', () => hub.personas.remove(id)),
+        teams: () => hub.personas.teams(),
+        saveTeam: (draft) => hub.afterChangeSync('personas', () => hub.personas.saveTeam(draft)),
+        removeTeam: (id) => hub.afterChangeSync('personas', () => hub.personas.removeTeam(id)),
       },
       user: {
         // Read fresh every turn: saving the profile in Settings applies to the next message everywhere.
@@ -1245,7 +1260,7 @@ export class SessionHub {
           return file && fs.existsSync(file) ? searchTranscript(file, query, limit) : [];
         },
       },
-      agents: () => loadAgents(appAgentsDir(this.opts.dataDir)),
+      agents: () => this.sessionAgents(live.id),
       mcpServers: () => this.mcpServerNames(live.id),
       chatMcpAllowsTool,
       get schedule(): ScheduleHost | undefined {
@@ -1745,6 +1760,34 @@ export class SessionHub {
     ) => customize.setPluginResource(this.customizeEnv(project), source, scope, resource, enabled),
   };
 
+  /**
+   * Subagent identities available in this session: the built-in and user agents, plus the other
+   * personas of any team the session's current persona leads. Read fresh, so a lead persona can
+   * hand its team members to subagents it creates in conversation.
+   */
+  private sessionAgents(id: string): AgentType[] {
+    const base = loadAgents(appAgentsDir(this.opts.dataDir));
+    const meta = this.meta(id);
+    const extra: AgentType[] = [];
+    const seen = new Set(base.map((agent) => agent.name));
+    for (const { members } of this.personas.teamsLedBy(meta.personaId)) {
+      for (const member of members) {
+        const name = personaAgentName(member.id);
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const label = member.name.trim() || 'Untitled';
+        const summary = member.description.trim() || member.identity.trim().split('\n')[0] || 'Custom persona';
+        extra.push({
+          name,
+          description: `${label}: ${summary}`,
+          body: personaPreview(member) || `# Persona: ${label}`,
+          source: 'user',
+        });
+      }
+    }
+    return [...base, ...extra];
+  }
+
   /** A read-only, in-memory session with a fresh context (desktop-kit's `task` tool). */
   private async runSubagent(live: Live, run: SubagentRun) {
     const cwd = run.ctx.cwd;
@@ -1764,8 +1807,10 @@ export class SessionHub {
     run.signal?.addEventListener('abort', onAbort, { once: true });
     let text = '';
     try {
-      const agents = loadAgents(appAgentsDir(this.opts.dataDir));
-      const agent = agents.find((a) => a.name === run.agent) ?? agents[0];
+      const agents = this.sessionAgents(live.id);
+      const agent =
+        agents.find((a) => a.name === run.agent) ?? (run.agent.startsWith('persona-') ? undefined : agents[0]);
+      if (!agent) throw new Error(tr('ag.agentMissing', { name: run.agent }));
       const kit: KitState = {
         mode: live.kit.mode,
         profile: live.kit.profile,
@@ -1805,6 +1850,7 @@ export class SessionHub {
           createDesktopKit({
             state: kit,
             parentPermissions: live.kit,
+            cwd,
             scope: this.workScope(live.id),
             protectedPaths: [path.join(this.opts.dataDir, KB_DIR_NAME)],
             review: (call, cwd, signal) => this.reviewCall(live, call, cwd, signal),
@@ -2503,7 +2549,8 @@ export class SessionHub {
     const live = this.idleLive(id);
     if (!live) return null;
     const session = live.runtime.session;
-    const current = session.model ? `${session.model.provider}/${session.model.id}` : this.meta(id).model;
+    const m = this.meta(id);
+    const current = session.model ? `${session.model.provider}/${session.model.id}` : m.model;
     const side = this.sideModel(current, options);
     // Fall back to the session model only on request failure. A blank or unusable guess is not a failure.
     const own = current ? this.findModel(current) : null;
@@ -2528,7 +2575,7 @@ export class SessionHub {
           REQUEST_ORIGIN.suggest,
           model,
           {
-            systemPrompt: prediction.SYSTEM_PROMPT,
+            systemPrompt: prediction.systemPrompt(m.kind),
             messages: [{ role: 'user', content: excerpt.text, timestamp: Date.now() }],
           },
           { signal: controller.signal, maxTokens: 256, sessionId: id },

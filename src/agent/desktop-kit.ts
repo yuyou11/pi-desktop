@@ -1,7 +1,7 @@
 /**
  * desktop-kit — the pi extension that gives sessions the capabilities the desktop
  * UI expects but pi does not ship by default:
- *   - Permission modes (auto / default / acceptEdits / plan / bypass) gated in `tool_call`
+ *   - Permission modes (auto / default / workspace / plan / bypass) gated in `tool_call`
  *   - Output styles appended to the system prompt in `before_agent_start`
  *   - `pidesk_todo_write`      task checklist the UI renders as a todo card
  *   - `pidesk_exit_plan_mode`  plan approval when running in plan mode
@@ -60,11 +60,12 @@ import {
   commandKey,
 } from './desktop-kit-policy';
 import { describeAnswer, shellToolDefinition, workdirOf } from './desktop-kit-shell';
+import { registerPersonaTool, type PersonaManageHost } from './persona-tools';
 
 export { SHELL_TOOL_NAMES, isRiskyCommand, isPrAutomationCommand, isReadOnlyCommand, commandKey };
 import type { ReviewDecision } from './auto-review';
 import { applyTurnPrompt } from './turn-prompt';
-import type { PersonaCard } from '@shared/personas';
+import { PERSONA_MANAGE_TOOL, SYSTEM_PERSONA_ID, personaAgentName, type PersonaCard } from '@shared/personas';
 import { tr } from '@shared/i18n/runtime';
 import { ENGINE_INFO, SEARCH_FRESHNESS, WEB_LIMITS } from '@shared/web-search';
 import {
@@ -199,7 +200,11 @@ export interface KitHost {
   /** The persona card this session adopted, read fresh every turn; omit it for sessions without one. */
   persona?: {
     card(): PersonaCard | undefined;
+    /** Teams led by the current persona, with the non-lead members as cards. */
+    ledTeams?(): { team: import('@shared/personas').PersonaTeam; members: PersonaCard[] }[];
   };
+  /** Persona-card/team storage, for the system persona's management tool; omit it for subagents. */
+  personaManage?: PersonaManageHost;
   /** The user's own profile from Settings, read fresh every turn (see `@shared/user-profile`). */
   user?: {
     text(): string | null;
@@ -254,6 +259,7 @@ export const CHAT_TOOL_NAMES: readonly string[] = [
   'pidesk_web_fetch',
   KB_SEARCH_TOOL,
   KB_LIST_TOOL,
+  PERSONA_MANAGE_TOOL,
 ];
 
 const DENIED = 'The user denied this tool call. Ask how they want to proceed.';
@@ -288,7 +294,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       if (answer.value === 'Always allow') {
         if (opts?.allowAlways === false) return undefined;
         if (key) state.allowed.add(key);
-        else setMode?.('acceptEdits'); // "always allow" on an edit = accept edits for this session
+        else setMode?.('workspace'); // "always allow" on an edit = workspace edits for this session
         return undefined;
       }
       if (answer.value === 'Allow') return undefined;
@@ -390,12 +396,14 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       }
       if (mode === 'bypass') return undefined;
 
-      // Work stays in its own folder. A subagent can use its parent's scope grants, but `ask`
-      // only records new grants in the subagent's own state.
+      // Work stays in its own folder. Workspace mode applies the same boundary to Code sessions,
+      // whose workspace is the session folder (a worktree for worktree sessions).
+      const scopeRoot =
+        host.scope ?? (mode === 'workspace' ? { cwd: host.cwd ?? ctx.cwd, readable: () => [] } : undefined);
       const scope =
-        host.scope &&
+        scopeRoot &&
         checkScope(
-          host.scope,
+          scopeRoot,
           parentPermissions ? new Set([...state.allowed, ...parentPermissions.allowed]) : state.allowed,
           name,
           input,
@@ -407,6 +415,12 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             run: (command, path) => tr('ag.scopeRun', { command, path }),
           },
         );
+      if (mode === 'workspace') {
+        // Inside the workspace every edit and command runs without asking. Anything outside
+        // (or a shell command in a directory granted for edits only) goes to the user.
+        if (scope?.kind === 'ask') return ask(ctx, event.toolCallId, scope.title, scope.key);
+        if (scope?.kind === 'inside' && (isEdit || isShell)) return undefined;
+      }
       if (scope?.kind === 'ask') return reviewThenAsk(scope.title, scope.key);
       if (mode === 'plan' || readOnlyTool || (scope?.kind === 'granted' && !isShell)) return undefined;
 
@@ -419,7 +433,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         const abs = resolve(ctx.cwd, String(input.path ?? ''));
         const rel = relative(ctx.cwd, abs);
         const outside = rel.startsWith('..') || isAbsolute(rel);
-        if (!outside && (mode === 'auto' || mode === 'acceptEdits')) return undefined;
+        if (!outside && mode === 'auto') return undefined;
         return reviewThenAsk(
           `${outside ? 'Edit outside the project' : name === 'write' ? 'Create' : 'Edit'} ${input.path}`,
         );
@@ -441,7 +455,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           ? undefined
           : reviewThenAsk(tr('ag.startCodeSession', { path: input.code_folder }), key);
       }
-      if (mode === 'auto' && hints?.destructiveHint !== true) return undefined;
+      if ((mode === 'auto' || mode === 'workspace') && hints?.destructiveHint !== true) return undefined;
       if (state.allowed.has(`tool:${name}`)) return undefined;
       return reviewThenAsk(`Use ${name}`, `tool:${name}`);
     });
@@ -459,15 +473,46 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 '(Context, Changes as a numbered list, Verification) and wait for approval.',
             }
           : null;
+      // Read fresh each turn, so an edit on the Personas, About you or Projects page applies at once.
+      const card = host.persona?.card() ?? null;
+      const systemPersona = card?.id === SYSTEM_PERSONA_ID;
+      // The persona management tool is injected into the model context only for the system persona;
+      // all other sessions get a redirect instruction instead. Toggle the active tool list rather
+      // than only this run's selectedTools so tools activated later in before_agent_start (MCP) stay.
+      if (host.personaManage) {
+        const active = pi.getActiveTools();
+        const has = active.includes(PERSONA_MANAGE_TOOL);
+        if (systemPersona && !has) pi.setActiveTools([...active, PERSONA_MANAGE_TOOL]);
+        else if (!systemPersona && has) pi.setActiveTools(active.filter((name) => name !== PERSONA_MANAGE_TOOL));
+      }
+      const ledTeams = host.persona?.ledTeams?.() ?? [];
+      const personaTeam = ledTeams.length
+        ? tr('ag.personaTeamPrompt', {
+            teams: ledTeams
+              .map(
+                ({ team, members }) =>
+                  `## ${team.name}\n${members
+                    .map(
+                      (member) =>
+                        `- ${personaAgentName(member.id)}: ${member.name.trim() || 'Untitled'} — ${
+                          member.description.trim() || member.identity.trim().split('\n')[0] || 'Custom persona'
+                        }`,
+                    )
+                    .join('\n')}`,
+              )
+              .join('\n\n'),
+          })
+        : null;
       // Named sections, not one appended blob: pi keeps them separate in the transcript, diffs only
       // what changed, and withdraws the persona when its card is cleared or deleted.
       applyTurnPrompt(event.systemPromptOptions, {
-        // Read fresh each turn, so an edit on the Personas, About you or Projects page applies at once.
-        persona: host.persona?.card() ?? null,
+        persona: card,
         user: host.user?.text() ?? null,
         project: host.project?.context() ?? null,
         style: style !== 'default' ? STYLE_PROMPTS[style] : null,
         knowledge: host.knowledge?.prompt() ?? null,
+        personaPolicy: systemPersona ? null : tr('ag.personaRedirect'),
+        personaTeam,
       });
       return planMessage ? { message: planMessage } : undefined;
     });
@@ -518,6 +563,9 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       },
     });
 
+    // ---------------------------------------------------------------- pidesk_persona_manage
+    if (host.personaManage) registerPersonaTool(pi, host.personaManage);
+
     // ---------------------------------------------------------------- pidesk_exit_plan_mode
     if (setMode) {
       pi.registerTool({
@@ -542,7 +590,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           }
           const choice = (await host.ask({ kind: 'plan', toolCallId, title: params.title }, signal)).value;
           if (choice === PLAN_CHOICES[0] || choice === PLAN_CHOICES[1]) {
-            setMode(choice === PLAN_CHOICES[0] ? 'acceptEdits' : 'default');
+            setMode(choice === PLAN_CHOICES[0] ? 'workspace' : 'default');
             return {
               content: [{ type: 'text', text: 'The user approved the plan. Implement it now, step by step.' }],
               details: { status: 'approved', mode: state.mode },
@@ -1148,8 +1196,8 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           description: Type.String({ description: '3-6 word summary shown to the user' }),
           prompt: Type.String({ description: 'Complete, self-contained instructions for the subagent' }),
           subagent_type: Type.Optional(
-            StringEnum(agents.map((a) => a.name) as [string, ...string[]], {
-              description: `Which subagent to use (default ${DEFAULT_AGENT}). ${agents.map((a) => `${a.name}: ${a.description}`).join(' ')}`,
+            Type.String({
+              description: `Which subagent to use (default ${DEFAULT_AGENT}). Available: ${agents.map((a) => `${a.name}: ${a.description}`).join(' ')}`,
             }),
           ),
           run_in_background: Type.Optional(

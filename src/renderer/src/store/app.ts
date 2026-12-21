@@ -17,7 +17,7 @@ import type {
   WorktreeInfo,
 } from '@shared/protocol';
 import type { RemoteActive } from '@shared/remote';
-import type { PersonaCard } from '@shared/personas';
+import type { PersonaCard, PersonaTeam } from '@shared/personas';
 import type { KnowledgeBase, KnowledgeBaseDetail, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
 import type { ScheduledTask } from '@shared/schedule';
 import { bridge } from '@/lib/api';
@@ -81,7 +81,7 @@ function loadPrefs(): Prefs {
   const p: Prefs = {
     project: read('pd_project', null),
     worktree: read('pd_worktree', true),
-    mode: read('pd_mode', 'auto'),
+    mode: read('pd_mode', 'workspace'),
     model: read('pd_model', null),
     effort: read('pd_effort', 'high'),
     fastModels: read(PREF_KEYS.fastModels, []),
@@ -94,6 +94,8 @@ function loadPrefs(): Prefs {
   };
   if (p.syncStrategy !== 'rebase') p.syncStrategy = 'merge';
   if (!['normal', 'thinking', 'verbose'].includes(p.viewMode)) p.viewMode = 'normal';
+  if ((p.mode as string) === 'acceptEdits') p.mode = 'workspace';
+  if (!['auto', 'default', 'workspace', 'plan', 'bypass'].includes(p.mode)) p.mode = 'workspace';
   return p;
 }
 
@@ -165,6 +167,8 @@ export interface AppState {
   };
   /** Persona cards, with their fields; covers are fetched per card. */
   personas: PersonaCard[];
+  /** Persona teams, grouped under the shelf on the Personas page. */
+  personaTeams: PersonaTeam[];
   /** A desktop plugin's page replaces the conversation area: `<pluginId>:<pageId>`. */
   pluginPage: string | null;
   /** The desktop plugins of the configured packages (host-owned; `loadPlugins` re-reads it). */
@@ -219,6 +223,7 @@ export const useApp = create<AppState>()(
     mcpPage: false,
     knowledge: { bases: [], model: null, progress: null, detailId: null, detail: null },
     personas: [],
+    personaTeams: [],
     pluginPage: null,
     plugins: [],
     openProject: null,

@@ -1798,7 +1798,7 @@ function DialogItem({ sid, item }: { sid: string; item: ItemOf<'ask'> }) {
 }
 
 const PLAN_LABEL: Record<(typeof PLAN_CHOICES)[number], MessageKey> = {
-  'Approve & auto-accept edits': 'plan.approveAuto',
+  'Approve & edit workspace': 'plan.approveAuto',
   'Approve, ask for edits': 'plan.approveAsk',
   'Keep planning': 'plan.keep',
 };

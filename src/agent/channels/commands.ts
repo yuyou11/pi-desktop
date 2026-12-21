@@ -209,7 +209,7 @@ export const displayText = (value: string) => value.replace(UNSAFE, ' ').replace
 const MODE_LABEL: Record<PermissionMode, MessageKey> = {
   auto: 'mode.auto',
   default: 'mode.default',
-  acceptEdits: 'mode.acceptEdits',
+  workspace: 'mode.workspace',
   plan: 'mode.plan',
   bypass: 'mode.bypass',
 };
@@ -217,7 +217,7 @@ const MODE_LABEL: Record<PermissionMode, MessageKey> = {
 const MODE_DESCRIPTION: Record<PermissionMode, MessageKey> = {
   auto: 'mode.auto.desc',
   default: 'mode.default.desc',
-  acceptEdits: 'mode.acceptEdits.desc',
+  workspace: 'mode.workspace.desc',
   plan: 'mode.plan.desc',
   bypass: 'mode.bypass.desc',
 };
@@ -306,6 +306,7 @@ export function formatPermissions(current: PermissionMode | null): string {
 export interface PersonaChoice {
   id: string;
   name: string;
+  description?: string;
 }
 
 /** A persona by 1-based list position, id (or unique prefix), or exact name. */
@@ -331,7 +332,8 @@ export function formatPersonas(
       item.id === currentId ? tr('im.current') : '',
       item.id === nextId && item.id !== currentId ? tr('im.personas.next') : '',
     ].filter(Boolean);
-    return `${index + 1}. ${displayText(item.name) || tr('im.untitled')}${marks.length ? ` ${marks.join(' ')}` : ''}`;
+    const summary = item.description?.trim() ? ` — ${displayText(item.description)}` : '';
+    return `${index + 1}. ${displayText(item.name) || tr('im.untitled')}${summary}${marks.length ? ` ${marks.join(' ')}` : ''}`;
   });
   return [tr('im.personas.header', { count: items.length }), ...lines, '', tr('im.personas.hint')].join('\n');
 }

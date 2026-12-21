@@ -13,6 +13,8 @@ import {
 import { SCOPE_KEY } from '../src/agent/work-scope';
 import { tr } from '../src/shared/i18n/runtime';
 import { PLAN_CHOICES, type UiResponse } from '../src/shared/protocol';
+import { PERSONA_MANAGE_TOOL, personaAgentName, systemPersona, type PersonaCard } from '../src/shared/personas';
+import { TURN_SECTIONS } from '../src/agent/turn-prompt';
 
 type Review = NonNullable<KitHost['review']>;
 type ToolInfo = ReturnType<ExtensionAPI['getAllTools']>[number];
@@ -22,7 +24,8 @@ function load(
   {
     response = { value: 'Allow' },
     tools = [],
-  }: { response?: UiResponse; tools?: Pick<ToolInfo, 'name' | 'annotations'>[] } = {},
+    activeTools: initialActiveTools = [],
+  }: { response?: UiResponse; tools?: Pick<ToolInfo, 'name' | 'annotations'>[]; activeTools?: string[] } = {},
 ) {
   const handlers = new Map<string, (...args: any[]) => any>();
   const registered = new Map<string, ToolDefinition>();
@@ -34,10 +37,13 @@ function load(
     allowed: new Set<string>(),
   };
   const sendMessage = vi.fn<ExtensionAPI['sendMessage']>();
+  let activeTools = [...initialActiveTools];
   const pi = {
     on: (event: string, handler: (...args: any[]) => any) => handlers.set(event, handler),
     getAllTools: () => tools,
     registerTool: (tool: ToolDefinition) => registered.set(tool.name, tool),
+    getActiveTools: () => [...activeTools],
+    setActiveTools: (names: string[]) => void (activeTools = [...names]),
     sendMessage,
   };
   createDesktopKit({
@@ -56,6 +62,8 @@ function load(
     state,
     requests,
     sendMessage,
+    registered,
+    activeTools: () => [...activeTools],
     execute: (name: string, params: Record<string, unknown>) =>
       registered.get(name)!.execute('call-1', params, undefined, undefined, ctx),
     call: (input: Record<string, unknown>, toolName = 'bash') =>
@@ -64,6 +72,10 @@ function load(
       registered
         .get('pidesk_exit_plan_mode')!
         .execute('call-2', { title: 'Date helper', plan: 'Fix the month.' }, undefined, undefined, ctx),
+    beforeStart: async (systemPromptOptions: { sections: Record<string, string>; selectedTools: string[] }) => {
+      await handlers.get('before_agent_start')?.({ systemPromptOptions }, ctx);
+      return systemPromptOptions;
+    },
   };
 }
 
@@ -224,7 +236,7 @@ describe('Plan mode', () => {
   });
 
   it.each([
-    [PLAN_CHOICES[0], 'acceptEdits'],
+    [PLAN_CHOICES[0], 'workspace'],
     [PLAN_CHOICES[1], 'default'],
   ] as const)('switches modes after %s', async (value, mode) => {
     const loaded = load({}, { response: { value } });
@@ -241,12 +253,12 @@ describe('Plan mode', () => {
     expect(loaded.state.mode).toBe('plan');
   });
 
-  it('switches to accept-edits mode when the user always allows an edit', async () => {
+  it('switches to workspace mode when the user always allows an edit', async () => {
     const loaded = load({}, { response: { value: 'Always allow' } });
     loaded.state.mode = 'default';
     await expect(loaded.call({ path: 'date.ts' }, 'edit')).resolves.toBeUndefined();
     expect(loaded.requests).toHaveLength(1);
-    expect(loaded.state.mode).toBe('acceptEdits');
+    expect(loaded.state.mode).toBe('workspace');
   });
 });
 
@@ -320,7 +332,7 @@ describe('Plan mode and Work scope', () => {
 
   it('asks for folder approval before writing outside the Work scope', async () => {
     const loaded = loadScoped({ response: { value: 'Deny' } });
-    loaded.state.mode = 'acceptEdits';
+    loaded.state.mode = 'workspace';
     await expect(loaded.call({ path, content: 'notes' }, 'write')).resolves.toMatchObject({ block: true });
     expect(loaded.requests).toEqual([
       { kind: 'permission', toolCallId: 'call-1', title: tr('ag.scopeWrite', { path }) },
@@ -397,13 +409,15 @@ describe('Subagent permission inheritance', () => {
     expect(kit.requests).toHaveLength(0);
   });
 
-  it('applies the parent accept-edits mode to in-project edits and still asks for commands', async () => {
+  it('applies the parent workspace mode to commands inside the workspace and asks outside it', async () => {
     const kit = subagent({ response: { value: 'Deny' } });
-    kit.parentPermissions.mode = 'acceptEdits';
+    kit.parentPermissions.mode = 'workspace';
 
     await expect(kit.call({ path: resolve(cwd, 'inside.md'), content: 'notes' }, 'write')).resolves.toBeUndefined();
-    await expect(kit.call({ command: 'npm test', workdir: cwd })).resolves.toMatchObject({ block: true });
-    expect(kit.requests).toHaveLength(1);
+    await expect(kit.call({ command: 'npm test', workdir: cwd })).resolves.toBeUndefined();
+    await expect(kit.call({ command: 'npm test', workdir: outside })).resolves.toMatchObject({ block: true });
+    await expect(kit.call({ path, content: 'notes' }, 'write')).resolves.toMatchObject({ block: true });
+    expect(kit.requests).toHaveLength(2);
   });
 
   it('applies the parent default mode to subagent edits and commands', async () => {
@@ -550,7 +564,7 @@ describe('PR automation command gate', () => {
   });
 
   it('lets PR watcher git/forge commands through in every permission mode', async () => {
-    for (const mode of ['auto', 'default', 'acceptEdits', 'plan'] as const) {
+    for (const mode of ['auto', 'default', 'workspace', 'plan'] as const) {
       const review = vi.fn<Review>(async () => ({ risk: 'medium', verdict: 'deny' }));
       const loaded = load({ review, prAutomation: () => true });
       loaded.state.mode = mode;
@@ -567,6 +581,143 @@ describe('PR automation command gate', () => {
     loaded.state.mode = 'default';
     await loaded.call({ command: 'git push && npm test' });
     expect(loaded.requests).toHaveLength(1);
+  });
+});
+
+describe('Workspace mode', () => {
+  const cwd = resolve('work-scope-fixture', 'project');
+  const outside = resolve(cwd, '..', 'outside');
+  const outsideFile = resolve(outside, 'notes.md');
+  const workspaceKit = (options?: Parameters<typeof load>[1]) =>
+    load(
+      {
+        cwd,
+        state: { mode: 'workspace', profile: 'code', outputStyle: 'default', allowed: new Set() },
+      },
+      options,
+    );
+
+  it('runs edits and commands inside the workspace without asking', async () => {
+    const loaded = workspaceKit();
+    await expect(loaded.call({ path: resolve(cwd, 'inside.md'), content: 'notes' }, 'write')).resolves.toBeUndefined();
+    await expect(loaded.call({ path: resolve(cwd, 'inside.md') }, 'edit')).resolves.toBeUndefined();
+    await expect(loaded.call({ command: 'npm test' })).resolves.toBeUndefined();
+    await expect(loaded.call({ command: `echo hi > ${resolve(cwd, 'out.txt')}` })).resolves.toBeUndefined();
+    await expect(loaded.call({ path: resolve(cwd, 'inside.md') }, 'read')).resolves.toBeUndefined();
+    expect(loaded.requests).toHaveLength(0);
+  });
+
+  it('asks before operations that reach outside the workspace', async () => {
+    const loaded = workspaceKit({ response: { value: 'Deny' } });
+    await expect(loaded.call({ path: outsideFile, content: 'notes' }, 'write')).resolves.toMatchObject({ block: true });
+    await expect(loaded.call({ command: 'npm test', workdir: outside })).resolves.toMatchObject({ block: true });
+    await expect(loaded.call({ command: `cp report.md ${resolve(outside, 'copy.md')}` })).resolves.toMatchObject({
+      block: true,
+    });
+    await expect(loaded.call({ path: outsideFile }, 'read')).resolves.toMatchObject({ block: true });
+    expect(loaded.requests).toEqual([
+      { kind: 'permission', toolCallId: 'call-1', title: tr('ag.scopeWrite', { path: outsideFile }) },
+      expect.objectContaining({ kind: 'permission', title: expect.stringContaining('npm test') }),
+      expect.objectContaining({ kind: 'permission', title: expect.stringContaining('copy.md') }),
+      { kind: 'permission', toolCallId: 'call-1', title: tr('ag.scopeRead', { path: outsideFile }) },
+    ]);
+  });
+
+  it('allows an outside operation once the user approves it, without review in workspace mode', async () => {
+    const review = vi.fn<Review>(async () => ({ risk: 'high', verdict: 'deny' }));
+    const loaded = workspaceKit({ response: { value: 'Allow' } });
+    const withReview = load(
+      {
+        cwd,
+        state: { mode: 'workspace', profile: 'code', outputStyle: 'default', allowed: new Set() },
+        review,
+      },
+      { response: { value: 'Allow' } },
+    );
+    await expect(withReview.call({ path: outsideFile, content: 'notes' }, 'write')).resolves.toBeUndefined();
+    expect(review).not.toHaveBeenCalled();
+    expect(withReview.requests).toHaveLength(1);
+    expect(loaded.requests).toHaveLength(0);
+  });
+});
+
+describe('Persona management injection', () => {
+  const card = (patch: Partial<PersonaCard> = {}): PersonaCard => ({
+    id: 'persona-helper',
+    name: 'Helper',
+    description: '',
+    identity: 'A helper.',
+    personality: '',
+    background: '',
+    requirements: '',
+    replaceIdentity: false,
+    cover: null,
+    createdAt: 1,
+    updatedAt: 1,
+    ...patch,
+  });
+  const personaManage = {
+    list: () => [],
+    save: (draft: any) => card(draft),
+    remove: () => {},
+    teams: () => [],
+    saveTeam: (draft: any) => ({ ...draft, createdAt: 0, updatedAt: 0 }),
+    removeTeam: () => {},
+  };
+
+  it('injects pidesk_persona_manage only for the system persona', async () => {
+    const system = load({
+      state: { mode: 'auto', profile: 'code', outputStyle: 'default', allowed: new Set() },
+      persona: { card: () => systemPersona() },
+      personaManage,
+    });
+    expect(system.registered.has(PERSONA_MANAGE_TOOL)).toBe(true);
+    await system.beforeStart({ sections: {}, selectedTools: [] });
+    expect(system.activeTools()).toContain(PERSONA_MANAGE_TOOL);
+    expect(system.registered.get(PERSONA_MANAGE_TOOL)?.defaultActive).toBe(false);
+
+    const other = load(
+      {
+        state: { mode: 'auto', profile: 'code', outputStyle: 'default', allowed: new Set() },
+        persona: { card: () => card() },
+        personaManage,
+      },
+      { activeTools: [PERSONA_MANAGE_TOOL] },
+    );
+    const otherOptions = await other.beforeStart({ sections: {}, selectedTools: [] });
+    expect(other.activeTools()).not.toContain(PERSONA_MANAGE_TOOL);
+    expect(otherOptions.sections[TURN_SECTIONS.personaPolicy]).toContain('pi-desktop系统助手');
+
+    const none = load({ personaManage }, { activeTools: [PERSONA_MANAGE_TOOL] });
+    const noneOptions = await none.beforeStart({ sections: {}, selectedTools: [] });
+    expect(none.activeTools()).not.toContain(PERSONA_MANAGE_TOOL);
+    expect(noneOptions.sections[TURN_SECTIONS.personaPolicy]).toContain('pi-desktop系统助手');
+  });
+
+  it('tells a lead persona which team members it can assign as subagents', async () => {
+    const member = card({ id: 'persona-member', name: 'Researcher', description: 'Finds sources.' });
+    const loaded = load({
+      persona: {
+        card: () => card({ id: 'persona-lead', name: 'Lead' }),
+        ledTeams: () => [
+          {
+            team: {
+              id: 'team-1',
+              name: 'Research team',
+              leadId: 'persona-lead',
+              memberIds: ['persona-lead', member.id],
+              createdAt: 0,
+              updatedAt: 0,
+            },
+            members: [member],
+          },
+        ],
+      },
+    });
+    const options = await loaded.beforeStart({ sections: {}, selectedTools: [] });
+    expect(options.sections[TURN_SECTIONS.personaTeam]).toContain('Research team');
+    expect(options.sections[TURN_SECTIONS.personaTeam]).toContain(personaAgentName(member.id));
+    expect(options.sections[TURN_SECTIONS.personaTeam]).toContain('Researcher');
   });
 });
 

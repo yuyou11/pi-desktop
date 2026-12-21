@@ -66,7 +66,7 @@ describe('pidesk_schedule_manage', () => {
     expect(tasks[0]).toMatchObject({
       kind: 'code',
       projectPath: '/p',
-      mode: 'auto',
+      mode: 'workspace',
       schedule: { type: 'daily', time: '09:00' },
     });
     expect((await tools.get('pidesk_schedule_list').execute()).content[0].text).toContain('Daily');

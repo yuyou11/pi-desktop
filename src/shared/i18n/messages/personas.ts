@@ -6,6 +6,49 @@ export const personas = defineMessages({
   'sidebar.personasHint': { en: 'Cards a new session can adopt', zh: '新会话可以选择的人格卡片' },
 
   'personas.title': { en: 'Personas', zh: '人格' },
+  'personas.teams': { en: 'Persona teams', zh: '人格团队' },
+  'personas.teams.sub': {
+    en: 'Drag a persona into a team, or create one directly inside it. The lead persona can assign its team members to subagents it creates in conversation.',
+    zh: '将人格拖进人格团队，或直接在团队里新建。主理人格可以把团队里的其他人格赋予它在对话中创建的子代理。',
+  },
+  'personas.newTeam': { en: 'New team', zh: '新建团队' },
+  'personas.shelf': { en: 'All personas', zh: '全部人格' },
+  'personas.teams.empty': {
+    en: 'No persona teams yet. Create one and drag personas into it.',
+    zh: '还没有人格团队。新建一个，再把人格拖进去。',
+  },
+  'personas.team.name': { en: 'Team name', zh: '人格组名称' },
+  'personas.team.namePlaceholder': { en: 'e.g. Product team', zh: '例如：产品小组' },
+  'personas.team.lead': { en: 'Lead persona', zh: '主理人格选择' },
+  'personas.team.noLead': { en: 'No lead selected', zh: '未选择主理人格' },
+  'personas.team.leadHint': {
+    en: 'The lead can assign the other members to subagents in conversation.',
+    zh: '主理人格可以将团队其他人格赋予对话中创建的子代理。',
+  },
+  'personas.team.create': { en: 'Create team', zh: '创建团队' },
+  'personas.team.delete': { en: 'Delete team', zh: '删除团队' },
+  'personas.team.deleteTitle': { en: 'Delete "{name}"?', zh: '删除团队「{name}」？' },
+  'personas.team.deleteBody': {
+    en: 'The personas in this team stay on the shelf.',
+    zh: '团队里的人格仍会保留在人格列表中。',
+  },
+  'personas.team.removeMember': { en: 'Remove from team', zh: '移出团队' },
+  'personas.team.removeMemberLabel': { en: 'Remove {name} from team', zh: '将「{name}」移出团队' },
+  'personas.team.nameRequired': { en: 'Enter a team name', zh: '请填写人格组名称' },
+  'personas.team.dropHint': { en: 'Drop here to add to the team', zh: '松开即可加入团队' },
+  'personas.team.empty': {
+    en: 'Drag personas here, or create one inside.',
+    zh: '将人格拖到这里，或在团队里直接新建。',
+  },
+  'personas.team.leadBadge': { en: 'Lead', zh: '主理' },
+  'personas.team.newInside': { en: 'New persona here', zh: '在团队中新建' },
+  'personas.team.saved': { en: 'Team saved', zh: '团队已保存' },
+  'personas.team.deleted': { en: 'Team deleted', zh: '团队已删除' },
+  'personas.team.dragHint': {
+    en: 'Drag a persona card into a team to add it.',
+    zh: '将人格卡片拖进人格团队即可加入。',
+  },
+  'personas.teamNameRequired': { en: 'Enter a team name', zh: '请填写人格组名称' },
   'personas.sub': {
     en: 'Cards a new Chat or Code session can adopt. Everything is optional; leave a field empty when it does not matter.',
     zh: '新建 Chat 或 Code 会话时可以选择的人格卡片。所有字段都可以留空。',
@@ -18,6 +61,15 @@ export const personas = defineMessages({
   'personas.untitled': { en: 'Untitled persona', zh: '未命名人格' },
   'personas.name': { en: 'Name', zh: '名称' },
   'personas.namePlaceholder': { en: 'e.g. Patient architect', zh: '例如：耐心的架构师' },
+  'personas.description': { en: 'Description', zh: '描述' },
+  'personas.descriptionPlaceholder': {
+    en: 'e.g. A calm architect for design reviews and trade-off discussions.',
+    zh: '例如：适合一起做方案评审、权衡取舍的冷静架构师。',
+  },
+  'personas.descriptionHint': {
+    en: 'Shown on the card and in lists for other people to read; not sent to the model.',
+    zh: '展示在卡片和列表里供别人查看，不会加入模型提示词。',
+  },
   'personas.identity': { en: 'Simulated identity', zh: '模拟身份' },
   'personas.identityPlaceholder': {
     en: 'e.g. A backend engineer with ten years of payments and infrastructure work, who speaks plainly.',
@@ -76,6 +128,17 @@ export const personas = defineMessages({
   },
   'personas.saved': { en: 'Persona saved', zh: '人格已保存' },
   'personas.deleted': { en: 'Persona deleted', zh: '人格已删除' },
+  'personas.builtin': { en: 'System', zh: '系统内置' },
+  'personas.builtinHint': {
+    en: 'Provided by Pi Desktop. You can use it for a session, but it cannot be edited or deleted.',
+    zh: 'Pi Desktop 提供的系统人格，可以在会话中使用，但不能修改或删除。',
+  },
+  'personas.builtinReadOnly': {
+    en: 'The built-in persona cannot be changed or deleted.',
+    zh: '内置人格不能修改或删除。',
+  },
+  'personas.view': { en: 'View', zh: '查看' },
+  'personas.close': { en: 'Close', zh: '关闭' },
   'personas.none': { en: 'No persona', zh: '不使用人格' },
   'personas.manage': { en: 'Manage personas…', zh: '管理人格…' },
   'personas.label': { en: 'Persona', zh: '人格' },

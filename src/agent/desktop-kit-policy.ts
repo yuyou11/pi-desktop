@@ -3,6 +3,7 @@
 import { resolve } from 'node:path';
 import type { SessionKind } from '@shared/protocol';
 import { TODO_TOOL } from '@shared/todo-message';
+import { PERSONA_MANAGE_TOOL } from '@shared/personas';
 import { KB_LIST_TOOL, KB_SEARCH_TOOL } from '@shared/knowledge';
 import { commandPaths, contains } from './work-scope';
 
@@ -33,6 +34,7 @@ export const READ_ONLY_TOOLS = new Set([
   'pidesk_rename_session',
   // Only writes the project's notes, which the user sees and edits on the Projects page.
   'pidesk_remember',
+  PERSONA_MANAGE_TOOL,
   // Look things up on the public web; the fetch refuses local and private network addresses.
   'pidesk_web_search',
   'pidesk_web_fetch',

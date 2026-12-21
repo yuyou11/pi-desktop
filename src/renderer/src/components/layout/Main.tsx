@@ -279,7 +279,7 @@ function PersonaBadge({ id }: { id: string }) {
   return (
     <span
       className="flex max-w-40 items-center gap-1 truncate rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-      title={t('personas.label')}
+      title={persona.description.trim() || t('personas.label')}
     >
       <UserRoundIcon className="size-3 shrink-0" />
       <span className="truncate">{persona.name.trim() || t('personas.untitled')}</span>
@@ -859,8 +859,11 @@ export function Main() {
       <MinutesPage />
     </Suspense>
   );
+  // Clipped at the pane edges: the minutes exit animation translates its absolutely positioned
+  // copy past the bottom, which would otherwise trigger the resizable panel's overflow-auto
+  // scrollbar and shift the whole pane sideways for the duration of the animation.
   return (
-    <main className="flex h-full min-w-0 flex-col bg-background">
+    <main className="flex h-full min-w-0 flex-col overflow-hidden bg-background">
       <Header sid={page ? undefined : (sessionId ?? undefined)} title={title} />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {minutesPage ? (

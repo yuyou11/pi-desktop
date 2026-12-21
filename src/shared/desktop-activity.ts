@@ -84,6 +84,17 @@ const specs: Readonly<Record<string, ActivitySpec>> = {
       run: 'scheduleRun',
     },
   },
+  pidesk_persona_manage: {
+    activity: 'personaManage',
+    subject: ['name', 'id'],
+    actions: {
+      list: 'personaList',
+      save_persona: 'personaSave',
+      remove_persona: 'personaRemove',
+      save_team: 'personaTeamSave',
+      remove_team: 'personaTeamRemove',
+    },
+  },
   pidesk_customize_list: { activity: 'customizeList' },
   pidesk_customize_manage: {
     activity: 'customizeManage',

@@ -12,10 +12,10 @@ export const common = defineMessages({
   },
   'mode.default': { en: 'Ask permissions', zh: '逐项询问' },
   'mode.default.desc': { en: 'Asks before edits and commands', zh: '编辑和运行命令前询问' },
-  'mode.acceptEdits': { en: 'Accept edits', zh: '自动接受编辑' },
-  'mode.acceptEdits.desc': {
-    en: 'Accepts edits; asks before commands',
-    zh: '自动接受编辑，运行命令前询问',
+  'mode.workspace': { en: 'Workspace edits', zh: '工作区内修改' },
+  'mode.workspace.desc': {
+    en: 'Runs everything inside the workspace automatically; asks before operations outside it',
+    zh: '工作区内的操作始终执行，涉及工作区外时询问',
   },
   'mode.plan': { en: 'Plan', zh: '计划' },
   'mode.plan.desc': {

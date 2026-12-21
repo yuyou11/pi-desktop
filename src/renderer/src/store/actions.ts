@@ -930,10 +930,11 @@ export function setSessionKnowledge(ids: string[]) {
 
 export async function loadPersonas() {
   try {
-    const personas = await call('personas:list');
+    const [personas, teams] = await Promise.all([call('personas:list'), call('personas:teams')]);
     if (!Array.isArray(personas)) return;
     setApp((st) => {
       st.personas = personas;
+      st.personaTeams = Array.isArray(teams) ? teams : [];
       // A card deleted elsewhere must not stay selected for the next session.
       if (st.prefs.personaId && !personas.some((p) => p.id === st.prefs.personaId)) st.prefs.personaId = null;
     });

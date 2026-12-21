@@ -52,7 +52,7 @@
 
 ## 功能一览
 
-- 🔐 **权限模式**：Auto / Ask / Accept edits / Plan / Bypass，高风险命令始终先问；Chat 会话始终只读，没有权限模式。
+- 🔐 **权限模式**：Auto / Ask / Workspace edits（工作区内修改）/ Plan / Bypass；Work 和 Code 默认「工作区内修改」，工作区内的操作始终执行，涉及工作区外时先询问。Chat 会话始终只读，没有权限模式。
 - 🌳 **独立 worktree**：每个 Code 会话一个分支，互不干扰，删会话时一并清理。
 - 🔀 **PR 条与 CI 自动化**：host 内监听 PR，CI 变红自动修、可合并时自动合并。
 - 🧠 **后台小请求**：会话命名、下一句输入预测，不占会话上下文。
@@ -60,7 +60,7 @@
 - ⏰ **定时任务**：手动 / 每小时 / 每天 / 工作日 / 每周 / 一次性 / cron。
 - 🧩 **Customize**：技能、MCP、插件、提示模板，读写 pi 自己的文件，和 CLI 一致。
 - 🖥️ **Computer Use（仅 Windows）**：内置 MCP 服务，在 Customize → Connectors 或 Pi Desktop 菜单 → MCP 服务里只能开关，不能修改、删除或覆盖；默认关闭，对之后新建的 Work / Code 会话生效，Chat 和子代理不注册。完整复用 DSH 的 Windows helper 与动画器：UI Automation 树、窗口截图（长边 2048 px / 2 MiB 的模型图像准备）、窗口内后台输入与显式系统键鼠输入；操作时在被控窗口上绘制 DSH 的钴蓝色边框和指针 / 点击 / 拖动反馈，输入等到动画到达派发点才发出。同时沿用 DSH 的 `prepare`→`dispatch` 门控、超时 / 取消的宽限确认、held-input 提醒与清理、输入间隔等待和完整操作指引；Linux 版不包含在内。
-- 🎭 **人格卡片**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。
+- 🎭 **人格卡片与人格团队**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。另有一个只展示给别人的「描述」字段，不加入模型提示词。人格团队可以把人格卡片拖进团队或直接在团队里新建，团队有名称和主理人格；主理人格可以把团队里的其他人格赋予对话中创建的子代理。内置不可删除的「pi-desktop系统助手」，帮助新手入门、安装配置语音识别模型与 MCP 连接器，并解答常见设置问题；只有使用它时可以调用人格管理工具 `pidesk_persona_manage`，其他会话会在默认提示词中引导用户到系统助手人格会话修改人格配置。
 - 🌐 **远程**：遥控另一台电脑上的 Pi Desktop 或装了 `pi-remote` 的 pi 命令行。
 - 📎 **附件与引用**：粘贴截图、拖入文件，Diff / 文件正文里选代码加评论。
 - 📥 **导入 DeepSeek 对话**：把 DeepSeek 应用 / 网页版导出的 `deepseek_data-*.zip` 转成 Chat 会话，保留思考、联网搜索步骤和上传的图片，导入后可以接着聊。
@@ -100,7 +100,7 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 |---|---|
 | `~/.pi-desktop/settings.json` | 应用偏好：主题、通知、输入预测、默认分区、worktree 位置… |
 | `~/.pi-desktop/sessions.json`、`projects.json`、`workFolders.json` | 会话元数据、Code 项目列表、Work 文件夹列表 |
-| `~/.pi-desktop/personas.json`、`personas/` | 人格卡片和封面；卡片由 agent host 持有，远程会话用运行它的那台机器的卡片 |
+| `~/.pi-desktop/personas.json`、`personas/` | 人格卡片、人格团队和封面；数据由 agent host 持有，远程会话用运行它的那台机器的卡片与团队 |
 | `~/.pi-desktop/cache/models-dev.json` | models.dev 目录缓存（按天刷新，可随时删除） |
 | `~/.pi-desktop/demo/` | 首次启动复制的演示项目和 Work 演示文件夹 |
 | `~/.pi-desktop/work/` | 没有选择文件夹时 Work 任务的临时工作区 |
@@ -345,7 +345,7 @@ pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就�
 
 ### 后台任务与子 agent
 
-- **子 agent**（`pidesk_task`）：内置 `explore`、`plan` 两种身份；自己的身份是 `~/.pi-desktop/agents/*.md`（frontmatter 写 `name`、`description`、可选 `model` 和 `tools` 白名单，正文是系统提示），可在 Customize → Subagents 里编辑。权限实时完全沿用父会话当前的配置：Auto 模式下经过同一套自动审查，Ask / Accept edits 按同样规则询问或放行，Plan 下同样只读，Bypass 下同样不再询问；父会话的文件和目录授权实时生效，子 agent 自己选择的「始终允许」只记在子 agent 自己，不写回父会话。
+- **子 agent**（`pidesk_task`）：内置 `explore`、`plan` 两种身份；自己的身份是 `~/.pi-desktop/agents/*.md`（frontmatter 写 `name`、`description`、可选 `model` 和 `tools` 白名单，正文是系统提示），可在 Customize → Subagents 里编辑。权限实时完全沿用父会话当前的配置：Auto 模式下经过同一套自动审查，Ask / Workspace edits 按同样规则询问或放行，Plan 下同样只读，Bypass 下同样不再询问；父会话的文件和目录授权实时生效，子 agent 自己选择的「始终允许」只记在子 agent 自己，不写回父会话。
 - **后台运行**：`pidesk_task` 可带 `run_in_background`，立即返回，报告稍后作为任务通知唤醒模型。后台任务（包括 `pidesk_bg_shell`）必须填 `wait_seconds`：到时间仍在运行时不停止任务，而是拉起新的一轮提醒模型自行决定继续等待、查看输出还是停止。`pidesk_bg_shell` / `pidesk_bg_output` / `pidesk_bg_kill` 用来跑长期存活的 shell 命令。两类任务共用 **Background tasks** 面板，可查看、停止；它们不随发起它们的那一轮结束，但停止该轮时会一并停掉，避免任务事后又把会话唤醒。
 - 内置工具统一使用 `pidesk_` 前缀；transcript 仍能读懂旧会话里记录的裸名称。
 
@@ -388,16 +388,17 @@ pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就�
 
 pi 本身不做权限确认。desktop-kit 在 `tool_call` 钩子里按模式决定放行、拦截，还是询问用户；询问通过 `KitHost.ask()` 变成一条带 `toolCallId` 的 `UiRequest`（`kind: "permission"` / `"plan"`），由界面渲染成权限卡片或计划审批。其他 pi 扩展调用的 `ctx.ui.select / confirm / input / editor` 也会变成 transcript 里的卡片。
 
-| 模式 | 编辑项目内文件 | 只读命令 | 其他命令 | 高风险命令（push、发 PR、rm -r…） |
+| 模式 | 工作区内编辑 | 工作区内命令 | 工作区外操作 | 高风险命令 |
 |---|---|---|---|---|
-| Auto（默认） | 放行 | 放行 | 放行 | 询问（Work 中删除 / 移动文件也算高风险） |
-| Ask permissions | 询问 | 放行 | 询问 | 询问 |
-| Accept edits | 放行 | 放行 | 询问 | 询问 |
-| Plan | 拦截 | 放行 | 拦截 | 拦截 |
+| Auto | 放行 | 自动审查 / 询问 | 询问（可先自动审查） | 询问（Work 中删除 / 移动文件也算高风险） |
+| Ask permissions | 询问 | 询问（只读命令放行） | 询问 | 询问 |
+| Workspace edits（Work / Code 默认） | 放行 | 放行 | 询问 | 工作区内放行；工作区外询问 |
+| Plan | 拦截 | 只读命令放行 | 拦截 | 拦截 |
 | Bypass | 放行 | 放行 | 放行 | 放行 |
 
+- 「工作区内修改」把会话的工作文件夹（Code 为会话 worktree 或项目目录）当作工作区：区内所有操作始终执行，需要离开工作区时弹出权限申请。
 - 编辑项目目录**之外**的文件，除 Bypass 外一律询问。
-- 选择“始终允许”时：命令按前两个词记入本会话白名单；编辑则把本会话切换到 Accept edits。
+- 选择“始终允许”时：命令按前两个词记入本会话白名单；编辑则把本会话切换到 Workspace edits。
 - 模式保存在每个会话自己的 desktop-kit 状态里，界面随时切换，下一次工具调用立即生效（运行中也一样）；计划审批、“始终允许”编辑引起的模式变化通过 `meta` 事件通知界面。
 - 停止运行或会话关闭时，等待中的询问会自动取消。
 
@@ -414,7 +415,7 @@ npm run test:desktop -- shortcuts.spec.ts # 单独运行快捷键 Demo
 <details>
 <summary><b>测试文件一览</b>（点击展开）</summary>
 
-- `test/hub.e2e.test.ts`：Auto 模式在隔离 worktree 里修 bug（修复前测试真的失败，修复后真的通过，主工作区不被改动）、worktree 默认根目录与设置里的自定义根目录、Ask 模式拒绝、Plan 模式审批后自动切到 Accept edits、运行中切换模式、进程内子 agent、高风险命令仍需询问、带图片附件的会话关闭后从会话文件恢复、`/clear`、首条提示词命名与手动重命名；Work 整理收件箱时只有移动文件需要确认、拒绝后文件保持原样、生成简报文件、临时工作区。
+- `test/hub.e2e.test.ts`：Auto 模式在隔离 worktree 里修 bug（修复前测试真的失败，修复后真的通过，主工作区不被改动）、worktree 默认根目录与设置里的自定义根目录、Ask 模式拒绝、Plan 模式审批后切到 Workspace edits、运行中切换模式、进程内子 agent、高风险命令仍需询问、带图片附件的会话关闭后从会话文件恢复、`/clear`、首条提示词命名与手动重命名；Work 整理收件箱时（Auto 模式）只有移动文件需要确认、拒绝后文件保持原样、生成简报文件、临时工作区。
 - `test/desktop/interactions.spec.ts`：临时配置目录（`PI_DESKTOP_HOME`）中的真实 Electron 窗口，覆盖模型元数据编辑、价格 0、token 限制校验、文件菜单、预览引用、Diff 评论、随消息发送及历史回退 / 分支；`test/context-reference.test.ts` 覆盖引用格式、草稿隔离与恢复、容量限制。
 - `test/desktop/shortcuts.spec.ts`：在离线 Demo 中用键盘选择新会话选项、回答问题、从排序后的 Work / Code 列表打开会话，并验证设置窗口的改键、冲突提示和恢复默认。手动演示可发送「快捷键演示」。
 - `test/desktop/sessions.spec.ts`：真实窗口里的会话生命周期（新建、归档、恢复、删除、移除项目），以及每个会话自己的工作区（不会自动弹出 Diff，切回来时布局还在）。

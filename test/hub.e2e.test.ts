@@ -13,6 +13,7 @@ import { applyPiEvent, emptySession, findTool, replay } from '../src/renderer/sr
 import { decodeUserContent } from '@shared/attachments';
 import { RENAME_SESSION_TOOL } from '@shared/desktop-activity';
 import { TODO_ENTRY_TYPE, TODO_TOOL, type Todo } from '@shared/todo-message';
+import { PERSONA_MANAGE_TOOL, SYSTEM_PERSONA_ID, personaAgentName } from '@shared/personas';
 import {
   HOST_CHANNELS,
   MAX_SESSION_TITLE,
@@ -817,19 +818,19 @@ describe('code sessions', { timeout: 120_000 }, () => {
   it('plan mode: blocks edits until the plan is approved, then auto-accepts edits', async () => {
     const { meta } = await codeSession('plan');
     const r = await driver.run(meta.id, '添加深色模式', (req) =>
-      req.kind === 'plan' ? { value: 'Approve & auto-accept edits' } : { value: 'Allow' },
+      req.kind === 'plan' ? { value: 'Approve & edit workspace' } : { value: 'Allow' },
     );
     expect(r.ui.some((u) => u.kind === 'plan')).toBe(true);
     const metas = r.events.filter((e) => e.type === 'meta').map((e) => (e as any).meta.mode);
-    expect(metas.at(-1)).toBe('acceptEdits');
-    expect(driver.hub.meta(meta.id).mode).toBe('acceptEdits');
+    expect(metas.at(-1)).toBe('workspace');
+    expect(driver.hub.meta(meta.id).mode).toBe('workspace');
     expect(fs.existsSync(path.join(meta.cwd, 'src/components/ThemeToggle.jsx'))).toBe(true);
     const perms = r.ui.filter((u) => u.kind === 'permission').map((u) => u.title);
     expect(
       perms.some((t) => /Create|Edit/.test(t)),
       'no edit prompts after approval',
     ).toBe(false);
-    expect(perms.includes('运行 npm run build'), 'commands still ask in acceptEdits').toBe(true);
+    expect(perms.includes('运行 npm run build'), 'commands in the workspace run without asking').toBe(false);
     expect(r.finalText).toMatch(/深色模式已加好/);
   });
 
@@ -1920,7 +1921,14 @@ describe('work sessions', { timeout: 120_000 }, () => {
     fs.cpSync(path.join(ROOT, 'demo', 'work-workspace'), dir, { recursive: true });
   });
   const work = (projectPath: string | null) =>
-    driver.hub.create({ kind: 'work', projectPath, model: 'demo/demo-coder', title: 'task', autoName: false });
+    driver.hub.create({
+      kind: 'work',
+      projectPath,
+      model: 'demo/demo-coder',
+      mode: 'auto',
+      title: 'task',
+      autoName: false,
+    });
 
   it('organizes the inbox; only moving files asks, even in auto mode', async () => {
     const meta = await work(dir);
@@ -2161,5 +2169,174 @@ describe('desktop plugins', { timeout: 120_000 }, () => {
     expect(commands.find((c) => c.name === 'skill:plugin-author')).toMatchObject({ source: 'skill' });
     // Written into the app's own folder, so an app update can refresh it without touching pi's folders.
     expect(fs.existsSync(path.join(tmp, 'data', 'skills', 'plugin-author', 'SKILL.md'))).toBe(true);
+  });
+});
+
+describe('workspace default and persona teams', { timeout: 120_000 }, () => {
+  it('defaults new Work and Code sessions to workspace mode', async () => {
+    const project = makeProject('default-workspace');
+    const workDir = fs.mkdtempSync(path.join(tmp, 'default-work-'));
+    const code = await driver.hub.create({
+      kind: 'code',
+      projectPath: project,
+      worktree: false,
+      title: 'default code',
+      autoName: false,
+    });
+    const work = await driver.hub.create({
+      kind: 'work',
+      projectPath: workDir,
+      title: 'default work',
+      autoName: false,
+    });
+    expect(code.mode).toBe('workspace');
+    expect(work.mode).toBe('workspace');
+    await driver.hub.remove(work.id);
+    await driver.hub.remove(code.id);
+  });
+
+  it('injects pidesk_persona_manage only for the system persona and edits personas from Chat', async () => {
+    const faux = fauxProvider({ provider: 'persona-tool', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(faux.provider);
+    let seen: string[] = [];
+    faux.setResponses([
+      ({ messages }) => {
+        seen = getCurrentTools(messages).map((tool) => tool.name);
+        return fauxAssistantMessage(
+          fauxToolCall('pidesk_persona_manage', {
+            action: 'save_persona',
+            name: 'Tool Made',
+            identity: 'Made by the system assistant.',
+          }),
+          { stopReason: 'toolUse' },
+        );
+      },
+      fauxAssistantMessage('Created the persona.'),
+    ]);
+    const meta = await driver.hub.create({
+      kind: 'chat',
+      projectPath: null,
+      model: 'persona-tool/m',
+      mode: 'workspace',
+      personaId: SYSTEM_PERSONA_ID,
+      title: 'system assistant',
+      autoName: false,
+    });
+    driver.hub.update(meta.id, { autoUpdateMetadata: false });
+    const result = await driver.run(meta.id, 'Create a persona named Tool Made');
+    expect(seen).toContain(PERSONA_MANAGE_TOOL);
+    const tool = result.tools.find((item) => item.toolName === PERSONA_MANAGE_TOOL);
+    expect(tool?.isError).toBe(false);
+    const created = driver.hub.personas.list().find((card) => card.name === 'Tool Made');
+    expect(created?.identity).toBe('Made by the system assistant.');
+    await driver.hub.archive(meta.id);
+    if (created) driver.hub.personas.remove(created.id);
+  });
+
+  it('hides the persona tool from other personas and redirects them in the default prompt', async () => {
+    const faux = fauxProvider({ provider: 'persona-redirect', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(faux.provider);
+    const card = driver.hub.personas.save({
+      id: 'persona-other',
+      name: 'Other',
+      description: '',
+      identity: 'Another voice.',
+      personality: '',
+      background: '',
+      requirements: '',
+    });
+    let seen: string[] = [];
+    let transcript = '';
+    faux.setResponses([
+      ({ messages }) => {
+        seen = getCurrentTools(messages).map((tool) => tool.name);
+        transcript = JSON.stringify(messages);
+        return fauxAssistantMessage('Fine.');
+      },
+    ]);
+    const workDir = fs.mkdtempSync(path.join(tmp, 'persona-redirect-'));
+    const meta = await driver.hub.create({
+      kind: 'work',
+      projectPath: workDir,
+      model: 'persona-redirect/m',
+      mode: 'workspace',
+      personaId: card.id,
+      title: 'other persona',
+      autoName: false,
+    });
+    driver.hub.update(meta.id, { autoUpdateMetadata: false });
+    await driver.run(meta.id, '帮我改一下人格');
+    expect(seen).not.toContain(PERSONA_MANAGE_TOOL);
+    expect(transcript).toContain('pi-desktop系统助手');
+    expect(transcript).toContain('创建一个使用「pi-desktop系统助手」人格的对话');
+    await driver.hub.archive(meta.id);
+    driver.hub.personas.remove(card.id);
+  });
+
+  it('lets a team lead assign a member persona to a subagent', async () => {
+    const faux = fauxProvider({ provider: 'persona-team', models: [{ id: 'm' }] });
+    driver.hub.models.registerNativeProvider(faux.provider);
+    const lead = driver.hub.personas.save({
+      id: 'persona-lead',
+      name: 'Lead',
+      description: 'Leads the team.',
+      identity: 'I lead the team.',
+      personality: '',
+      background: '',
+      requirements: '',
+    });
+    const member = driver.hub.personas.save({
+      id: 'persona-member',
+      name: 'Researcher',
+      description: 'Finds facts.',
+      identity: 'I am the researcher persona.',
+      personality: '',
+      background: '',
+      requirements: 'Report concisely.',
+    });
+    const team = driver.hub.personas.saveTeam({
+      id: 'team-research',
+      name: 'Research',
+      leadId: lead.id,
+      memberIds: [lead.id, member.id],
+    });
+    let childTranscript = '';
+    faux.setResponses([
+      fauxAssistantMessage(
+        fauxToolCall('pidesk_task', {
+          description: 'Research one fact',
+          prompt: 'Find one fact.',
+          subagent_type: personaAgentName(member.id),
+        }),
+        { stopReason: 'toolUse' },
+      ),
+      ({ messages }) => {
+        childTranscript = JSON.stringify(messages);
+        return fauxAssistantMessage('The researcher report.');
+      },
+      fauxAssistantMessage('Finished with the report.'),
+    ]);
+    const workDir = fs.mkdtempSync(path.join(tmp, 'persona-team-'));
+    const meta = await driver.hub.create({
+      kind: 'work',
+      projectPath: workDir,
+      model: 'persona-team/m',
+      mode: 'workspace',
+      personaId: lead.id,
+      title: 'team lead',
+      autoName: false,
+    });
+    driver.hub.update(meta.id, { autoUpdateMetadata: false });
+    const result = await driver.run(meta.id, 'Delegate the research.');
+    expect(result.ui).toHaveLength(0);
+    const task = result.tools.find((item) => item.toolName === 'pidesk_task');
+    expect(task?.isError).toBe(false);
+    expect(task?.result?.details?.text).toBe('The researcher report.');
+    expect(childTranscript).toContain('I am the researcher persona.');
+    expect(childTranscript).toContain('Report concisely.');
+    await driver.hub.archive(meta.id);
+    driver.hub.personas.removeTeam(team.id);
+    driver.hub.personas.remove(member.id);
+    driver.hub.personas.remove(lead.id);
   });
 });

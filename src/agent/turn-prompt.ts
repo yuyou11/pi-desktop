@@ -12,6 +12,8 @@ export const TURN_SECTIONS = {
   project: 'project',
   style: 'output_style',
   knowledge: 'knowledge',
+  personaPolicy: 'persona_policy',
+  personaTeam: 'persona_team',
 } as const;
 
 /** The subset of pi's mutable prompt options this module touches. */
@@ -31,13 +33,17 @@ export interface TurnPromptExtras {
   style: string | null;
   /** The knowledge-base instructions while this conversation has a base attached. */
   knowledge: string | null;
+  /** Instruction redirecting persona edits to the system-assistant persona, or null for that persona. */
+  personaPolicy?: string | null;
+  /** Team members a lead persona may assign to subagents, or null when the session leads no team. */
+  personaTeam?: string | null;
 }
 
 /** A closing tag in the content would end the section wrapping it, so escape it. */
 export const escapeClosingTag = (text: string, tag: string) =>
   text.replace(new RegExp(`</${tag}`, 'gi'), `&lt;/${tag}`);
 
-function setSection(target: PromptSectionTarget, name: string, text: string | null) {
+function setSection(target: PromptSectionTarget, name: string, text: string | null | undefined) {
   if (text?.trim()) target.sections[name] = escapeClosingTag(text, name);
   else delete target.sections[name];
 }
@@ -52,6 +58,8 @@ export function applyTurnPrompt(target: PromptSectionTarget, extras: TurnPromptE
   const persona = personaPromptParts(extras.persona);
   delete target.sections[TURN_SECTIONS.persona];
   delete target.sections[TURN_SECTIONS.personaSuffix];
+  delete target.sections[TURN_SECTIONS.personaPolicy];
+  delete target.sections[TURN_SECTIONS.personaTeam];
 
   if (persona?.replaceIdentity && persona.prefix) target.customPrompt = persona.prefix;
   else if (persona?.prefix) target.sections[TURN_SECTIONS.persona] = persona.prefix;
@@ -60,6 +68,8 @@ export function applyTurnPrompt(target: PromptSectionTarget, extras: TurnPromptE
   setSection(target, TURN_SECTIONS.project, extras.project);
   setSection(target, TURN_SECTIONS.style, extras.style);
   setSection(target, TURN_SECTIONS.knowledge, extras.knowledge);
+  setSection(target, TURN_SECTIONS.personaPolicy, extras.personaPolicy);
+  setSection(target, TURN_SECTIONS.personaTeam, extras.personaTeam);
 
   if (persona?.suffix) target.sections[TURN_SECTIONS.personaSuffix] = persona.suffix;
 }

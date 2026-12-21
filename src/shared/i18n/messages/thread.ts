@@ -200,7 +200,7 @@ export const thread = defineMessages({
   'dialog.ok': { en: 'OK', zh: '确定' },
   'dialog.cancel': { en: 'Cancel', zh: '取消' },
 
-  'plan.approveAuto': { en: 'Approve & auto-accept edits', zh: '批准并自动接受编辑' },
+  'plan.approveAuto': { en: 'Approve & edit workspace', zh: '批准并在工作区内修改' },
   'plan.approveAsk': { en: 'Approve, ask for edits', zh: '批准，编辑前询问' },
   'plan.keep': { en: 'Keep planning', zh: '继续规划' },
   'plan.revising': { en: 'Revising plan', zh: '正在修改计划' },

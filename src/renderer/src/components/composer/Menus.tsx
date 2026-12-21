@@ -339,14 +339,14 @@ export function EffortMenu({ levels, effort }: { levels: ThinkingLevel[]; effort
 const MODE_TONE: Record<PermissionMode, string> = {
   auto: 'text-info',
   default: 'text-muted-foreground',
-  acceptEdits: 'text-success',
+  workspace: 'text-success',
   plan: 'text-primary',
   bypass: 'text-warning',
 };
 const MODE_ICON: Record<PermissionMode, LucideIcon> = {
   auto: WandSparklesIcon,
   default: ShieldCheckIcon,
-  acceptEdits: PencilLineIcon,
+  workspace: PencilLineIcon,
   plan: ListChecksIcon,
   bypass: TriangleAlertIcon,
 };

@@ -76,6 +76,15 @@ export const agent = defineMessages({
   },
   'ag.agentNeedPrompt': { en: 'Enter a system prompt', zh: '请填写系统提示' },
   'ag.agentExists': { en: 'A subagent named {name} already exists', zh: '已经有名为 {name} 的子代理' },
+  'ag.personaRedirect': {
+    en: 'If the user asks you to modify personas or persona configuration, reply asking them to start a conversation using the “pi-desktop系统助手” persona and give their request there.',
+    zh: '如果用户要求你修改人格或人格配置，请回复用户，请其创建一个使用「pi-desktop系统助手」人格的对话，并在该对话中提出对应要求。',
+  },
+  'ag.personaTeamPrompt': {
+    en: 'You lead these persona teams. When creating a subagent with `pidesk_task`, use `subagent_type` to assign one of their non-lead members:\n{teams}',
+    zh: '你主理以下人格团队。在对话中用 `pidesk_task` 创建子代理时，可以用 `subagent_type` 将这些团队中的其他人格赋予子代理：\n{teams}',
+  },
+  'ag.agentMissing': { en: 'Unknown subagent: {name}', zh: '不存在这个子代理：{name}' },
   'ag.agentBuiltin': {
     en: '{name} is a built-in subagent with no custom file to delete',
     zh: '{name} 是内置子代理，没有可删除的自定义文件',

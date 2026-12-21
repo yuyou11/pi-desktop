@@ -68,6 +68,16 @@ export function sessionHandlers(
       h.personas.remove(String(id));
       h.resourceChanged('personas');
     }),
+    'personas:teams': withHub((h) => h.personas.teams()),
+    'personas:saveTeam': withHub((h, draft) => {
+      const team = h.personas.saveTeam(draft);
+      h.resourceChanged('personas');
+      return team;
+    }),
+    'personas:removeTeam': withHub((h, id) => {
+      h.personas.removeTeam(String(id));
+      h.resourceChanged('personas');
+    }),
     'knowledge:list': withHub((h) => h.knowledge.list()),
     'knowledge:detail': withHub((h, id) => h.knowledge.detail(String(id))),
     'knowledge:browse': withHub((h, id, path) => h.knowledge.browse(String(id), String(path ?? ''))),

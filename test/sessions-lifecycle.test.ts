@@ -483,6 +483,7 @@ describe('persona binding', { timeout: 120_000 }, () => {
     const card = hub.personas.save({
       id: 'persona-lifecycle',
       name: 'Architect',
+      description: '',
       identity: 'A backend engineer.',
       personality: '',
       background: '',

@@ -177,7 +177,8 @@ function registerSchedule(pi: ExtensionAPI, host: ScheduleHost) {
       worktree: Type.Optional(Type.Boolean({ description: 'Code tasks: run each time in its own git worktree' })),
       mode: Type.Optional(
         StringEnum([...PERMISSION_MODES] as [string, ...string[]], {
-          description: 'Permission mode of the runs; unattended runs usually want auto (the default)',
+          description:
+            'Permission mode of the runs; defaults to workspace edits (all operations inside the workspace run without asking)',
         }),
       ),
       model: Type.Optional(Type.String({ description: 'Model id, or omit for the default' })),
@@ -204,7 +205,7 @@ function registerSchedule(pi: ExtensionAPI, host: ScheduleHost) {
             kind,
             projectPath: p.project_path ?? projectPath,
             worktree: p.worktree ?? false,
-            mode: (p.mode as TaskDraft['mode']) ?? 'auto',
+            mode: (p.mode as TaskDraft['mode']) ?? 'workspace',
             model: p.model ?? null,
             schedule,
           });

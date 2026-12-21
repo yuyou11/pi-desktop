@@ -2,7 +2,7 @@
 // that keeps a reply from becoming unusable ghost text.
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { cleanSuggestion, transcriptExcerpt } from '../src/agent/suggest';
+import { cleanSuggestion, systemPrompt, transcriptExcerpt } from '../src/agent/suggest';
 
 const message = (role: string, text: unknown) => ({ role, content: text });
 
@@ -100,5 +100,22 @@ describe('cleanSuggestion', () => {
     assert.equal(cleanSuggestion('修好了', '修好了，测试全部通过，你可以再跑一次看看效果'), null);
     assert.equal(cleanSuggestion('a'.repeat(101)), null);
     assert.equal(cleanSuggestion('   '), null);
+  });
+});
+
+describe('systemPrompt', () => {
+  it('declares Chat is read-only and forbids engineering suggestions there', () => {
+    const prompt = systemPrompt('chat');
+    assert.match(prompt, /Mode: Chat \(read-only conversation\)/);
+    assert.match(prompt, /cannot edit or create files, run commands or tests/);
+    assert.match(prompt, /Do not suggest engineering actions/);
+    assert.match(prompt, /Code or Work session/);
+  });
+
+  it('declares Code and Work permissions separately', () => {
+    assert.match(systemPrompt('code'), /Mode: Code \(software project\)/);
+    assert.match(systemPrompt('code'), /run commands and tests/);
+    assert.match(systemPrompt('work'), /Mode: Work \(everyday knowledge work/);
+    assert.match(systemPrompt('work'), /not a software project/);
   });
 });

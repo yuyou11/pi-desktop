@@ -359,7 +359,7 @@ const blank = (kind: SessionKind, projectPath: string | null): TaskDraft => ({
   kind,
   projectPath,
   worktree: false,
-  mode: 'auto',
+  mode: 'workspace',
   model: null,
   schedule: { type: 'daily', time: '09:00' },
 });
