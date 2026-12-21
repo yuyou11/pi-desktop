@@ -51,6 +51,7 @@
     "katex": "^0.16.47",
     "mammoth": "^1.13.0",
     "node-pty": "^1.1.0",
+    "onnxruntime-node": "1.30.0",
     "pdf-parse": "^2.4.5",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",

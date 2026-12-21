@@ -459,6 +459,15 @@ const FOLLOW_PX = 24;
 const gapToBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 const nearBottom = (el: HTMLElement) => gapToBottom(el) < STICK_PX;
 
+/** The assistant text currently streaming, if any. */
+function liveAnswerKey(items: Item[]): string | null {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item.kind === 'text' && item.live) return item.key;
+  }
+  return null;
+}
+
 /** How long a reopened conversation keeps pulling itself back to where it was while its content settles. */
 const RESTORE_MS = 1500;
 /** A programmatic scroll that never reports its end still releases the follow state after this long. */
@@ -532,6 +541,8 @@ export function Transcript({ s }: { s: SessionView }) {
   const content = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  /** The live answer whose top already reached the viewport top and stopped the automatic follow. */
+  const stoppedAnswer = useRef<string | null>(null);
   /** Where a reopened conversation is being put back to; content (markdown, images) keeps growing for a moment, so it is re-applied until the user scrolls or the time is up. */
   const restoring = useRef<ScrollSpot | null>(null);
   /** A smooth jump is in flight: scroll events from the animation are not the user's. */
@@ -1035,14 +1046,45 @@ export function Transcript({ s }: { s: SessionView }) {
     if (!pendingAnchor.current) rememberScroll(sid, { ...spotAt(el), stick: follow });
   };
 
-  const rememberPosition = (el: HTMLElement) => {
+  const rememberPosition = useCallback((el: HTMLElement) => {
     last.current = { top: el.scrollTop, height: el.scrollHeight };
-  };
+  }, []);
 
-  const scrollToBottom = (el: HTMLElement) => {
-    el.scrollTop = el.scrollHeight;
-    rememberPosition(el);
-  };
+  const scrollToBottom = useCallback(
+    (el: HTMLElement) => {
+      el.scrollTop = el.scrollHeight;
+      rememberPosition(el);
+    },
+    [rememberPosition],
+  );
+
+  // Follow the newest content, except that a streaming answer stops as soon as its top reaches the
+  // viewport's top edge: past that point the reader starts at the answer's beginning instead of
+  // being dragged down by every new chunk. Once the reader scrolls back to the bottom (or asks for
+  // Latest), this answer is followed normally again.
+  const followBottom = useCallback(
+    (el: HTMLElement) => {
+      const key = liveAnswerKey(itemsRef.current);
+      if (key && stoppedAnswer.current !== key) {
+        const body = content.current;
+        const row = body && rowElement(body, key);
+        if (row) {
+          const answerTop = el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+          if (answerTop <= el.scrollHeight - el.clientHeight) {
+            stoppedAnswer.current = key;
+            stick.current = false;
+            el.scrollTop = answerTop;
+            rememberPosition(el);
+            setAtBottom(false);
+            rememberScroll(sid, { ...spotAt(el), stick: false });
+            return;
+          }
+        }
+      }
+      scrollToBottom(el);
+    },
+    [rememberPosition, scrollToBottom, sid, spotAt],
+  );
 
   // Opening a session returns to where it was left, unless it was at the bottom (or moved on
   // while it was closed, in which case openSession dropped the remembered spot).
@@ -1088,7 +1130,7 @@ export function Transcript({ s }: { s: SessionView }) {
         if (node)
           el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - (goal.offset ?? 0);
       } else if (goal) el.scrollTop = goal.top;
-      else if (stick.current && !jumping.current) scrollToBottom(el);
+      else if (stick.current && !jumping.current) followBottom(el);
       rememberPosition(el);
       scheduleRangeUpdate();
       scheduleTurnNavSync();
@@ -1096,7 +1138,7 @@ export function Transcript({ s }: { s: SessionView }) {
     observer.observe(el);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [scheduleRangeUpdate, scheduleTurnNavSync]);
+  }, [followBottom, rememberPosition, scheduleRangeUpdate, scheduleTurnNavSync]);
 
   // Sending a message returns to the bottom, wherever the view was left. The request is kept on
   // the session instead of inferred from the last item: a fast response can append an assistant
@@ -1120,7 +1162,7 @@ export function Transcript({ s }: { s: SessionView }) {
   // programmatic jump is still animating (setting scrollTop here would cancel a smooth scroll).
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current && !jumping.current) scrollToBottom(el);
+    if (el && stick.current && !jumping.current) followBottom(el);
   });
 
   // Measure only rows that are new or whose content/layout basis changed, batched to one frame.
@@ -1193,7 +1235,7 @@ export function Transcript({ s }: { s: SessionView }) {
     rememberScroll(sid, { ...spotAt(el), stick: false });
     scheduleRangeUpdate();
     scheduleTurnNavSync();
-  }, [rows, rowByKey, range, sid, spotAt, scheduleRangeUpdate, scheduleTurnNavSync]);
+  }, [rows, rowByKey, range, sid, spotAt, rememberPosition, scheduleRangeUpdate, scheduleTurnNavSync]);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -1204,13 +1246,14 @@ export function Transcript({ s }: { s: SessionView }) {
     const movedUp = el.scrollTop < last.current.top && el.scrollHeight >= last.current.height;
     const userScroll = hasUserScrollIntent(el);
     const gap = gapToBottom(el);
+    const stoppedAtTop = !userScroll && stoppedAnswer.current === liveAnswerKey(itemsRef.current);
     last.current = { top: el.scrollTop, height: el.scrollHeight };
     if (jumping.current || restoring.current) return;
     // Going up lets go of the bottom at once; only coming back down to it follows again.
     if (movedUp && userScroll) stick.current = false;
-    else if (gap < FOLLOW_PX) stick.current = true;
-    else if (stick.current && !userScroll) scrollToBottom(el);
-    const showLatest = stick.current || nearBottom(el);
+    else if (gap < FOLLOW_PX && !stoppedAtTop) stick.current = true;
+    else if (stick.current && !userScroll) followBottom(el);
+    const showLatest = stick.current || (!stoppedAtTop && nearBottom(el));
     setAtBottom((was) => (was === showLatest ? was : showLatest));
     rememberScroll(sid, spotAt(el));
   };

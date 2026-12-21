@@ -60,7 +60,13 @@ import type { ScheduledTask, TaskDraft } from './schedule';
 import type { SearchResult } from './text-search';
 import type { PromptTokens } from './usage';
 import type { UpdateCheck, UpdateProgress } from './update';
-import type { LocalModelId, LocalModelProgress, LocalModelStatus } from './local-models';
+import type {
+  CustomSpeechConfig,
+  LocalModelId,
+  LocalModelProgress,
+  LocalModelStatus,
+  SpeechModelId,
+} from './local-models';
 import type { MinutesRecording } from './minutes';
 
 export type SessionKind = 'code' | 'work' | 'chat';
@@ -1340,6 +1346,10 @@ export interface Settings {
   idleResetModels: Record<string, number>;
   /** Shared shell for the model's commands, or one process per command (see `SHELL_SESSION_MODES`). */
   shellSession: ShellSessionMode;
+  /** Speech recognition model used by Minutes (Settings → Local models). */
+  speechModel: SpeechModelId;
+  /** OpenAI-compatible local transcription service configured for the custom speech model. */
+  customSpeech: CustomSpeechConfig;
   /** Which management tools the model gets (`pidesk_schedule_*`, `pidesk_customize_*`, `pidesk_settings_*`, `pidesk_project_manage`); read when a session starts. */
   aiSchedule: boolean;
   aiCustomize: boolean;
@@ -1812,12 +1822,13 @@ export interface Api {
   'sessions:setKnowledge'(id: string, ids: string[]): SessionMeta;
 
   // ---- local models (downloaded on first use; managed from Settings → Local models)
-  'localModels:status'(): LocalModelStatus[];
-  'localModels:download'(id: LocalModelId): void;
+  'localModels:status'(speechModel?: SpeechModelId): LocalModelStatus[];
+  'localModels:download'(id: LocalModelId, speechModel?: SpeechModelId): void;
+  'localModels:delete'(id: LocalModelId, speechModel?: SpeechModelId): void;
 
   // ---- meeting minutes: recording, live transcription and saved audio
   'minutes:list'(): MinutesRecording[];
-  'minutes:start'(): MinutesRecording;
+  'minutes:start'(speechModel?: SpeechModelId, customConfig?: CustomSpeechConfig): MinutesRecording;
   'minutes:audio'(id: string, pcm: string): void;
   'minutes:pause'(id: string): MinutesRecording;
   'minutes:resume'(id: string): MinutesRecording;
@@ -2005,6 +2016,7 @@ export const HOST_CHANNELS = [
   'sessions:setKnowledge',
   'localModels:status',
   'localModels:download',
+  'localModels:delete',
   'minutes:list',
   'minutes:start',
   'minutes:audio',

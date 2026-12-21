@@ -268,3 +268,57 @@ it('plays an exit animation before leaving the minutes page for another view', a
   expect(container.querySelector('.minutes-page-leave')).toBeTruthy();
   await waitFor(() => expect(container.querySelector('.minutes-page-leave')).toBeNull());
 });
+
+it('loads the status of the speech model selected in settings', async () => {
+  setApp((state) => {
+    state.settings = { ...state.settings, speechModel: 'qwen3-asr' };
+  });
+  invoke.mockImplementation(async (channel) => {
+    if (channel === 'localModels:status') return speechStatus(true);
+    if (channel === 'minutes:list') return [];
+    return null;
+  });
+  try {
+    render(<MinutesPage />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New recording' })).toBeTruthy());
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('localModels:status', 'qwen3-asr'));
+    fireEvent.click(screen.getByRole('button', { name: 'New recording' }));
+    expect(await screen.findByRole('button', { name: 'Start recording' })).toBeTruthy();
+  } finally {
+    setApp((state) => {
+      state.settings = { ...state.settings, speechModel: 'paraformer-zh-streaming' };
+    });
+  }
+});
+
+it('asks for the local service config before recording with the custom speech model', async () => {
+  setApp((state) => {
+    state.settings = {
+      ...state.settings,
+      speechModel: 'custom-openai',
+      customSpeech: { baseUrl: '', model: '', apiKey: '', startCommand: '', stopCommand: '' },
+    };
+  });
+  invoke.mockImplementation(async (channel) => {
+    if (channel === 'localModels:status') return speechStatus(true);
+    if (channel === 'minutes:list') return [];
+    return null;
+  });
+  try {
+    render(<MinutesPage />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New recording' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'New recording' }));
+    expect(
+      await screen.findByText('Configure the local speech service in Settings → Local models first.'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start recording' })).toBeNull();
+  } finally {
+    setApp((state) => {
+      state.settings = {
+        ...state.settings,
+        speechModel: 'paraformer-zh-streaming',
+        customSpeech: { baseUrl: '', model: '', apiKey: '', startCommand: '', stopCommand: '' },
+      };
+    });
+  }
+});

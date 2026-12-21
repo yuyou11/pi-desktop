@@ -14,6 +14,14 @@ export const minutes = defineMessages({
     en: 'Please download the speech recognition model in Settings → Local models first.',
     zh: '请先在设置-本地模型下载语音识别模型',
   },
+  'minutes.modelUnsupported': {
+    en: '{name} is not connected to Minutes yet. Switch back to Paraformer-zh-streaming in Settings → Local models.',
+    zh: '{name} 暂未接入纪要，请在设置-本地模型切换回 Paraformer-zh-streaming。',
+  },
+  'minutes.modelConfigMissing': {
+    en: 'Configure the local speech service in Settings → Local models first.',
+    zh: '请先在设置-本地模型的语音识别模型里配置本地服务地址和模型名。',
+  },
   'minutes.start': { en: 'Start recording', zh: '开始录音' },
   'minutes.stop': { en: 'Stop and save', zh: '停止并保存' },
   'minutes.pause': { en: 'Pause recording', zh: '暂停录音' },

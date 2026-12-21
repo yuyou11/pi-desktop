@@ -12,6 +12,7 @@ import {
   Trash2Icon,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { DEFAULT_SPEECH_MODEL, isCustomSpeechConfigured, speechModelOption } from '@shared/local-models';
 import { formatMinutesDuration, formatMinutesTime, minutesAudioUrl, type MinutesRecording } from '@shared/minutes';
 import {
   ContextMenu,
@@ -24,6 +25,7 @@ import { call, errText } from '@/lib/api';
 import { useLocale, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { closeMinutes } from '@/store/actions';
+import { useApp } from '@/store/app';
 import { dialogs } from '@/store/dialogs';
 import {
   deleteMinutes,
@@ -419,7 +421,12 @@ function History({
                       </span>
                     )}
                   </span>
-                  <span className="mt-1 line-clamp-2 block text-sm text-muted-foreground">
+                  <span
+                    className={cn(
+                      'mt-1 text-sm text-muted-foreground',
+                      recording.text ? 'minutes-history-preview' : 'block',
+                    )}
+                  >
                     {recording.text || t('minutes.noTranscript')}
                   </span>
                 </span>
@@ -457,10 +464,18 @@ export function MinutesPage() {
   const starting = useMinutes((state) => state.starting);
   const stopping = useMinutes((state) => state.stopping);
   const error = useMinutes((state) => state.error);
+  const speechModel = useApp((state) => state.settings.speechModel ?? DEFAULT_SPEECH_MODEL);
+  const customSpeech = useApp((state) => state.settings.customSpeech);
+  const selectedSpeech = speechModelOption(speechModel);
+  const customConfigured = speechModel !== 'custom-openai' || isCustomSpeechConfigured(customSpeech);
 
   useEffect(() => {
-    void Promise.all([loadMinutes(), loadMinutesModel()]);
+    void loadMinutes();
   }, []);
+
+  useEffect(() => {
+    void loadMinutesModel(speechModel);
+  }, [speechModel]);
 
   const active =
     recordings.find((recording) => recording.status === 'recording' || recording.status === 'paused') ?? null;
@@ -468,6 +483,7 @@ export function MinutesPage() {
   const modelMissing = modelReady === false;
   const showList = screen === 'list' || (screen === 'detail' && !selected);
   const viewKey = showList ? 'list' : screen === 'recorder' ? 'recorder' : selected ? `detail:${selected.id}` : 'empty';
+  const recorderScreen = screen === 'recorder';
 
   const exit = () => {
     if (screen === 'list' || showList) {
@@ -541,10 +557,18 @@ export function MinutesPage() {
           {t('minutes.exit')}
         </button>
       </div>
-      <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">
+      <div
+        className={cn(
+          'min-h-0 flex-1',
+          recorderScreen ? 'flex flex-col overflow-hidden' : '[scrollbar-gutter:stable] overflow-y-auto',
+        )}
+      >
         <div
           key={viewKey}
-          className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-24 duration-300 fade-in-0 slide-in-from-bottom-2 motion-safe:animate-in"
+          className={cn(
+            'mx-auto flex w-full max-w-3xl flex-col px-6 duration-300 fade-in-0 slide-in-from-bottom-2 motion-safe:animate-in',
+            recorderScreen ? 'min-h-0 flex-1' : 'min-h-full pb-24',
+          )}
         >
           {showList ? (
             <>
@@ -564,13 +588,21 @@ export function MinutesPage() {
               <div className="grid min-h-80 flex-1 place-items-center">
                 <LoaderCircleIcon aria-hidden className="size-5 text-muted-foreground motion-safe:animate-spin" />
               </div>
+            ) : !selectedSpeech.available && !active ? (
+              <div className="flex min-h-80 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                {t('minutes.modelUnsupported', { name: selectedSpeech.name })}
+              </div>
+            ) : !customConfigured && !active ? (
+              <div className="flex min-h-80 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                {t('minutes.modelConfigMissing')}
+              </div>
             ) : modelMissing && !active ? (
               <div className="flex min-h-80 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
                 {t('minutes.modelMissing')}
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-center gap-4 py-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-center gap-4 pt-6 pb-2">
                   <RecordButton
                     recording={Boolean(active)}
                     starting={starting}
@@ -601,11 +633,13 @@ export function MinutesPage() {
                   </button>
                   <Visualizer status={active?.status === 'paused' ? 'paused' : active ? 'recording' : 'idle'} />
                 </div>
-                <Transcript
-                  text={active?.text ?? ''}
-                  error={active?.error ?? error}
-                  live={active?.status === 'recording'}
-                />
+                <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pb-6">
+                  <Transcript
+                    text={active?.text ?? ''}
+                    error={active?.error ?? error}
+                    live={active?.status === 'recording'}
+                  />
+                </div>
               </>
             )
           ) : selected ? (

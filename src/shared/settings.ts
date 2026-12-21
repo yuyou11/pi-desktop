@@ -1,5 +1,11 @@
 import { DEFAULT_PR_BAR } from './pr-bar-settings';
 import { DEFAULT_PET_ID } from './pets';
+import {
+  DEFAULT_CUSTOM_SPEECH,
+  DEFAULT_SPEECH_MODEL,
+  SPEECH_MODEL_IDS,
+  normalizeCustomSpeechConfig,
+} from './local-models';
 import { IDLE_RESET_DEFAULT_MINUTES } from './idle-reset';
 import {
   AUTO_REVIEW_DEFAULT_TIMEOUT,
@@ -53,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
   shellSession: 'session',
   aiSchedule: true,
   aiCustomize: true,
+  speechModel: DEFAULT_SPEECH_MODEL,
+  customSpeech: DEFAULT_CUSTOM_SPEECH,
   aiSettings: true,
   aiProject: true,
 };
@@ -64,6 +72,10 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 export function normalizeSettings(raw: Partial<Settings> & Record<string, unknown>): Settings {
   const next: Settings = { ...DEFAULT_SETTINGS, ...raw };
+  if (!(SPEECH_MODEL_IDS as readonly string[]).includes(next.speechModel)) {
+    next.speechModel = DEFAULT_SPEECH_MODEL;
+  }
+  next.customSpeech = normalizeCustomSpeechConfig(raw.customSpeech);
   const stored = raw.autoReviewModel;
   next.autoReviewModel =
     typeof stored === 'string' && stored.includes('/')

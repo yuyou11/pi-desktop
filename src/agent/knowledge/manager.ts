@@ -30,7 +30,7 @@ import {
 } from './constants';
 import { importInto, planImport, uniqueName } from './import';
 import { indexKnowledgeBase, type IndexOptions, type IndexResult } from './indexer';
-import { ensureModel, modelStatus } from './model';
+import { clearModel, ensureModel, modelStatus } from './model';
 import { invalidateKbCache, searchKnowledge, type KnowledgeHit } from './search';
 import {
   kbDir,
@@ -489,6 +489,18 @@ export class KnowledgeManager {
 
   modelStatus(): KnowledgeModelStatus {
     return modelStatus(kbModelDir(this.dataDir));
+  }
+
+  /** Remove the downloaded embedding model; keyword search keeps working without it. */
+  deleteModel(): void {
+    if (this.jobs.size > 0 || this.importing.size > 0) {
+      throw new Error('Indexing or importing is running; finish it before deleting the model');
+    }
+    if (this.downloading) throw new Error('Embedding model is still downloading');
+    if (this.searches.size > 0) throw new Error('A knowledge search is running; try again after it finishes');
+    this.embedder.dispose();
+    clearModel(kbModelDir(this.dataDir));
+    this.events.changed();
   }
 
   /** Download the shared model; progress goes to `events.progress`. */

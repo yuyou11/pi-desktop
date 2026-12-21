@@ -128,6 +128,7 @@ import { createKnowledgeExtension } from './knowledge/tools';
 import { KB_DIR_NAME } from './knowledge/constants';
 import { COMPUTER_USE_DEFAULT_ENABLED, type ComputerUseSettings } from '@shared/computer-use';
 import { createComputerUseMcpExtension } from './computer-use/mcp';
+import { CustomSpeechService } from './speech/custom-service';
 import { SpeechModelManager } from './speech/model';
 import { MinutesManager } from './minutes/manager';
 import toolsPrompt from './tools-prompt.md?raw';
@@ -374,6 +375,8 @@ export class SessionHub {
   readonly knowledge: KnowledgeManager;
   /** The local speech recognition model, downloaded on first use. */
   readonly speech: SpeechModelManager;
+  /** Starts/stops the user's custom OpenAI-compatible local speech service around recordings. */
+  readonly customSpeech: CustomSpeechService;
   /** Meeting-minutes recordings and their streaming speech worker. */
   readonly minutes: MinutesManager;
   /** The user's S3-compatible bucket, for everything the app keeps off this machine. */
@@ -453,6 +456,7 @@ export class SessionHub {
       progress: (update) => this.emit({ type: 'localModel', update }),
       changed: () => this.resourceChanged('localModels'),
     });
+    this.customSpeech = new CustomSpeechService((message) => console.error(message));
     this.minutes = new MinutesManager(opts.dataDir, {
       update: (recording) => this.emit({ type: 'minutes', recording }),
       changed: () => this.resourceChanged('minutes'),
@@ -3584,6 +3588,7 @@ export class SessionHub {
     this.suggesters.clear();
     this.knowledge.dispose();
     this.minutes.dispose();
+    await this.customSpeech.stop();
     await Promise.all([...this.live.keys()].map((id) => this.dispose(id)));
   }
 }

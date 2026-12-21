@@ -64,7 +64,7 @@ Pi Desktop 的本地知识库：把文件 / 文件夹**导入**成知识库自�
 
 - 大文件用 **4 路 HTTP Range 并行**（单个进程内的多个连接），支持断点续传和镜像回退；不需要多进程。
 - **设置 → 本地模型** 的卡片显示总进度条、百分比、速度和连接数；索引过程中触发的下载也显示在该卡片上。
-- 同一页面还提供语音识别模型 **Paraformer-zh-streaming**（ONNX，约 226 MB）的下载，首次使用时从 hf-mirror、huggingface.co 或魔搭（ModelScope）下载到 `~/.pi-desktop/speech/models/paraformer-zh-streaming/`。
+- 同一页面还提供纪要语音识别模型选择：**Paraformer-zh-streaming**（流式，约 226 MB）、**SenseVoice-Small**（约 896 MB）、**Fun-ASR-Nano-2512**（约 3.9 GB）和 **Qwen3-ASR-0.6B**（约 3.8 GB）。模型按需下载到 `~/.pi-desktop/speech/models/<model>/`；后三个使用 Silero VAD 分段并调用内置 ONNX Runtime 在 CPU 上推理，原模型仍走 sherpa-onnx 流式识别。另有**自定义本地服务（OpenAI 兼容）**选项：用户填写 Base URL、模型名和可选 API Key，纪要会把分段 WAV 以 multipart 上传到 `{Base URL}/audio/transcriptions` 并读取返回的 `text`，适合连接自己启动的本地 GPU 转写服务（只需要额外下载约 2.2 MB 的 Silero VAD）。还可选填启动/关闭命令：软件在开始录音前执行启动命令并等待转写接口可用，停止录音或退出应用时执行关闭命令。
 
 ## 工作方式
 

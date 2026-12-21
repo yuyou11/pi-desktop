@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KnowledgeProgress } from '@shared/knowledge';
-import { KB_EMBED_BATCH, KB_VECTOR_DIM } from '../src/agent/knowledge/constants';
+import { KB_EMBED_BATCH, KB_VECTOR_DIM, kbModelDir } from '../src/agent/knowledge/constants';
 import { indexKnowledgeBase } from '../src/agent/knowledge/indexer';
 import { KnowledgeManager } from '../src/agent/knowledge/manager';
 import { searchKnowledge } from '../src/agent/knowledge/search';
@@ -415,6 +415,19 @@ describe('knowledge indexing and search', () => {
       embed: () => Promise.reject(new Error('no model')),
     });
     expect(hits).toHaveLength(0);
+  });
+
+  it('deletes the downloaded embedding model so it can be downloaded again', () => {
+    let changed = 0;
+    const kb = new KnowledgeManager(dataDir, { progress: () => undefined, changed: () => (changed += 1) });
+    const dir = kbModelDir(dataDir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'config.json'), '{}');
+    kb.deleteModel();
+    expect(existsSync(dir)).toBe(false);
+    expect(changed).toBe(1);
+    expect(kb.modelStatus().ready).toBe(false);
+    kb.dispose();
   });
 
   it('retrieves Chinese text with bigram tokens', async () => {

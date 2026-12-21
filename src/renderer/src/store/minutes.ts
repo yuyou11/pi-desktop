@@ -1,6 +1,8 @@
 import { create } from 'zustand';
+import { DEFAULT_SPEECH_MODEL, type SpeechModelId } from '@shared/local-models';
 import type { MinutesRecording } from '@shared/minutes';
 import { call, errText } from '@/lib/api';
+import { getApp } from '@/store/app';
 import { subscribeResource } from '@/store/resources';
 
 export type MinutesScreen = 'list' | 'recorder' | 'detail';
@@ -77,9 +79,10 @@ export async function loadMinutes(): Promise<void> {
   }
 }
 
-export async function loadMinutesModel(): Promise<void> {
+export async function loadMinutesModel(modelId?: SpeechModelId): Promise<void> {
   try {
-    const list = await call('localModels:status');
+    const selected = modelId ?? getApp().settings.speechModel ?? DEFAULT_SPEECH_MODEL;
+    const list = await call('localModels:status', selected);
     const speech = Array.isArray(list) ? list.find((model) => model.id === 'speech') : undefined;
     useMinutes.setState({ modelReady: speech?.ready === true });
   } catch {

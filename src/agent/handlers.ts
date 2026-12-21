@@ -2,7 +2,13 @@
 // (a hub living inside a plain pi) serve the very same set, so a remote client cannot tell them apart.
 import { TEMPORARY_WORKSPACE } from '@shared/activity';
 import { KB_MODEL_APPROX_BYTES } from '@shared/knowledge';
-import { LOCAL_MODEL_IDS } from '@shared/local-models';
+import {
+  DEFAULT_SPEECH_MODEL,
+  LOCAL_MODEL_IDS,
+  isCustomSpeechConfigured,
+  isSpeechModelId,
+  normalizeCustomSpeechConfig,
+} from '@shared/local-models';
 import type { HOST_CHANNELS } from '@shared/protocol';
 import * as git from './git';
 import { readCustomizeFile } from './customize';
@@ -24,6 +30,8 @@ export function sessionHandlers(
     (fn: (hub: SessionHub, ...args: any[]) => unknown): Handler =>
     async (...args) =>
       fn(await ready, ...args);
+  const speechModelArg = (value: unknown) =>
+    isSpeechModelId(value) ? value : DEFAULT_SPEECH_MODEL;
   const scheduler = () => {
     const s = getScheduler();
     if (!s) throw new Error('Scheduled tasks are not available on this host.');
@@ -79,25 +87,61 @@ export function sessionHandlers(
     'knowledge:downloadModel': withHub((h) => h.knowledge.downloadModel()),
     'knowledge:search': withHub((h, request) => h.knowledge.searchRequest(request)),
     'knowledge:cancelSearch': withHub((h, searchId) => h.knowledge.cancelSearch(String(searchId))),
-    'localModels:status': withHub((h) => [
+    'localModels:status': withHub((h, speechModel) => [
       { id: 'embedding', totalBytes: KB_MODEL_APPROX_BYTES, ...h.knowledge.modelStatus() },
-      h.speech.status(),
+      h.speech.status(speechModelArg(speechModel)),
     ]),
-    'localModels:download': withHub(async (h, id) => {
+    'localModels:download': withHub(async (h, id, speechModel) => {
       const model = String(id);
       if (!(LOCAL_MODEL_IDS as readonly string[]).includes(model)) throw new Error(`Unknown local model: ${model}`);
       if (model === 'embedding') {
         await h.knowledge.downloadModel();
         return;
       }
-      await h.speech.download();
+      await h.speech.download(speechModelArg(speechModel));
+    }),
+    'localModels:delete': withHub((h, id, speechModel) => {
+      const model = String(id);
+      if (!(LOCAL_MODEL_IDS as readonly string[]).includes(model)) throw new Error(`Unknown local model: ${model}`);
+      if (model === 'embedding') {
+        h.knowledge.deleteModel();
+        return;
+      }
+      if (h.minutes.list().some((recording) => recording.status !== 'saved')) {
+        throw new Error('Stop the current minutes recording before deleting the speech model');
+      }
+      h.speech.delete(speechModelArg(speechModel));
     }),
     'minutes:list': withHub((h) => h.minutes.list()),
-    'minutes:start': withHub((h) => h.minutes.start()),
+    'minutes:start': withHub(async (h, speechModel, customConfig) => {
+      const model = speechModelArg(speechModel);
+      if (model === 'custom-openai') {
+        const custom = normalizeCustomSpeechConfig(customConfig);
+        if (!isCustomSpeechConfigured(custom)) {
+          throw new Error('Configure the local OpenAI-compatible service URL and model first');
+        }
+        await h.customSpeech.prepare(custom);
+        try {
+          return h.minutes.start(model, custom);
+        } catch (err) {
+          await h.customSpeech.stop();
+          throw err;
+        }
+      }
+      return h.minutes.start(model);
+    }),
     'minutes:audio': withHub((h, id, pcm) => h.minutes.appendAudio(String(id), String(pcm ?? ''))),
     'minutes:pause': withHub((h, id) => h.minutes.pause(String(id))),
     'minutes:resume': withHub((h, id) => h.minutes.resume(String(id))),
-    'minutes:stop': withHub((h, id) => h.minutes.stop(String(id))),
+    'minutes:stop': withHub(async (h, id) => {
+      try {
+        return await h.minutes.stop(String(id));
+      } finally {
+        if (!h.minutes.list().some((recording) => recording.status !== 'saved')) {
+          await h.customSpeech.stop();
+        }
+      }
+    }),
     'minutes:rename': withHub((h, id, title) => h.minutes.rename(String(id), String(title ?? ''))),
     'minutes:delete': withHub((h, id) => h.minutes.remove(String(id))),
     'minutes:updateText': withHub((h, id, text) => h.minutes.updateText(String(id), String(text ?? ''))),

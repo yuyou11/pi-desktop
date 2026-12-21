@@ -789,6 +789,14 @@
 .minutes-rise {
   animation: minutes-rise 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
+/* History preview: keep one line, showing about half a line before fading out. */
+.minutes-history-preview {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 0, #000 45%, transparent 55%);
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 45%, transparent 55%);
+}
 @keyframes minutes-page-leave {
   from {
     opacity: 1;

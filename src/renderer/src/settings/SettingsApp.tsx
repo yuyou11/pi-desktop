@@ -781,7 +781,14 @@ export function SettingsApp() {
   } else if (section === 'profile') {
     body = <UserProfileSection />;
   } else if (section === 'localModels') {
-    body = <LocalModelsSection />;
+    body = (
+      <LocalModelsSection
+        value={settings.speechModel}
+        customSpeech={settings.customSpeech}
+        onChange={(id) => void patch({ speechModel: id })}
+        onCustomSpeechChange={(customSpeech) => void patch({ customSpeech })}
+      />
+    );
   } else if (section === 'general') {
     body = (
       <>

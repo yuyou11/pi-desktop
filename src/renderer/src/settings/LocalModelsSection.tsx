@@ -1,15 +1,244 @@
 import { useEffect, useState } from 'react';
-import { CpuIcon, DownloadIcon, MicIcon } from 'lucide-react';
-import { toast } from 'sonner';
-import type { LocalModelId, LocalModelProgress, LocalModelStatus } from '@shared/local-models';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { CpuIcon, DownloadIcon, MicIcon, Trash2Icon } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  DEFAULT_CUSTOM_SPEECH,
+  DEFAULT_SPEECH_MODEL,
+  SPEECH_MODEL_OPTIONS,
+  isCustomSpeechConfigured,
+  normalizeCustomSpeechConfig,
+  speechModelOption,
+  type CustomSpeechConfig,
+  type LocalModelId,
+  type LocalModelProgress,
+  type LocalModelStatus,
+  type SpeechModelId,
+} from '@shared/local-models';
+import type { MessageKey } from '@shared/i18n';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { bridge, call, errText } from '@/lib/api';
 import { sizeLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { dialogs } from '@/store/dialogs';
 import { subscribeResource } from '@/store/resources';
 import { Heading } from './ui';
 
 const MIN_BAR_SCALE = 0.02;
+
+const SPEECH_MODEL_COPY: Record<SpeechModelId, { name?: MessageKey; size: MessageKey; requirements: MessageKey }> = {
+  'paraformer-zh-streaming': {
+    size: 'settings.localModels.speechOption.paraformer.size',
+    requirements: 'settings.localModels.speechOption.paraformer.requirements',
+  },
+  'sensevoice-small': {
+    size: 'settings.localModels.speechOption.sensevoice.size',
+    requirements: 'settings.localModels.speechOption.sensevoice.requirements',
+  },
+  'funasr-nano': {
+    size: 'settings.localModels.speechOption.funasr.size',
+    requirements: 'settings.localModels.speechOption.funasr.requirements',
+  },
+  'qwen3-asr': {
+    size: 'settings.localModels.speechOption.qwen3.size',
+    requirements: 'settings.localModels.speechOption.qwen3.requirements',
+  },
+  'custom-openai': {
+    name: 'settings.localModels.speechOption.custom.name',
+    size: 'settings.localModels.speechOption.custom.size',
+    requirements: 'settings.localModels.speechOption.custom.requirements',
+  },
+};
+
+function speechOptionLabel(t: ReturnType<typeof useT>, id: SpeechModelId): string {
+  const copy = SPEECH_MODEL_COPY[id];
+  if (copy.name) return t(copy.name);
+  return speechModelOption(id).name;
+}
+
+function CustomSpeechFields({
+  value,
+  onChange,
+}: {
+  value: CustomSpeechConfig;
+  onChange: (next: CustomSpeechConfig) => void;
+}) {
+  const t = useT();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value.baseUrl, value.model, value.apiKey, value.startCommand, value.stopCommand]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trimmed = {
+    baseUrl: draft.baseUrl.trim(),
+    model: draft.model.trim(),
+    apiKey: draft.apiKey.trim(),
+    startCommand: draft.startCommand.trim(),
+    stopCommand: draft.stopCommand.trim(),
+  };
+  const dirty =
+    trimmed.baseUrl !== value.baseUrl ||
+    trimmed.model !== value.model ||
+    trimmed.apiKey !== value.apiKey ||
+    trimmed.startCommand !== value.startCommand ||
+    trimmed.stopCommand !== value.stopCommand;
+  const valid = isCustomSpeechConfigured(trimmed);
+  return (
+    <div className="mt-3 rounded-lg bg-muted/40 p-3">
+      <h4 className="text-xs font-medium">{t('settings.localModels.custom.title')}</h4>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">{t('settings.localModels.custom.hint')}</p>
+      <form
+        className="mt-2 space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid && dirty) onChange(trimmed);
+        }}
+      >
+        <label className="block text-xs">
+          <span className="text-muted-foreground">{t('settings.localModels.custom.baseUrl')}</span>
+          <Input
+            className="mt-1 h-8 text-xs"
+            value={draft.baseUrl}
+            placeholder="http://127.0.0.1:8000/v1"
+            spellCheck={false}
+            onChange={(event) => setDraft((current) => ({ ...current, baseUrl: event.target.value }))}
+          />
+        </label>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block text-xs">
+            <span className="text-muted-foreground">{t('settings.localModels.custom.model')}</span>
+            <Input
+              className="mt-1 h-8 text-xs"
+              value={draft.model}
+              placeholder="whisper-1"
+              spellCheck={false}
+              onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="text-muted-foreground">{t('settings.localModels.custom.apiKey')}</span>
+            <Input
+              className="mt-1 h-8 text-xs"
+              type="password"
+              value={draft.apiKey}
+              placeholder="—"
+              spellCheck={false}
+              onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
+            />
+          </label>
+        </div>
+        <p className="text-[11px] text-muted-foreground">{t('settings.localModels.custom.commandHint')}</p>
+        <label className="block text-xs">
+          <span className="text-muted-foreground">{t('settings.localModels.custom.startCommand')}</span>
+          <Input
+            className="mt-1 h-8 font-mono text-xs"
+            value={draft.startCommand}
+            placeholder="whisper-server --port 8000"
+            spellCheck={false}
+            onChange={(event) => setDraft((current) => ({ ...current, startCommand: event.target.value }))}
+          />
+        </label>
+        <label className="block text-xs">
+          <span className="text-muted-foreground">{t('settings.localModels.custom.stopCommand')}</span>
+          <Input
+            className="mt-1 h-8 font-mono text-xs"
+            value={draft.stopCommand}
+            placeholder="pkill -f whisper-server"
+            spellCheck={false}
+            onChange={(event) => setDraft((current) => ({ ...current, stopCommand: event.target.value }))}
+          />
+        </label>
+        <div className="flex items-center justify-between gap-3">
+          <span className={cn('text-[11px]', valid ? 'text-muted-foreground' : 'text-warning')}>
+            {valid
+              ? t('settings.localModels.custom.endpoint', {
+                  endpoint: `${trimmed.baseUrl.replace(/\/+$/, '')}/audio/transcriptions`,
+                })
+              : t('settings.localModels.custom.incomplete')}
+          </span>
+          <Button type="submit" size="sm" variant="secondary" disabled={!dirty || !valid}>
+            {t('settings.localModels.custom.save')}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function SpeechModelChooser({
+  value,
+  onChange,
+}: {
+  value: SpeechModelId;
+  onChange: (id: SpeechModelId) => void;
+}) {
+  const t = useT();
+  return (
+    <div>
+      <span id="speech-model-choose" className="text-xs font-medium">
+        {t('settings.localModels.speechChoose')}
+      </span>
+      <div role="radiogroup" aria-labelledby="speech-model-choose" className="mt-2 space-y-1">
+        {SPEECH_MODEL_OPTIONS.map((option) => {
+          const copy = SPEECH_MODEL_COPY[option.id];
+          const label = speechOptionLabel(t, option.id);
+          const checked = value === option.id;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              onClick={() => {
+                if (!checked) onChange(option.id);
+              }}
+              className={cn(
+                'flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                checked ? 'bg-accent/60' : 'hover:bg-accent/40',
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border',
+                  checked ? 'border-primary' : 'border-muted-foreground/50',
+                )}
+              >
+                {checked && <span className="size-2 rounded-full bg-primary" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-sm">{label}</span>
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[10px]',
+                      option.available ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground',
+                    )}
+                  >
+                    {t(
+                      option.available
+                        ? 'settings.localModels.speechAvailable'
+                        : 'settings.localModels.speechUnsupported',
+                    )}
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  {t(copy.size)} · {t(copy.requirements)}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function Bar({ value }: { value: number }) {
   const scale = Math.max(MIN_BAR_SCALE, Math.min(1, value / 100));
@@ -28,9 +257,16 @@ function speedLabel(bytesPerSecond: number): string {
   return `${sizeLabel(bytesPerSecond)}/s`;
 }
 
-/** Approximate size in MiB, e.g. `~614 MB`, matching the size shown in the status pill. */
+/** Approximate size: `~614 MB` below 1 GB, `~3.8 GB` for the larger models. */
 function approxSize(bytes: number): string {
-  return `~${Math.round(bytes / 1048576)} MB`;
+  if (bytes >= 1_000_000_000) return `~${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  const mb = bytes / 1048576;
+  return `~${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
+
+function readySize(bytes: number): string {
+  if (bytes >= 1_000_000_000) return `~${(bytes / 1_000_000_000).toFixed(1)} GB`;
+  return sizeLabel(bytes);
 }
 
 function Progress({ progress }: { progress: LocalModelProgress }) {
@@ -65,7 +301,12 @@ function ModelCard({
   status,
   progress,
   pending,
+  deleting,
+  unavailable = false,
+  warning,
   onDownload,
+  onDelete,
+  children,
 }: {
   id: LocalModelId;
   icon: React.ReactNode;
@@ -75,63 +316,104 @@ function ModelCard({
   status?: LocalModelStatus;
   progress?: LocalModelProgress;
   pending: boolean;
+  deleting: boolean;
+  unavailable?: boolean;
+  warning?: string;
   onDownload: () => void;
+  onDelete: () => void;
+  children?: React.ReactNode;
 }) {
   const t = useT();
-  const ready = status?.ready === true;
-  const downloading = !ready && (status?.downloading === true || pending || progress !== undefined);
+  const ready = !unavailable && status?.ready === true;
+  const downloading = !unavailable && !ready && (status?.downloading === true || pending || progress !== undefined);
+
+  const canDelete =
+    !unavailable && status !== undefined && !downloading && !deleting && (status.ready || status.bytes > 0);
 
   return (
-    <section className="rounded-xl surface-flat border border-border p-4" data-local-model={id}>
-      <div className="flex items-start gap-3">
-        <span aria-hidden className="mt-0.5 text-muted-foreground">
-          {icon}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-medium">{title}</h3>
-            <span className="text-[11px] text-muted-foreground">{name}</span>
-            {!status ? (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                {t('settings.localModels.checking')}
-              </span>
-            ) : status.ready ? (
-              <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] text-success">
-                {t('settings.localModels.ready', { size: sizeLabel(status.bytes) })}
-              </span>
-            ) : (
-              <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
-                {t('settings.localModels.missing', { size: approxSize(status.totalBytes) })}
-              </span>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <section className="rounded-xl surface-flat border border-border p-4" data-local-model={id}>
+          <div className="flex items-start gap-3">
+            <span aria-hidden className="mt-0.5 text-muted-foreground">
+              {icon}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-medium">{title}</h3>
+                <span className="text-[11px] text-muted-foreground">{name}</span>
+                {warning ? (
+                  <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">{warning}</span>
+                ) : unavailable ? (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                    {t('settings.localModels.speechUnsupported')}
+                  </span>
+                ) : !status ? (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                    {t('settings.localModels.checking')}
+                  </span>
+                ) : status.ready ? (
+                  <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] text-success">
+                    {t('settings.localModels.ready', { size: readySize(status.bytes) })}
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
+                    {t('settings.localModels.missing', { size: approxSize(status.totalBytes) })}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+              {downloading && progress ? (
+                <Progress progress={progress} />
+              ) : downloading ? (
+                <p className="mt-2 text-xs text-muted-foreground">{t('settings.localModels.preparing')}</p>
+              ) : null}
+            </div>
+            {!unavailable && status && !status.ready && !downloading && (
+              <Button size="sm" variant="secondary" onClick={onDownload}>
+                <DownloadIcon aria-hidden className="size-3.5" />
+                {t('settings.localModels.download')}
+              </Button>
             )}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-          {downloading && progress ? (
-            <Progress progress={progress} />
-          ) : downloading ? (
-            <p className="mt-2 text-xs text-muted-foreground">{t('settings.localModels.preparing')}</p>
-          ) : null}
-        </div>
-        {status && !status.ready && !downloading && (
-          <Button size="sm" variant="secondary" onClick={onDownload}>
-            <DownloadIcon aria-hidden className="size-3.5" />
-            {t('settings.localModels.download')}
-          </Button>
-        )}
-      </div>
-    </section>
+          {children && <div className="mt-4 border-t border-divider pt-3">{children}</div>}
+        </section>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="min-w-40">
+        <ContextMenuItem variant="destructive" disabled={!canDelete} onSelect={onDelete}>
+          <Trash2Icon aria-hidden className="size-4" />
+          {t('settings.localModels.delete')}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
-export function LocalModelsSection() {
+export function LocalModelsSection({
+  value = DEFAULT_SPEECH_MODEL,
+  customSpeech = DEFAULT_CUSTOM_SPEECH,
+  onChange,
+  onCustomSpeechChange,
+}: {
+  value?: SpeechModelId;
+  customSpeech?: CustomSpeechConfig;
+  onChange?: (id: SpeechModelId) => void;
+  onCustomSpeechChange?: (next: CustomSpeechConfig) => void;
+}) {
   const t = useT();
+  const selectedSpeech = speechModelOption(value);
+  const selectedSpeechName = speechOptionLabel(t, selectedSpeech.id);
+  const customConfig = normalizeCustomSpeechConfig(customSpeech);
   const [models, setModels] = useState<Partial<Record<LocalModelId, LocalModelStatus>>>({});
   const [progress, setProgress] = useState<Partial<Record<LocalModelId, LocalModelProgress>>>({});
-  const [pending, setPending] = useState<Partial<Record<LocalModelId, boolean>>>({});
+  const [pending, setPending] = useState<Partial<Record<string, boolean>>>({});
+  const [deleting, setDeleting] = useState<Partial<Record<string, boolean>>>({});
+  const stateKey = (id: LocalModelId, speechModel?: SpeechModelId) =>
+    id === 'speech' && speechModel ? `speech:${speechModel}` : id;
 
-  const load = async () => {
+  const load = async (speechModel: SpeechModelId) => {
     try {
-      const list = await call('localModels:status');
+      const list = await call('localModels:status', speechModel);
       if (!Array.isArray(list)) return;
       const next: Partial<Record<LocalModelId, LocalModelStatus>> = {};
       for (const item of list) next[item.id] = item;
@@ -147,35 +429,63 @@ export function LocalModelsSection() {
   };
 
   useEffect(() => {
-    void load();
-    const offResource = subscribeResource('localModels', () => void load());
+    setModels((previous) => {
+      if (!previous.speech) return previous;
+      const next = { ...previous };
+      delete next.speech;
+      return next;
+    });
+    void load(value);
+    const offResource = subscribeResource('localModels', () => void load(value));
     const offEvent = bridge.on('host:event', (event) => {
       if (event.type !== 'localModel') return;
       const update = event.update;
+      if (update.id === 'speech' && update.speechModel && update.speechModel !== value) return;
       setProgress((previous) => ({ ...previous, [update.id]: update }));
     });
     return () => {
       offResource();
       offEvent();
     };
-    // load only writes state, so the first closure keeps working for the life of the section.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [value]);
 
-  const download = async (id: LocalModelId) => {
-    setPending((previous) => ({ ...previous, [id]: true }));
+  const download = async (id: LocalModelId, speechModel?: SpeechModelId) => {
+    const key = stateKey(id, speechModel);
+    setPending((previous) => ({ ...previous, [key]: true }));
     try {
-      await call('localModels:download', id);
+      if (speechModel) await call('localModels:download', id, speechModel);
+      else await call('localModels:download', id);
     } catch (err) {
       toast.error(t('settings.localModels.downloadFailed', { message: errText(err) }));
     } finally {
-      setPending((previous) => ({ ...previous, [id]: false }));
+      setPending((previous) => ({ ...previous, [key]: false }));
       setProgress((previous) => {
         const next = { ...previous };
         delete next[id];
         return next;
       });
-      await load();
+      await load(speechModel ?? value);
+    }
+  };
+
+  const remove = async (id: LocalModelId, title: string, speechModel?: SpeechModelId) => {
+    const confirmed = await dialogs.confirm(
+      t('settings.localModels.deleteTitle', { name: title }),
+      t('settings.localModels.deleteConfirm', { name: title }),
+      t('settings.localModels.delete'),
+      true,
+    );
+    if (!confirmed) return;
+    const key = stateKey(id, speechModel);
+    setDeleting((previous) => ({ ...previous, [key]: true }));
+    try {
+      if (speechModel) await call('localModels:delete', id, speechModel);
+      else await call('localModels:delete', id);
+    } catch (err) {
+      toast.error(t('settings.localModels.deleteFailed', { message: errText(err) }));
+    } finally {
+      setDeleting((previous) => ({ ...previous, [key]: false }));
+      await load(speechModel ?? value);
     }
   };
 
@@ -192,19 +502,42 @@ export function LocalModelsSection() {
           status={models.embedding}
           progress={progress.embedding}
           pending={pending.embedding === true}
+          deleting={deleting.embedding === true}
           onDownload={() => void download('embedding')}
+          onDelete={() => void remove('embedding', t('settings.localModels.embedding'))}
         />
         <ModelCard
           id="speech"
           icon={<MicIcon className="size-5" />}
           title={t('settings.localModels.speech')}
-          name={t('settings.localModels.speechName')}
+          name={t('settings.localModels.speechCurrent', { name: selectedSpeechName })}
           hint={t('settings.localModels.speechHint')}
-          status={models.speech}
-          progress={progress.speech}
-          pending={pending.speech === true}
-          onDownload={() => void download('speech')}
-        />
+          status={selectedSpeech.available ? models.speech : undefined}
+          progress={selectedSpeech.available ? progress.speech : undefined}
+          pending={selectedSpeech.available && pending[stateKey('speech', selectedSpeech.id)] === true}
+          deleting={deleting[stateKey('speech', selectedSpeech.id)] === true}
+          unavailable={!selectedSpeech.available}
+          warning={
+            selectedSpeech.id === 'custom-openai' && !isCustomSpeechConfigured(customConfig)
+              ? t('settings.localModels.custom.notConfigured')
+              : undefined
+          }
+          onDownload={() => void download('speech', selectedSpeech.id)}
+          onDelete={() => void remove('speech', t('settings.localModels.speech'), selectedSpeech.id)}
+        >
+          <SpeechModelChooser value={selectedSpeech.id} onChange={(id) => onChange?.(id)} />
+          {selectedSpeech.id === 'custom-openai' && (
+            <CustomSpeechFields
+              value={customConfig}
+              onChange={(next) => onCustomSpeechChange?.(next)}
+            />
+          )}
+          {!selectedSpeech.available && (
+            <p role="status" className="mt-2 text-xs text-warning">
+              {t('settings.localModels.speechUnsupportedHint', { name: selectedSpeechName })}
+            </p>
+          )}
+        </ModelCard>
       </div>
     </>
   );

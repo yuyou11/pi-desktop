@@ -1,78 +1,66 @@
-import { join } from 'node:path';
 import {
-  SPEECH_MODEL_APPROX_BYTES,
-  SPEECH_MODEL_FILES,
+  DEFAULT_SPEECH_MODEL,
+  speechModelOption,
   type LocalModelProgress,
   type LocalModelStatus,
+  type SpeechModelId,
 } from '@shared/local-models';
-import { ensureModel, modelStatus, type DownloadProgress, type ModelSpec } from '../local-models/download';
-
-const HF_MODEL_ID = 'csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en';
-/** ModelScope mirrors the same checkpoint under its uploader's account. */
-const MODELSCOPE_MODEL_ID = 'pengzhendong/sherpa-onnx-streaming-paraformer-bilingual-zh-en';
-
-/** Mirrors tried in order; hf-mirror first, then Hugging Face, then ModelScope. */
-export const SPEECH_MODEL_MIRRORS = [
-  `https://hf-mirror.com/${HF_MODEL_ID}/resolve/main/{file}`,
-  `https://huggingface.co/${HF_MODEL_ID}/resolve/main/{file}`,
-  `https://www.modelscope.cn/models/${MODELSCOPE_MODEL_ID}/resolve/master/{file}`,
-] as const;
-
-export const SPEECH_MODEL_SPEC: ModelSpec = {
-  files: SPEECH_MODEL_FILES,
-  mirrors: SPEECH_MODEL_MIRRORS,
-  urlFor: (mirror, file) => mirror.replace('{file}', file),
-  minBytes: (file) => (file.endsWith('.onnx') ? 50 * 1024 * 1024 : 1024),
-};
-
-/** `<dataDir>/speech/models/<model>`; weights stay outside the app package. */
-export function speechModelDir(dataDir: string): string {
-  return join(dataDir, 'speech', 'models', 'paraformer-zh-streaming');
-}
+import { clearModel, ensureModel, modelStatus, type DownloadProgress } from '../local-models/download';
+import { SPEECH_MODEL_SPECS, speechModelDir } from './models';
 
 export interface SpeechModelEvents {
   progress(update: LocalModelProgress): void;
   changed(): void;
 }
 
-/** Owns the on-demand download of the local speech recognition model. */
+/** Owns the on-demand download and removal of the local speech models. */
 export class SpeechModelManager {
-  private downloading: Promise<LocalModelStatus> | null = null;
+  private readonly downloading = new Map<SpeechModelId, Promise<LocalModelStatus>>();
 
   constructor(
     private readonly dataDir: string,
     private readonly events: SpeechModelEvents,
   ) {}
 
-  status(): LocalModelStatus {
-    const raw = modelStatus(speechModelDir(this.dataDir), SPEECH_MODEL_SPEC);
+  status(modelId: SpeechModelId = DEFAULT_SPEECH_MODEL): LocalModelStatus {
+    const raw = modelStatus(speechModelDir(this.dataDir, modelId), SPEECH_MODEL_SPECS[modelId].download);
     return {
       id: 'speech',
+      speechModel: modelId,
       ready: raw.ready,
-      downloading: raw.downloading || this.downloading !== null,
+      downloading: raw.downloading || this.downloading.has(modelId),
       bytes: raw.bytes,
-      totalBytes: SPEECH_MODEL_APPROX_BYTES,
+      totalBytes: speechModelOption(modelId).approxBytes,
       dir: raw.dir,
       missing: raw.missing,
     };
   }
 
-  async download(): Promise<LocalModelStatus> {
-    if (this.downloading) return this.downloading;
-    this.downloading = this.runDownload().finally(() => {
-      this.downloading = null;
-    });
-    return this.downloading;
+  delete(modelId: SpeechModelId = DEFAULT_SPEECH_MODEL): void {
+    if (this.downloading.has(modelId)) throw new Error('Speech model is still downloading');
+    clearModel(speechModelDir(this.dataDir, modelId));
+    this.events.changed();
   }
 
-  private async runDownload(): Promise<LocalModelStatus> {
-    const dir = speechModelDir(this.dataDir);
-    await ensureModel(dir, SPEECH_MODEL_SPEC, {
+  download(modelId: SpeechModelId = DEFAULT_SPEECH_MODEL): Promise<LocalModelStatus> {
+    const running = this.downloading.get(modelId);
+    if (running) return running;
+    let task: Promise<LocalModelStatus>;
+    task = this.runDownload(modelId).finally(() => {
+      if (this.downloading.get(modelId) === task) this.downloading.delete(modelId);
+    });
+    this.downloading.set(modelId, task);
+    return task;
+  }
+
+  private async runDownload(modelId: SpeechModelId): Promise<LocalModelStatus> {
+    const dir = speechModelDir(this.dataDir, modelId);
+    await ensureModel(dir, SPEECH_MODEL_SPECS[modelId].download, {
       onProgress: (progress: DownloadProgress) => {
-        this.events.progress({ id: 'speech', ...progress });
+        this.events.progress({ id: 'speech', speechModel: modelId, ...progress });
       },
     });
     this.events.changed();
-    return this.status();
+    return this.status(modelId);
   }
 }

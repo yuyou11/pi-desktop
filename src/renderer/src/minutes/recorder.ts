@@ -1,6 +1,12 @@
+import {
+  DEFAULT_SPEECH_MODEL,
+  isCustomSpeechConfigured,
+  speechModelOption,
+} from '@shared/local-models';
 import { MINUTES_CHUNK_SAMPLES, MINUTES_SAMPLE_RATE, type MinutesRecording } from '@shared/minutes';
 import { tr } from '@shared/i18n/runtime';
 import { call, errText } from '@/lib/api';
+import { getApp } from '@/store/app';
 import { getMinutes, setMinutesScreen, setSelectedMinutes, upsertMinutes, useMinutes } from '@/store/minutes';
 
 let activeId: string | null = null;
@@ -117,6 +123,17 @@ function stopCapture() {
 export async function startMinutesRecording(): Promise<void> {
   const state = getMinutes();
   if (activeId || state.starting) return;
+  const appSettings = getApp().settings;
+  const speechModel = appSettings.speechModel ?? DEFAULT_SPEECH_MODEL;
+  const speechOption = speechModelOption(speechModel);
+  if (!speechOption.available) {
+    useMinutes.setState({ error: tr('minutes.modelUnsupported', { name: speechOption.name }) });
+    return;
+  }
+  if (speechModel === 'custom-openai' && !isCustomSpeechConfigured(appSettings.customSpeech)) {
+    useMinutes.setState({ error: tr('minutes.modelConfigMissing') });
+    return;
+  }
   if (state.modelReady !== true) {
     useMinutes.setState({ error: tr('minutes.modelMissing') });
     return;
@@ -146,7 +163,10 @@ export async function startMinutesRecording(): Promise<void> {
       useMinutes.setState({ starting: false, error: tr('minutes.micError', { message: errText(err) }) });
       return;
     }
-    recording = await call('minutes:start');
+    recording =
+      speechModel === 'custom-openai'
+        ? await call('minutes:start', speechModel, appSettings.customSpeech)
+        : await call('minutes:start', speechModel);
     activeId = recording.id;
     capturePaused = false;
     pending = new Float32Array(0);

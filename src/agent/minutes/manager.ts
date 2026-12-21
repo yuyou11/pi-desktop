@@ -13,14 +13,22 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_SPEECH_MODEL,
+  isCustomSpeechConfigured,
+  normalizeCustomSpeechConfig,
+  speechModelOption,
+  type CustomSpeechConfig,
+  type SpeechModelId,
+} from '@shared/local-models';
 import { MINUTES_SAMPLE_RATE, MINUTES_TITLE_MAX_LENGTH, type MinutesRecording } from '@shared/minutes';
 import { modelStatus } from '../local-models/download';
-import { SPEECH_MODEL_SPEC, speechModelDir } from '../speech/model';
+import { SPEECH_MODEL_SPECS, speechModelDir } from '../speech/models';
 import type { SpeechWorkerReply, SpeechWorkerRequest } from '../speech/worker-protocol';
 
 const REGISTRY_FILE = 'recordings.json';
 const WAV_HEADER_BYTES = 44;
-const FINISH_TIMEOUT_MS = 3000;
+const FINISH_TIMEOUT_MS = 30_000;
 
 function wavHeader(dataBytes: number): Buffer {
   const header = Buffer.alloc(WAV_HEADER_BYTES);
@@ -110,14 +118,20 @@ export class MinutesManager {
     return this.recordings.map(clone);
   }
 
-  start(): MinutesRecording {
+  start(modelId: SpeechModelId = DEFAULT_SPEECH_MODEL, customConfig?: CustomSpeechConfig): MinutesRecording {
     if (this.activeId) {
       const active = this.recordings.find((r) => r.id === this.activeId);
       if (active) throw new Error('A minutes recording is already in progress');
     }
-    const modelDir = speechModelDir(this.dataDir);
-    if (!modelStatus(modelDir, SPEECH_MODEL_SPEC).ready) {
-      throw new Error('Speech recognition model is not downloaded');
+    const spec = SPEECH_MODEL_SPECS[modelId];
+    if (!spec) throw new Error(`Unknown speech model: ${modelId}`);
+    const custom = modelId === 'custom-openai' ? normalizeCustomSpeechConfig(customConfig) : undefined;
+    if (modelId === 'custom-openai' && !isCustomSpeechConfigured(custom)) {
+      throw new Error('Configure the local OpenAI-compatible service URL and model first');
+    }
+    const modelDir = speechModelDir(this.dataDir, modelId);
+    if (!modelStatus(modelDir, spec.download).ready) {
+      throw new Error(`Speech recognition model is not downloaded: ${speechModelOption(modelId).name}`);
     }
     const now = Date.now();
     const id = `min_${randomUUID().slice(0, 8)}`;
@@ -140,7 +154,7 @@ export class MinutesManager {
     this.recordings.unshift(recording);
     this.activeId = id;
     this.stoppingId = null;
-    this.spawnWorker(id, modelDir);
+    this.spawnWorker(id, modelDir, modelId, custom);
     this.persist();
     this.events.changed();
     this.events.update(clone(recording));
@@ -283,7 +297,12 @@ export class MinutesManager {
     }
   }
 
-  private spawnWorker(id: string, modelDir: string): void {
+  private spawnWorker(
+    id: string,
+    modelDir: string,
+    modelId: SpeechModelId,
+    custom?: CustomSpeechConfig,
+  ): void {
     this.killWorker();
     const workerPath = this.workerPath ?? fileURLToPath(new URL('./speech-worker.mjs', import.meta.url));
     if (!existsSync(workerPath)) {
@@ -334,7 +353,14 @@ export class MinutesManager {
         }
         this.finishFinal(null);
       });
-      child.send({ type: 'start', id, modelDir, sampleRate: MINUTES_SAMPLE_RATE } satisfies SpeechWorkerRequest);
+      child.send({
+        type: 'start',
+        id,
+        modelId,
+        modelDir,
+        sampleRate: MINUTES_SAMPLE_RATE,
+        ...(custom ? { custom } : {}),
+      } satisfies SpeechWorkerRequest);
     } catch (err) {
       this.setError(id, err instanceof Error ? err.message : String(err));
     }
