@@ -297,12 +297,7 @@ export class MinutesManager {
     }
   }
 
-  private spawnWorker(
-    id: string,
-    modelDir: string,
-    modelId: SpeechModelId,
-    custom?: CustomSpeechConfig,
-  ): void {
+  private spawnWorker(id: string, modelDir: string, modelId: SpeechModelId, custom?: CustomSpeechConfig): void {
     this.killWorker();
     const workerPath = this.workerPath ?? fileURLToPath(new URL('./speech-worker.mjs', import.meta.url));
     if (!existsSync(workerPath)) {

@@ -17,12 +17,7 @@ import {
   type SpeechModelId,
 } from '@shared/local-models';
 import type { MessageKey } from '@shared/i18n';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { bridge, call, errText } from '@/lib/api';
 import { sizeLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -94,7 +89,7 @@ function CustomSpeechFields({
       <h4 className="text-xs font-medium">{t('settings.localModels.custom.title')}</h4>
       <p className="mt-0.5 text-[11px] text-muted-foreground">{t('settings.localModels.custom.hint')}</p>
       <form
-        className="mt-2 space-y-2"
+        className="space-y-2 mt-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (valid && dirty) onChange(trimmed);
@@ -171,20 +166,14 @@ function CustomSpeechFields({
   );
 }
 
-function SpeechModelChooser({
-  value,
-  onChange,
-}: {
-  value: SpeechModelId;
-  onChange: (id: SpeechModelId) => void;
-}) {
+function SpeechModelChooser({ value, onChange }: { value: SpeechModelId; onChange: (id: SpeechModelId) => void }) {
   const t = useT();
   return (
     <div>
       <span id="speech-model-choose" className="text-xs font-medium">
         {t('settings.localModels.speechChoose')}
       </span>
-      <div role="radiogroup" aria-labelledby="speech-model-choose" className="mt-2 space-y-1">
+      <div role="radiogroup" aria-labelledby="speech-model-choose" className="space-y-1 mt-2">
         {SPEECH_MODEL_OPTIONS.map((option) => {
           const copy = SPEECH_MODEL_COPY[option.id];
           const label = speechOptionLabel(t, option.id);
@@ -527,10 +516,7 @@ export function LocalModelsSection({
         >
           <SpeechModelChooser value={selectedSpeech.id} onChange={(id) => onChange?.(id)} />
           {selectedSpeech.id === 'custom-openai' && (
-            <CustomSpeechFields
-              value={customConfig}
-              onChange={(next) => onCustomSpeechChange?.(next)}
-            />
+            <CustomSpeechFields value={customConfig} onChange={(next) => onCustomSpeechChange?.(next)} />
           )}
           {!selectedSpeech.available && (
             <p role="status" className="mt-2 text-xs text-warning">

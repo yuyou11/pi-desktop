@@ -94,15 +94,16 @@ export class FunAsrEngine implements SpeechEngine {
     if (promptLen >= MAX_TOTAL_LEN) throw new Error(`Fun-ASR input too long: ${promptLen} >= ${MAX_TOTAL_LEN}`);
 
     const embedded = await this.embedding.run({
-      input_ids: new ort.Tensor('int64', BigInt64Array.from(sourceIds, (id) => BigInt(id)), [1, promptLen]),
+      input_ids: new ort.Tensor(
+        'int64',
+        BigInt64Array.from(sourceIds, (id) => BigInt(id)),
+        [1, promptLen],
+      ),
     });
     const sourceEmbeds = floatData(requireTensor(embedded, 'embeddings'));
     const inputsEmbeds = new Float32Array(sourceEmbeds);
     for (let t = 0; t < audioLen; t += 1) {
-      inputsEmbeds.set(
-        encoderData.subarray(t * HIDDEN_DIM, (t + 1) * HIDDEN_DIM),
-        (fbankBegin + t) * HIDDEN_DIM,
-      );
+      inputsEmbeds.set(encoderData.subarray(t * HIDDEN_DIM, (t + 1) * HIDDEN_DIM), (fbankBegin + t) * HIDDEN_DIM);
     }
 
     const cacheSize = MAX_TOTAL_LEN * KV_HEADS * HEAD_DIM;
@@ -114,11 +115,7 @@ export class FunAsrEngine implements SpeechEngine {
     const runLlm = async (embeds: Float32Array, seqLen: number, pastLen: number): Promise<ort.Tensor> => {
       const feed: Record<string, ort.Tensor> = {
         inputs_embeds: new ort.Tensor('float32', embeds, [1, seqLen, HIDDEN_DIM]),
-        attention_mask: new ort.Tensor(
-          'int64',
-          new BigInt64Array(pastLen + seqLen).fill(1n),
-          [1, pastLen + seqLen],
-        ),
+        attention_mask: new ort.Tensor('int64', new BigInt64Array(pastLen + seqLen).fill(1n), [1, pastLen + seqLen]),
         cache_position: new ort.Tensor(
           'int64',
           BigInt64Array.from({ length: seqLen }, (_, index) => BigInt(pastLen + index)),
@@ -127,12 +124,7 @@ export class FunAsrEngine implements SpeechEngine {
       };
       for (let i = 0; i < NUM_LAYERS; i += 1) {
         feed[`cache_key_${i}`] = new ort.Tensor('float32', caches[2 * i], [1, MAX_TOTAL_LEN, KV_HEADS, HEAD_DIM]);
-        feed[`cache_value_${i}`] = new ort.Tensor('float32', caches[2 * i + 1], [
-          1,
-          MAX_TOTAL_LEN,
-          KV_HEADS,
-          HEAD_DIM,
-        ]);
+        feed[`cache_value_${i}`] = new ort.Tensor('float32', caches[2 * i + 1], [1, MAX_TOTAL_LEN, KV_HEADS, HEAD_DIM]);
       }
       const outputs = await llm.run(feed);
       for (let i = 0; i < NUM_LAYERS; i += 1) {

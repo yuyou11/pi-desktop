@@ -123,7 +123,7 @@ export class StreamingSegmenter {
     options: SegmenterOptions,
   ) {
     this.threshold = options.threshold ?? VAD_THRESHOLD;
-    const toFrames = (ms: number) => Math.max(1, Math.floor((ms / 1000) * SAMPLE_RATE / VAD_FRAME));
+    const toFrames = (ms: number) => Math.max(1, Math.floor(((ms / 1000) * SAMPLE_RATE) / VAD_FRAME));
     this.minSpeechFrames = toFrames(options.minSpeechMs ?? MIN_SPEECH_MS);
     this.minSilenceFrames = toFrames(options.minSilenceMs ?? MIN_SILENCE_MS);
     this.preRollFrames = toFrames(options.preRollMs ?? PRE_ROLL_MS);

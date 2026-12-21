@@ -91,9 +91,7 @@ it('shows a delete item on the local model context menu and confirms before dele
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Delete Speech recognition model?')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('localModels:delete', 'speech', 'paraformer-zh-streaming'),
-    );
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('localModels:delete', 'speech', 'paraformer-zh-streaming'));
   } finally {
     unmount();
     history.replaceState(null, '', url);

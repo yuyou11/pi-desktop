@@ -7,11 +7,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
-import {
-  isCustomSpeechConfigured,
-  normalizeCustomSpeechConfig,
-  type CustomSpeechConfig,
-} from '@shared/local-models';
+import { isCustomSpeechConfigured, normalizeCustomSpeechConfig, type CustomSpeechConfig } from '@shared/local-models';
 import { CustomOpenAiEngine } from './engines/custom-openai';
 
 const READY_TIMEOUT_MS = 120_000;

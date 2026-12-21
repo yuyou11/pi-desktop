@@ -633,7 +633,7 @@ export function MinutesPage() {
                   </button>
                   <Visualizer status={active?.status === 'paused' ? 'paused' : active ? 'recording' : 'idle'} />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] pb-6">
+                <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pb-6">
                   <Transcript
                     text={active?.text ?? ''}
                     error={active?.error ?? error}

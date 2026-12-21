@@ -9,8 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SPECIAL_TOKEN_PATTERN = /^\|?<\|.*\|>$/;
-const PRETOKENIZE =
-  /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;
+const PRETOKENIZE = /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;
 
 function buildByteMaps(): { encode: Map<number, string>; decode: Map<string, number> } {
   const bytes: number[] = [];
@@ -99,7 +98,7 @@ export class QwenTokenizer {
       const second = word[bestIndex + 1];
       const merged = first + second;
       const out: string[] = [];
-      for (let i = 0; i < word.length; ) {
+      for (let i = 0; i < word.length;) {
         if (i < word.length - 1 && word[i] === first && word[i + 1] === second) {
           out.push(merged);
           i += 2;

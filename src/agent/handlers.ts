@@ -30,8 +30,7 @@ export function sessionHandlers(
     (fn: (hub: SessionHub, ...args: any[]) => unknown): Handler =>
     async (...args) =>
       fn(await ready, ...args);
-  const speechModelArg = (value: unknown) =>
-    isSpeechModelId(value) ? value : DEFAULT_SPEECH_MODEL;
+  const speechModelArg = (value: unknown) => (isSpeechModelId(value) ? value : DEFAULT_SPEECH_MODEL);
   const scheduler = () => {
     const s = getScheduler();
     if (!s) throw new Error('Scheduled tasks are not available on this host.');

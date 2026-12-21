@@ -69,9 +69,7 @@ describe('speech model provisioning', () => {
       manager.delete('sensevoice-small');
       expect(existsSync(dir)).toBe(false);
       expect(changed).toBe(1);
-      expect(manager.status('sensevoice-small').missing).toEqual(
-        SPEECH_MODEL_SPECS['sensevoice-small'].download.files,
-      );
+      expect(manager.status('sensevoice-small').missing).toEqual(SPEECH_MODEL_SPECS['sensevoice-small'].download.files);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

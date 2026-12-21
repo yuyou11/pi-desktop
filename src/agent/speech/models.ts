@@ -2,8 +2,7 @@ import { join } from 'node:path';
 import { DEFAULT_SPEECH_MODEL, type SpeechModelId } from '@shared/local-models';
 import type { ModelSpec } from '../local-models/download';
 
-const MODELSCOPE = (repo: string, path: string) =>
-  `https://www.modelscope.cn/models/${repo}/resolve/master/${path}`;
+const MODELSCOPE = (repo: string, path: string) => `https://www.modelscope.cn/models/${repo}/resolve/master/${path}`;
 
 const PARAFORMER_HF = 'csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en';
 const PARAFORMER_MODELSCOPE = 'pengzhendong/sherpa-onnx-streaming-paraformer-bilingual-zh-en';
@@ -57,10 +56,7 @@ const funAsrFiles = {
   'llm.fp32.onnx': MODELSCOPE('zengshuishui/FunASR-nano-onnx', 'llm_fp32/llm.fp32.onnx'),
   'llm.fp32.data': MODELSCOPE('zengshuishui/FunASR-nano-onnx', 'llm_fp32/llm.fp32.data'),
   'tokenizer/tokenizer.json': MODELSCOPE('zengshuishui/FunASR-nano-onnx', 'Qwen3-0.6B/tokenizer.json'),
-  'tokenizer/tokenizer_config.json': MODELSCOPE(
-    'zengshuishui/FunASR-nano-onnx',
-    'Qwen3-0.6B/tokenizer_config.json',
-  ),
+  'tokenizer/tokenizer_config.json': MODELSCOPE('zengshuishui/FunASR-nano-onnx', 'Qwen3-0.6B/tokenizer_config.json'),
   'silero_vad.onnx': VAD_URL,
 };
 const funAsrSpec: ModelSpec = {
@@ -86,15 +82,9 @@ const qwen3Files = {
   'decoder.onnx.data': MODELSCOPE('zengshuishui/Qwen3-ASR-onnx', 'model_0.6B/decoder.onnx.data'),
   'tokenizer/vocab.json': MODELSCOPE('zengshuishui/Qwen3-ASR-onnx', 'tokenizer/vocab.json'),
   'tokenizer/merges.txt': MODELSCOPE('zengshuishui/Qwen3-ASR-onnx', 'tokenizer/merges.txt'),
-  'tokenizer/tokenizer_config.json': MODELSCOPE(
-    'zengshuishui/Qwen3-ASR-onnx',
-    'tokenizer/tokenizer_config.json',
-  ),
+  'tokenizer/tokenizer_config.json': MODELSCOPE('zengshuishui/Qwen3-ASR-onnx', 'tokenizer/tokenizer_config.json'),
   'tokenizer/config.json': MODELSCOPE('zengshuishui/Qwen3-ASR-onnx', 'tokenizer/config.json'),
-  'tokenizer/preprocessor_config.json': MODELSCOPE(
-    'zengshuishui/Qwen3-ASR-onnx',
-    'tokenizer/preprocessor_config.json',
-  ),
+  'tokenizer/preprocessor_config.json': MODELSCOPE('zengshuishui/Qwen3-ASR-onnx', 'tokenizer/preprocessor_config.json'),
   'silero_vad.onnx': VAD_URL,
 };
 const qwen3Spec: ModelSpec = {

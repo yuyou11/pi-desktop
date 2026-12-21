@@ -1,8 +1,4 @@
-import {
-  DEFAULT_SPEECH_MODEL,
-  isCustomSpeechConfigured,
-  speechModelOption,
-} from '@shared/local-models';
+import { DEFAULT_SPEECH_MODEL, isCustomSpeechConfigured, speechModelOption } from '@shared/local-models';
 import { MINUTES_CHUNK_SAMPLES, MINUTES_SAMPLE_RATE, type MinutesRecording } from '@shared/minutes';
 import { tr } from '@shared/i18n/runtime';
 import { call, errText } from '@/lib/api';

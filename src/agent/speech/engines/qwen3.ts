@@ -150,7 +150,11 @@ export class Qwen3AsrEngine implements SpeechEngine {
     const runDecoder = async (ids: number[], pastLen: number): Promise<ort.Tensor> => {
       const seqLen = ids.length;
       const feed: Record<string, ort.Tensor> = {
-        input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, (id) => BigInt(id)), [1, seqLen]),
+        input_ids: new ort.Tensor(
+          'int64',
+          BigInt64Array.from(ids, (id) => BigInt(id)),
+          [1, seqLen],
+        ),
         audio_features: audioFeatures,
         attention_mask: new ort.Tensor('int64', new BigInt64Array(seqLen).fill(1n), [1, seqLen]),
         cache_position: new ort.Tensor(
@@ -161,12 +165,7 @@ export class Qwen3AsrEngine implements SpeechEngine {
       };
       for (let i = 0; i < NUM_LAYERS; i += 1) {
         feed[`cache_key_${i}`] = new ort.Tensor('float32', caches[2 * i], [1, MAX_TOTAL_LEN, KV_HEADS, HEAD_DIM]);
-        feed[`cache_value_${i}`] = new ort.Tensor('float32', caches[2 * i + 1], [
-          1,
-          MAX_TOTAL_LEN,
-          KV_HEADS,
-          HEAD_DIM,
-        ]);
+        feed[`cache_value_${i}`] = new ort.Tensor('float32', caches[2 * i + 1], [1, MAX_TOTAL_LEN, KV_HEADS, HEAD_DIM]);
       }
       const outputs = await decoder.run(feed);
       const cacheOffset = pastLen * KV_HEADS * HEAD_DIM;
@@ -210,7 +209,10 @@ export class Qwen3AsrEngine implements SpeechEngine {
       text = text.slice(index + marker.length);
       const languageIndex = before.indexOf('language');
       if (languageIndex >= 0) {
-        const value = before.slice(languageIndex + 'language'.length).trim().split(/\s+/)[0];
+        const value = before
+          .slice(languageIndex + 'language'.length)
+          .trim()
+          .split(/\s+/)[0];
         if (value) language = value;
       }
     }

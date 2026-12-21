@@ -65,10 +65,7 @@ function buildWindow(type: 'hamming' | 'povey'): Float32Array {
   const window = new Float32Array(FRAME_LENGTH);
   for (let n = 0; n < FRAME_LENGTH; n += 1) {
     const angle = (2 * Math.PI * n) / (FRAME_LENGTH - 1);
-    window[n] =
-      type === 'hamming'
-        ? 0.54 - 0.46 * Math.cos(angle)
-        : Math.pow(0.5 - 0.5 * Math.cos(angle), 0.85);
+    window[n] = type === 'hamming' ? 0.54 - 0.46 * Math.cos(angle) : Math.pow(0.5 - 0.5 * Math.cos(angle), 0.85);
   }
   return window;
 }
@@ -189,9 +186,7 @@ export function applyLfr(
 ): LfrResult {
   const dim = bins * lfrWindow;
   if (frames === 0) return { data: new Float32Array(0), rows: 0, dim };
-  const rows = padStart
-    ? Math.ceil(frames / lfrShift)
-    : Math.floor((frames - lfrWindow) / lfrShift) + 1;
+  const rows = padStart ? Math.ceil(frames / lfrShift) : Math.floor((frames - lfrWindow) / lfrShift) + 1;
   if (rows <= 0) return { data: new Float32Array(0), rows: 0, dim };
   const out = new Float32Array(rows * dim);
   const leftPad = padStart ? Math.floor((lfrWindow - 1) / 2) : 0;

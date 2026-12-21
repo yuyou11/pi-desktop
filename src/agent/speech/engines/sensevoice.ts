@@ -1,13 +1,6 @@
 import { join } from 'node:path';
 import * as ort from 'onnxruntime-node';
-import {
-  LFR_SHIFT,
-  LFR_WINDOW,
-  applyLfr,
-  computeFbank,
-  loadSenseVoiceTokens,
-  parseCmvn,
-} from '../features';
+import { LFR_SHIFT, LFR_WINDOW, applyLfr, computeFbank, loadSenseVoiceTokens, parseCmvn } from '../features';
 import { floatData, requireTensor, type SpeechEngine } from './types';
 
 const LANGUAGE_IDS: Record<string, number> = { auto: 0, zh: 3, en: 4, yue: 7, ja: 11, ko: 12 };
@@ -73,10 +66,6 @@ export class SenseVoiceEngine implements SpeechEngine {
       if ((token.startsWith('<|') && token.endsWith('|>')) || (token.startsWith('<') && token.endsWith('>'))) continue;
       pieces.push(token);
     }
-    return pieces
-      .join('')
-      .replace(/▁/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    return pieces.join('').replace(/▁/g, ' ').replace(/\s+/g, ' ').trim();
   }
 }
