@@ -68,6 +68,7 @@ import {
   TextItem,
   UserItem,
 } from './Items';
+import { footCopyTexts } from './foot-copy';
 
 /** Keep the inline summary compact while allowing the user to inspect every file in place. */
 const MAX_INLINE_CHANGED_FILES = 5;
@@ -107,17 +108,16 @@ interface TranscriptLayout {
 function buildStructure(items: Item[]): TranscriptStructure {
   const links = quoteLinks(items);
   const collapse = collapsedItems(items);
+  const copyTexts = footCopyTexts(items);
   const rows: TranscriptRow[] = [];
   const rowByItemIndex: number[] = items.map(() => -1);
   const feet = new Map<string, TranscriptFootInfo>();
-  let lastText: string | undefined;
   let pendingFeet: string[] = [];
   items.forEach((item, index) => {
     if (item.kind === 'foot') {
-      feet.set(item.key, { prevText: lastText });
+      const prevText = copyTexts.get(item.key);
+      feet.set(item.key, prevText ? { prevText } : {});
       pendingFeet.push(item.key);
-    } else if (item.kind === 'text') {
-      lastText = item.text;
     } else if (item.kind === 'user') {
       for (const key of pendingFeet) feet.get(key)!.forkAt = item.entryId;
       pendingFeet = [];
@@ -382,39 +382,14 @@ function StatusLine({ s }: { s: SessionView }) {
     const t = setInterval(() => tick((n) => n + 1), 500);
     return () => clearInterval(t);
   }, [s.running]);
-  const tasks = runningTasks(s).length;
   const elapsed = Date.now() - s.t0;
   if (s.setup) return null; // the start-up card says what is happening
-  // Between turns, background tasks keep going: say so instead of showing a sleeping spark.
-  if (!s.running && !s.compacting && !tasks) return s.items.length ? <span className="spark opacity-60" /> : null;
-  if (!s.running && !s.compacting) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="spark opacity-60" />
-        <button
-          className="rounded-md bg-info/15 px-1.5 py-0.5 text-info hover:bg-info/25"
-          title={t('transcript.showTasks')}
-          onClick={() => togglePanel(s.meta.id, 'tasks', true)}
-        >
-          {t(tasks > 1 ? 'transcript.runningTasks' : 'transcript.runningTask', { n: tasks })}
-        </button>
-      </div>
-    );
-  }
+  if (!s.running && !s.compacting) return s.items.length ? <span className="spark opacity-60" /> : null;
   return (
     <div className="flex min-w-0 items-center gap-2 overflow-hidden text-sm whitespace-nowrap text-muted-foreground">
       <span className="spark spin shrink-0" />
       {s.running && (
         <span className="shrink-0">{t('transcript.tokens', { dur: fmtDur(elapsed), tokens: fmtTok(s.tokens) })}</span>
-      )}
-      {tasks > 0 && (
-        <button
-          className="shrink-0 rounded-md bg-info/15 px-1.5 py-0.5 text-info hover:bg-info/25"
-          title={t('transcript.showTasks')}
-          onClick={() => togglePanel(s.meta.id, 'tasks', true)}
-        >
-          {t(tasks > 1 ? 'transcript.runningTasks' : 'transcript.runningTask', { n: tasks })}
-        </button>
       )}
       <span className="min-w-0 flex-1 truncate">
         {s.waiting
@@ -423,6 +398,31 @@ function StatusLine({ s }: { s: SessionView }) {
             ? t('status.compacting')
             : s.statusText || t('status.thinking')}
       </span>
+    </div>
+  );
+}
+
+/** Background tasks that outlive the turn: a capsule docked above the composer, outside the scroll surface. */
+export function TaskDock({ sid }: { sid: string }) {
+  const t = useT();
+  const tasks = useApp((st) => {
+    const s = st.sessions[sid];
+    return s ? runningTasks(s).length : 0;
+  });
+  if (!tasks) return null;
+  return (
+    <div className="mx-auto w-full max-w-[786px] shrink-0 px-6 pb-2">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="spark opacity-60" />
+        <button
+          type="button"
+          className="rounded-md bg-info/15 px-1.5 py-0.5 text-info hover:bg-info/25"
+          title={t('transcript.showTasks')}
+          onClick={() => togglePanel(sid, 'tasks', true)}
+        >
+          {t(tasks > 1 ? 'transcript.runningTasks' : 'transcript.runningTask', { n: tasks })}
+        </button>
+      </div>
     </div>
   );
 }
@@ -1193,7 +1193,8 @@ export function Transcript({ s }: { s: SessionView }) {
         const base = rowKey(item, currentLayout.width, currentLayout.theme);
         const recorded = measuredRef.current.get(key);
         if (recorded && recorded.item === item && recorded.base === base) continue;
-        const measured = node.getBoundingClientRect().height;
+        const rect = node.getBoundingClientRect();
+        const measured = rect.height;
         measuredRef.current.set(key, { item, base });
         const previous = currentLayout.heights[rowIndex];
         if (previous === undefined || Math.abs(measured - previous) < 0.5) continue;
@@ -1201,7 +1202,10 @@ export function Transcript({ s }: { s: SessionView }) {
         currentLayout.heights[rowIndex] = measured;
         currentLayout.offsetsFrom = Math.min(currentLayout.offsetsFrom, rowIndex + 1);
         heightChanged = true;
-        if (node.getBoundingClientRect().top < viewTop) el.scrollTop += measured - previous;
+        // Only a row entirely above the viewport shifts the content below it. A row pinned at the
+        // top edge (a streaming answer) or straddling it grows in place: compensating there would
+        // drag the view along with every new line instead of keeping the row's top steady.
+        if (rect.bottom <= viewTop) el.scrollTop += measured - previous;
       }
       if (heightChanged) {
         // A measurement can move the scroll position under a reader who is not following the bottom.
@@ -1246,7 +1250,8 @@ export function Transcript({ s }: { s: SessionView }) {
     const movedUp = el.scrollTop < last.current.top && el.scrollHeight >= last.current.height;
     const userScroll = hasUserScrollIntent(el);
     const gap = gapToBottom(el);
-    const stoppedAtTop = !userScroll && stoppedAnswer.current === liveAnswerKey(itemsRef.current);
+    const stoppedAtTop =
+      !userScroll && stoppedAnswer.current !== null && stoppedAnswer.current === liveAnswerKey(itemsRef.current);
     last.current = { top: el.scrollTop, height: el.scrollHeight };
     if (jumping.current || restoring.current) return;
     // Going up lets go of the bottom at once; only coming back down to it follows again.

@@ -17,7 +17,7 @@ import { ContextCards } from '@/components/composer/ContextCards';
 import { CodeComposer, WorkComposer } from '@/components/composer/Composers';
 import { copyText } from '@/components/common/Copy';
 import { InlineEdit } from '@/components/common/InlineEdit';
-import { AskDock, Transcript } from '@/components/thread/Transcript';
+import { AskDock, TaskDock, Transcript } from '@/components/thread/Transcript';
 import { BrowserTaskDock, useBrowserTaskApproval } from '@/components/workspace/BrowserTaskPane';
 import { IconBtn } from '@/components/workspace/PanelToolbar';
 import {
@@ -674,6 +674,7 @@ function Thread({ sid }: { sid: string }) {
       <TranscriptSession sid={sid} />
       <AskDockSession sid={sid} />
       <BrowserTaskDock sid={sid} approval={browserApproval} />
+      <TaskDock sid={sid} />
       <CodeComposer />
     </div>
   );

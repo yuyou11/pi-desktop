@@ -1,6 +1,5 @@
 import {
   KB_DTYPE,
-  KB_EMBED_BATCH,
   KB_MAX_TOKENS,
   KB_MODEL_ID,
   KB_QUERY_INSTRUCTION,
@@ -8,6 +7,7 @@ import {
   kbModelCacheRoot,
   kbModelDir,
 } from './constants';
+import { planEmbedBatches } from './embed-batching';
 import { ensureModel, type DownloadProgress } from './model';
 
 /**
@@ -78,16 +78,19 @@ export async function embedDocuments(dataDir: string, texts: string[], opts: Emb
   if (texts.length === 0) return new Float32Array(0);
   const runtime = await getEmbedder(dataDir, opts);
   const results = new Float32Array(texts.length * KB_VECTOR_DIM);
-  for (let start = 0; start < texts.length; start += KB_EMBED_BATCH) {
+  // The tokenizer is only loaded here, so plan the batches by token count:
+  // long chunks run fewer per pass while short ones can share one.
+  const tokenCounts = texts.map((text) => runtime.tokenizer.encode(text).length);
+  for (const { start, end } of planEmbedBatches(tokenCounts)) {
     if (opts.signal?.aborted) throw new Error('aborted');
-    const batch = texts.slice(start, start + KB_EMBED_BATCH);
+    const batch = texts.slice(start, end);
     const inputs = runtime.tokenizer(batch, { padding: true, truncation: true, max_length: KB_MAX_TOKENS });
     const { last_hidden_state } = await runtime.model(inputs);
     const pooled = poolLastToken(last_hidden_state, inputs.attention_mask);
     const stride = pooled.length / batch.length;
     if (stride !== KB_VECTOR_DIM) throw new Error(`Embedding has ${stride} dimensions, expected ${KB_VECTOR_DIM}`);
     results.set(pooled, start * KB_VECTOR_DIM);
-    opts.onBatch?.(Math.min(start + batch.length, texts.length), texts.length);
+    opts.onBatch?.(end, texts.length);
     await yieldToLoop();
   }
   return results;

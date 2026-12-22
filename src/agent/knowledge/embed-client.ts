@@ -202,11 +202,11 @@ class WorkerEmbedder implements Embedder {
       this.child = null;
       this.failAll(err);
     });
-    child.on('exit', (code) => {
+    child.on('exit', (code, signal) => {
       if (this.child !== child) return;
       this.child = null;
       const detail = this.lastStderr.trim() ? `: ${this.lastStderr.trim()}` : '';
-      this.failAll(new Error(`Embedding worker exited (${code ?? 'signal'})${detail}`));
+      this.failAll(new Error(`Embedding worker exited (${signal ?? `code ${code ?? 'unknown'}`})${detail}`));
     });
     return child;
   }

@@ -1145,7 +1145,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         pi.sendMessage(
           {
             customType: TASK_NOTIFICATION_TYPE,
-            details: { ...task, resumesAgent },
+            details: { ...task, id, resumesAgent },
             display: true,
             content: `<task-notification id="${id}" status="${task.state}">\n${summary}\n${body}\n</task-notification>`,
           },
@@ -1161,7 +1161,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         pi.sendMessage(
           {
             customType: TASK_NOTIFICATION_TYPE,
-            details: { ...task, resumesAgent: true },
+            details: { ...task, id, resumesAgent: true },
             display: true,
             content: `<task-notification id="${id}" status="${task.state}">\n${summary}\n${body}\n</task-notification>`,
           },

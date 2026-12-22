@@ -6,6 +6,8 @@ import type { TaskUpdate } from './protocol';
 export const TASK_NOTIFICATION_TYPE = 'pi-desktop-task-notification';
 
 export interface TaskNotification {
+  /** Background task id; lets a later notification settle an earlier reminder. */
+  id?: string;
   title: string;
   state: TaskUpdate['state'];
 }
@@ -14,7 +16,16 @@ export function taskNotification(raw: unknown): TaskNotification | undefined {
   if (!raw || typeof raw !== 'object' || !('title' in raw) || typeof raw.title !== 'string' || !('state' in raw))
     return;
   if (raw.state === 'running' || raw.state === 'done' || raw.state === 'err' || raw.state === 'stopped')
-    return { title: raw.title, state: raw.state };
+    return {
+      ...('id' in raw && typeof raw.id === 'string' && raw.id ? { id: raw.id } : {}),
+      title: raw.title,
+      state: raw.state,
+    };
+}
+
+/** Older notifications only carry the task id in the model-facing envelope. */
+export function taskNotificationId(content: string): string | undefined {
+  return /^<task-notification\b[^>]*\bid="([^"]+)"/.exec(content)?.[1] || undefined;
 }
 
 export function taskNotificationText(content: string): string {

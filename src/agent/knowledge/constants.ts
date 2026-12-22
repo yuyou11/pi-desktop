@@ -31,10 +31,16 @@ export const KB_DOWNLOAD_CONNECTIONS = 4;
 /** Files below this size are fetched with a single request. */
 export const KB_MULTIPART_MIN_BYTES = 8 * 1024 * 1024;
 
-/** Embedding batch: Qwen3 handles 16 chunks per forward pass comfortably on CPU. */
-export const KB_EMBED_BATCH = 16;
 /** Context the tokenizer keeps; longer chunks are truncated. */
 export const KB_MAX_TOKENS = 1024;
+/** Most chunks one embedding batch may hold; short chunks pack up to this cap. */
+export const KB_EMBED_BATCH = 16;
+/**
+ * Padded tokens (batch size × longest sequence) one embedding forward pass may process.
+ * 4 × 1024 tokens keeps the measured peak around 4 GB; 8+ full chunks can exhaust memory
+ * and crash onnxruntime with SIGTRAP.
+ */
+export const KB_EMBED_TOKEN_BUDGET = KB_MAX_TOKENS * 4;
 /** A text source bigger than this is skipped (PDFs and DOCX have their own cap). */
 export const KB_MAX_TEXT_BYTES = 500_000;
 /** Extracted documents are capped too, so one huge PDF cannot exhaust memory. */

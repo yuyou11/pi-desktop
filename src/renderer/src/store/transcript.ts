@@ -16,7 +16,12 @@ import type {
   UiRequest,
 } from '@shared/protocol';
 import { decodePeerMessage, peerMessageBody, queuedPeerMessages, SEND_MESSAGE_TOOL } from '@shared/peer-message';
-import { TASK_NOTIFICATION_TYPE, taskNotification, taskNotificationText } from '@shared/task-message';
+import {
+  TASK_NOTIFICATION_TYPE,
+  taskNotification,
+  taskNotificationId,
+  taskNotificationText,
+} from '@shared/task-message';
 import { TODO_ENTRY_TYPE, TODO_STATUSES } from '@shared/todo-message';
 import { decodePrEvent } from '@shared/pr-event';
 import { isPresentedFile, type PresentedFile } from '@shared/presented';
@@ -1030,19 +1035,32 @@ function appendCustomMessage(s: SessionView, m: AgentMessage, view: ViewMode) {
   if (m.customType === TODO_ENTRY_TYPE) applyTodos(s, m.details?.todos, view);
   else {
     const item = customItem(m);
-    if (item) push(s, item, view);
+    if (!item) return;
+    if (item.kind === 'taskEvent' && item.task?.id && item.task.state !== 'running') {
+      // A reminder may still be showing as running when the task finishes; settle it so it
+      // stops spinning (and says what actually happened) instead of staying stale forever.
+      for (const prior of s.items) {
+        if (prior.kind === 'taskEvent' && prior.task?.id === item.task.id && prior.task.state === 'running')
+          prior.task = { ...prior.task, state: item.task.state };
+      }
+    }
+    push(s, item, view);
   }
 }
 
 /** A handoff shows a single line; its full text is for the model, not the reader. */
 function customItem(m: AgentMessage): Item | null {
-  if (m.customType === TASK_NOTIFICATION_TYPE)
+  if (m.customType === TASK_NOTIFICATION_TYPE) {
+    const content = textOf(m.content);
+    const task = taskNotification(m.details);
+    const id = task?.id ?? taskNotificationId(content);
     return {
       kind: 'taskEvent',
       key: newKey(),
-      text: taskNotificationText(textOf(m.content)),
-      task: taskNotification(m.details),
+      text: taskNotificationText(content),
+      task: task ? { ...task, ...(id ? { id } : {}) } : undefined,
     };
+  }
   if (!m.display) return null;
   if (m.customType !== HANDOFF_CUSTOM_TYPE) return { kind: 'note', key: newKey(), text: textOf(m.content) };
   const d = (m.details ?? {}) as Partial<HandoffDetails>;
