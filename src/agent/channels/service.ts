@@ -22,6 +22,7 @@ import {
   type HostEvent,
   type SessionKind,
   type SessionSummary,
+  type StreamingBehavior,
   type UiRequest,
   type UiResponse,
 } from '@shared/protocol';
@@ -31,6 +32,7 @@ import {
   clip,
   DEFAULT_SESSION_LIST_LIMIT,
   displayText,
+  formatMcpServers,
   formatPending,
   formatPermissions,
   formatPersonas,
@@ -54,21 +56,19 @@ const BINDINGS_KEY = 'channelSessions';
 /** Per-chat preferences: the folder `/new` runs in, and the card `/new` adopts. */
 const WORKPLACES_KEY = 'channelWorkplaces';
 const PERSONAS_KEY = 'channelPersonas';
-/** Which channel each chat writes from, so a new channel default can replace that chat's `/workplace` choice. */
+/** Which channel each chat writes from, so a new channel default can replace that chat's `/workspace` choice. */
 const CHAT_CHANNELS_KEY = 'channelChats';
 /**
  * WeChat ClawBot only accepts a reply within 24 hours of the user's message ("当你发消息后，微信 ClawBot
  * 仅接收 OpenClaw 在 24 小时内的回复"). A later send is dropped rather than bounced at the gateway.
  */
 const WEIXIN_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
-/** How long one prompt may run before the chat is told it is still going. */
-const TURN_TIMEOUT_MS = 15 * 60_000;
 const TURN_POLL_MS = 800;
 /** How long a prompt may take to show up as a running turn before the bridge stops waiting for it. */
 const TURN_START_MS = 8000;
 const MAX_REPLY = 3500;
 /** Commands that must act while a prompt's turn is still being awaited. */
-const IMMEDIATE_COMMANDS = new Set<ChatCommand['kind']>(['answer', 'stop', 'pending', 'status']);
+const IMMEDIATE_COMMANDS = new Set<ChatCommand['kind']>(['answer', 'stop', 'force', 'pending', 'status', 'mcp']);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -90,6 +90,10 @@ export interface Inbound {
   from?: string;
   /** The platform message id a passive reply must quote (QQ needs it). */
   msgId?: string;
+}
+
+interface ChatQueue {
+  tasks: Array<() => Promise<void>>;
 }
 
 /** What the service needs from a channel: send a message, and stop. */
@@ -134,8 +138,9 @@ export class ChannelService {
   /** The ids behind the last numbered `/sessionlist` and `/personalist` per chat, so a number selects what was shown. */
   private readonly lastSessionLists = new Map<string, string[]>();
   private readonly lastPersonaLists = new Map<string, string[]>();
+  private readonly lastMcpLists = new Map<string, string[]>();
   /** One inbound at a time per chat: two prompts racing would both wait on the same turn. */
-  private readonly queues = new Map<string, Promise<void>>();
+  private readonly queues = new Map<string, ChatQueue>();
   /** The last finished assistant text per session, taken from the event stream (the transcript's source). */
   private readonly answers = new Map<string, string>();
   /** Files the model presented during the current turn, sent with the reply when it ends. */
@@ -248,7 +253,7 @@ export class ChannelService {
     const previous = this.config;
     this.config = next;
     this.store.set(CONFIG_KEY, this.config);
-    // A new channel default replaces the `/workplace` choices its own chats made.
+    // A new channel default replaces the `/workspace` choices its own chats made.
     for (const id of CHANNEL_IDS) {
       if (previous[id].workplace !== next[id].workplace) this.forgetChatWorkplaces(id);
     }
@@ -312,7 +317,7 @@ export class ChannelService {
     this.store.set(BINDINGS_KEY, this.bindings);
   }
 
-  /** Work folders then Code projects, deduplicated by path: the list `/workplace` numbers. */
+  /** Work folders then Code projects, deduplicated by path: the list `/workspace` numbers. */
   private workplaces(): WorkplaceListing[] {
     const seen = new Set<string>();
     const items: WorkplaceListing[] = [];
@@ -327,7 +332,7 @@ export class ChannelService {
     return items;
   }
 
-  /** The chat's own `/workplace` choice first, then the channel's default; both must still name a known folder. */
+  /** The chat's own `/workspace` choice first, then the channel's default; both must still name a known folder. */
   private currentWorkplace(chatId: string): WorkplaceListing | undefined {
     const channel = this.chatChannels[chatId];
     return (
@@ -455,6 +460,35 @@ export class ChannelService {
     return this.reply(chatId, [tr('im.persona.set', { name }), ...(id ? [] : [tr('im.persona.pending')])].join('\n'));
   }
 
+  /** The project whose MCP configuration applies to this chat: its workspace, else its bound session's. */
+  private mcpProject(chatId: string): string | null {
+    const workplace = this.currentWorkplace(chatId)?.path;
+    if (workplace) return workplace;
+    const id = this.liveBinding(chatId);
+    return id ? this.hub.meta(id).projectPath : null;
+  }
+
+  private async mcpCommand(chatId: string, target?: string) {
+    const project = this.mcpProject(chatId);
+    const list = this.hub.customize.connectors(project);
+    if (!target) {
+      this.lastMcpLists.set(
+        chatId,
+        list.map((item) => item.name),
+      );
+      return this.reply(chatId, formatMcpServers(list));
+    }
+    const index = /^\d+$/.test(target) ? Number(target) - 1 : -1;
+    const listed = this.lastMcpLists.get(chatId);
+    const name = listed ? listed[index] : list[index]?.name;
+    const connector = index >= 0 && name ? list.find((item) => item.name === name) : undefined;
+    if (!connector) return this.reply(chatId, tr('im.mcp.unknown', { target }));
+    const enabled = !connector.enabled;
+    await this.hub.customize.setConnectorEnabled(connector.name, connector.scope, enabled, project);
+    this.hub.resourceChanged('customize');
+    return this.reply(chatId, tr(enabled ? 'im.mcp.toggledOn' : 'im.mcp.toggledOff', { name: connector.name }));
+  }
+
   private setRuntime(id: ChannelId, next: ChannelRuntime) {
     this.runtime = { ...this.runtime, [id]: next };
     this.hub.resourceChanged('channels');
@@ -559,7 +593,7 @@ export class ChannelService {
   }
 
   /** One inbound message, whatever channel produced it. Serialised per chat: a second message waits for
-   * the first turn to be answered. */
+   * the first turn to be answered; `/force` can put a message at the front of that queue. */
   deliver(message: Inbound) {
     const channel = message.channel ?? 'telegram';
     if (this.chatChannels[message.chatId] !== channel) {
@@ -572,14 +606,60 @@ export class ChannelService {
       this.handle({ ...message, channel }).catch(async (error) => {
         await this.reply(message.chatId, tr('im.error.generic', { error: String(error?.message ?? error) }));
       });
-    // Confirmation answers, stop and status have to get through while the prompt deliver is still waiting.
-    if (IMMEDIATE_COMMANDS.has(parseCommand(message.text).kind)) return run();
-    const previous = this.queues.get(message.chatId) ?? Promise.resolve();
-    const next = previous.then(run).finally(() => {
-      if (this.queues.get(message.chatId) === next) this.queues.delete(message.chatId);
+    const kind = parseCommand(message.text).kind;
+    // Confirmation answers, stop, force and status have to get through while a prompt is still waiting.
+    if (IMMEDIATE_COMMANDS.has(kind)) return run();
+    return this.enqueue(message.chatId, run, kind === 'prompt');
+  }
+
+  private enqueue(chatId: string, run: () => Promise<void>, acknowledge: boolean): Promise<void> {
+    const queue = this.queues.get(chatId);
+    if (!queue) {
+      const next: ChatQueue = { tasks: [] };
+      this.queues.set(chatId, next);
+      return this.drain(chatId, next, run);
+    }
+    if (acknowledge) void this.reply(chatId, tr('im.queued'));
+    return new Promise<void>((resolve) => {
+      queue.tasks.push(async () => {
+        try {
+          await run();
+        } finally {
+          resolve();
+        }
+      });
     });
-    this.queues.set(message.chatId, next);
-    return next;
+  }
+
+  /** Put one job ahead of the messages already waiting in the chat's queue. */
+  private enqueueFront(chatId: string, run: () => Promise<void>): Promise<void> {
+    const queue = this.queues.get(chatId);
+    if (!queue) {
+      const next: ChatQueue = { tasks: [] };
+      this.queues.set(chatId, next);
+      return this.drain(chatId, next, run);
+    }
+    return new Promise<void>((resolve) => {
+      queue.tasks.unshift(async () => {
+        try {
+          await run();
+        } finally {
+          resolve();
+        }
+      });
+    });
+  }
+
+  private async drain(chatId: string, queue: ChatQueue, first: () => Promise<void>) {
+    let job: (() => Promise<void>) | undefined = first;
+    try {
+      while (job) {
+        await job();
+        job = queue.tasks.shift();
+      }
+    } finally {
+      if (this.queues.get(chatId) === queue) this.queues.delete(chatId);
+    }
   }
 
   private async reply(chatId: string, text: string) {
@@ -703,6 +783,8 @@ export class ChannelService {
           formatPersonas(cards, id ? (this.hub.meta(id).personaId ?? null) : null, this.chatPersonas[chatId] ?? null),
         );
       }
+      case 'mcp':
+        return this.mcpCommand(chatId, command.target);
       case 'new': {
         const meta = await this.createChatSession(chatId, command.title);
         if (!meta) return;
@@ -717,6 +799,18 @@ export class ChannelService {
         this.hub.abort(id);
         return this.reply(chatId, tr('im.stop.ok'));
       }
+      case 'force': {
+        if (!command.text) return this.reply(chatId, tr('im.force.empty'));
+        const text = command.text;
+        const id = this.liveBinding(chatId);
+        if (!id) return this.promptOrCreate(chatId, text, 'steer');
+        // A running turn takes it at the next step boundary (pi steer), before the full turn ends.
+        if (this.active.has(id) || this.hub.isRunning(id)) {
+          await this.hub.prompt(id, { text, attachments: [] }, 'steer', 'user');
+          return;
+        }
+        return this.enqueueFront(chatId, () => this.promptOrCreate(chatId, text, 'steer'));
+      }
       case 'pending': {
         const id = this.boundSession(chatId);
         if (!id) return this.reply(chatId, tr('im.noSession'));
@@ -729,13 +823,7 @@ export class ChannelService {
       }
       case 'prompt': {
         if (!command.text) return this.reply(chatId, tr('im.emptyPrompt'));
-        let id = this.liveBinding(chatId);
-        if (!id) {
-          const meta = await this.createChatSession(chatId);
-          if (!meta) return;
-          id = meta.id;
-        }
-        return this.runPrompt(chatId, id, command.text);
+        return this.promptOrCreate(chatId, command.text);
       }
       case 'unknown':
         return this.reply(chatId, tr('im.unknown', { name: command.name }));
@@ -773,6 +861,17 @@ export class ChannelService {
     });
     this.bind(chatId, meta.id);
     return meta;
+  }
+
+  private async promptOrCreate(chatId: string, text: string, behavior: StreamingBehavior = 'followUp') {
+    let id = this.liveBinding(chatId);
+    if (!id) {
+      const meta = await this.createChatSession(chatId);
+      if (!meta) return;
+      id = meta.id;
+    }
+    if (this.active.has(id) || this.hub.isRunning(id)) await this.reply(chatId, tr('im.queued'));
+    return this.runPrompt(chatId, id, text, behavior);
   }
 
   private statusText(id: string | undefined): string {
@@ -824,24 +923,19 @@ export class ChannelService {
     }
   }
 
-  private async runPrompt(chatId: string, id: string, text: string) {
+  private async runPrompt(chatId: string, id: string, text: string, behavior: StreamingBehavior = 'followUp') {
     this.answers.delete(id);
     this.outputs.delete(id);
     this.awaiting.set(id, (this.awaiting.get(id) ?? 0) + 1);
     try {
-      await this.hub.prompt(id, { text, attachments: [] }, 'followUp', 'user');
+      await this.hub.prompt(id, { text, attachments: [] }, behavior, 'user');
       const started = Date.now();
       // `prompt` resolves before the turn is reported as running, so wait for it to show up before
       // waiting for it to end; a slash command that never runs simply falls through.
       while (!this.active.has(id) && !this.hub.isRunning(id) && Date.now() - started < TURN_START_MS)
         await sleep(TURN_POLL_MS / 4);
       let told = '';
-      let reminded = false;
       while (this.active.has(id) || this.hub.isRunning(id)) {
-        if (!reminded && Date.now() - started > TURN_TIMEOUT_MS) {
-          reminded = true;
-          await this.reply(chatId, tr('im.turn.timeout'));
-        }
         const requests = this.waiting.get(id) ?? [];
         const pending = requests.length ? formatPending(requests) : '';
         if (pending && pending !== told) {

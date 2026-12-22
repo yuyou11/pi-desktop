@@ -22,7 +22,7 @@ export interface ChannelConfig {
   token: string;
   /** Chats allowed to command the agent (numeric id, `c2c:<openid>`, `group:<id>` or @username); empty denies everyone. */
   allow: string[];
-  /** Folder a new session from this channel runs in; null leaves it to the chat's `/workplace` or the newest session. */
+  /** Folder a new session from this channel runs in; null leaves it to the chat's `/workspace` or the newest session. */
   workplace: string | null;
 }
 
@@ -84,16 +84,18 @@ export const IM_COMMAND_HELP = [
   { syntax: '/new [title]', description: 'im.cmd.new' },
   { syntax: '/sessionlist [--all] [--limit N]', description: 'im.cmd.sessionlist' },
   { syntax: '/session <number|id>', description: 'im.cmd.session' },
-  { syntax: '/workplace [number|path]', description: 'im.cmd.workplace' },
+  { syntax: '/workspace [number|path]', description: 'im.cmd.workplace' },
   { syntax: '/workplacelist', description: 'im.cmd.workplacelist' },
   { syntax: '/permission [number|id]', description: 'im.cmd.permission' },
   { syntax: '/permissionlist', description: 'im.cmd.permissionlist' },
   { syntax: '/persona [number|id|none]', description: 'im.cmd.persona' },
   { syntax: '/personalist', description: 'im.cmd.personalist' },
+  { syntax: '/mcp [number]', description: 'im.cmd.mcp' },
   { syntax: '/status', description: 'im.cmd.status' },
   { syntax: '/pending', description: 'im.cmd.pending' },
   { syntax: 'yes | no (or /yes | /no)', description: 'im.cmd.answer' },
   { syntax: '/stop', description: 'im.cmd.stop' },
+  { syntax: '/force <message>', description: 'im.cmd.force' },
   { syntax: '/help', description: 'im.cmd.help' },
   { syntax: 'text', description: 'im.cmd.prompt' },
 ] as const satisfies readonly ImCommandHelp[];

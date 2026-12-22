@@ -301,7 +301,7 @@ export function ChannelsSection() {
     }
   }, []);
 
-  // Work folders first, then Code projects, deduplicated: the same order `/workplace` numbers.
+  // Work folders first, then Code projects, deduplicated: the same order `/workspace` numbers.
   const loadWorkplaces = useCallback(async () => {
     try {
       const [projects, folders] = await Promise.all([call('projects:list'), call('work:folders')]);

@@ -5,9 +5,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import configEditing from './skills/pi-desktop-config/SKILL.md?raw';
 import pluginAuthor from './skills/plugin-author/SKILL.md?raw';
 
-const BUILTIN: { dir: string; content: string }[] = [{ dir: 'plugin-author', content: pluginAuthor }];
+const BUILTIN: { dir: string; content: string }[] = [
+  { dir: 'plugin-author', content: pluginAuthor },
+  { dir: 'pi-desktop-config', content: configEditing },
+];
 
 /** Write (or refresh) the built-in skills under `root`; a file that already matches is left alone. */
 export function writeBuiltinSkills(root: string) {

@@ -21,6 +21,7 @@ export type ChatCommand =
   | { kind: 'bind'; session?: string }
   | { kind: 'new'; title?: string }
   | { kind: 'stop' }
+  | { kind: 'force'; text?: string }
   | { kind: 'pending' }
   | { kind: 'answer'; approve: boolean }
   | { kind: 'workplace'; target?: string }
@@ -29,6 +30,7 @@ export type ChatCommand =
   | { kind: 'permissions' }
   | { kind: 'persona'; target?: string }
   | { kind: 'personas' }
+  | { kind: 'mcp'; target?: string }
   | { kind: 'usage'; name: string }
   | { kind: 'prompt'; text: string }
   | { kind: 'unknown'; name: string };
@@ -157,6 +159,8 @@ export function parseCommand(raw: string): ChatCommand {
     case 'stop':
     case 'cancel':
       return { kind: 'stop' };
+    case 'force':
+      return { kind: 'force', ...(rest ? { text: rest } : {}) };
     case 'pending':
       return { kind: 'pending' };
     case 'yes':
@@ -171,7 +175,6 @@ export function parseCommand(raw: string): ChatCommand {
     case 'prompt':
     case 'ask':
       return rest ? { kind: 'prompt', text: rest } : { kind: 'unknown', name };
-    case 'workplace':
     case 'workspace':
     case 'ws':
       return { kind: 'workplace', ...(rest ? { target: rest } : {}) };
@@ -191,6 +194,8 @@ export function parseCommand(raw: string): ChatCommand {
     case 'personalist':
     case 'personas':
       return { kind: 'personas' };
+    case 'mcp':
+      return { kind: 'mcp', ...(rest ? { target: rest } : {}) };
     default:
       return { kind: 'unknown', name };
   }
@@ -288,6 +293,21 @@ export function formatWorkplaces(items: readonly WorkplaceListing[], currentPath
     return `${index + 1}. ${displayText(item.path)} · ${kind}${current}`;
   });
   return [tr('im.workplaces.header', { count: items.length }), ...lines, '', tr('im.workplaces.hint')].join('\n');
+}
+
+export interface McpListing {
+  name: string;
+  enabled: boolean;
+}
+
+/** Numbered MCP servers, each with its current on/off state for `/mcp N`. */
+export function formatMcpServers(items: readonly McpListing[]): string {
+  if (!items.length) return tr('im.mcp.empty');
+  const lines = items.map((item, index) => {
+    const state = tr(item.enabled ? 'im.mcp.on' : 'im.mcp.off');
+    return `${index + 1}. ${displayText(item.name)} — ${state}`;
+  });
+  return [tr('im.mcp.header'), ...lines].join('\n');
 }
 
 export function formatPermissions(current: PermissionMode | null): string {

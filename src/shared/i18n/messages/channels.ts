@@ -74,8 +74,8 @@ export const channels = defineMessages({
   },
   'im.workplace': { en: 'Workspace', zh: '工作区' },
   'im.workplace.hint': {
-    en: 'New sessions from this channel start here; /workplace in a chat overrides it.',
-    zh: '这个通道新建的会话默认用这个目录；聊天里 /workplace 可以再改。',
+    en: 'New sessions from this channel start here; /workspace in a chat overrides it.',
+    zh: '这个通道新建的会话默认用这个目录；聊天里 /workspace 可以再改。',
   },
   'im.workplace.none': { en: 'Not set', zh: '未指定' },
   'im.workplace.missing': { en: 'no longer listed', zh: '已不在列表' },
@@ -101,6 +101,10 @@ export const channels = defineMessages({
   'im.cmd.permissionlist': { en: 'List permission modes', zh: '列出权限档位' },
   'im.cmd.persona': { en: 'Show or switch the persona card', zh: '查看或切换人格卡片' },
   'im.cmd.personalist': { en: 'List persona cards', zh: '列出人格卡片' },
+  'im.cmd.mcp': {
+    en: 'List MCP servers; with a number, toggle it on or off',
+    zh: '列出 MCP 服务；带序号时切换开关',
+  },
   'im.cmd.status': { en: 'Show the bound session', zh: '查看当前会话状态' },
   'im.cmd.pending': { en: 'Show what waits for approval', zh: '查看待确认的请求' },
   'im.cmd.answer': {
@@ -108,6 +112,10 @@ export const channels = defineMessages({
     zh: '同意或拒绝第一个待确认请求（直接回复 yes/no 或 确认/同意/批准/拒绝）',
   },
   'im.cmd.stop': { en: 'Stop the running turn', zh: '停止当前回合' },
+  'im.cmd.force': {
+    en: 'Send after the current thinking or command ends',
+    zh: '等当前思考或命令结束后发送',
+  },
   'im.cmd.help': { en: 'Show this help', zh: '显示本帮助' },
   'im.cmd.prompt': { en: 'Send to the bound session', zh: '发给当前会话' },
   'im.denied': {
@@ -144,8 +152,8 @@ export const channels = defineMessages({
     zh: '还没有 Work 文件夹或 Code 项目，先在项目页添加。',
   },
   'im.workplaces.hint': {
-    en: 'Switch: /workplace <number|path>. /new and /sessionlist follow it.',
-    zh: '切换：/workplace <序号|路径>。/new 和 /sessionlist 会跟随它。',
+    en: 'Switch: /workspace <number|path>. /new and /sessionlist follow it.',
+    zh: '切换：/workspace <序号|路径>。/new 和 /sessionlist 会跟随它。',
   },
   'im.workplace.kind.work': { en: 'Work folder', zh: 'Work 文件夹' },
   'im.workplace.kind.code': { en: 'Code project', zh: 'Code 项目' },
@@ -191,11 +199,26 @@ export const channels = defineMessages({
     en: 'No persona matches "{target}". Send /personalist.',
     zh: '没有匹配 "{target}" 的人格，发 /personalist 看看。',
   },
+  'im.mcp.header': { en: 'MCP servers (toggle: /mcp <number>):', zh: 'MCP 服务（切换：/mcp <序号>）：' },
+  'im.mcp.empty': { en: 'No MCP servers configured.', zh: '还没有配置 MCP 服务。' },
+  'im.mcp.on': { en: 'enabled', zh: '已开启' },
+  'im.mcp.off': { en: 'disabled', zh: '已关闭' },
+  'im.mcp.toggledOn': { en: 'Enabled MCP server {name}.', zh: '已开启 MCP 服务 {name}。' },
+  'im.mcp.toggledOff': { en: 'Disabled MCP server {name}.', zh: '已关闭 MCP 服务 {name}。' },
+  'im.mcp.unknown': {
+    en: 'No MCP server matches "{target}". Send /mcp to see the list.',
+    zh: '没有匹配 "{target}" 的 MCP 服务，发 /mcp 看看列表。',
+  },
   'im.new.ok': {
     en: 'Created {title} ({id}). Send a message to prompt it.',
     zh: '已新建 {title}（{id}）。直接发消息就能用。',
   },
   'im.stop.ok': { en: 'Stopped the running turn.', zh: '已停止当前回合。' },
+  'im.force.empty': { en: 'Send the message to prioritize after /force.', zh: '/force 后面要跟要插队的内容。' },
+  'im.queued': {
+    en: 'Still thinking — this message is queued.',
+    zh: '正在思考中，该提交已排队。',
+  },
   'im.pending.header': { en: 'Waiting for you:', zh: '在等你确认：' },
   'im.pending.none': { en: 'Nothing is waiting for approval.', zh: '没有待确认的请求。' },
   'im.pending.hint': {
@@ -225,10 +248,6 @@ export const channels = defineMessages({
   'im.status.tokens': { en: 'tokens in {input} / out {output}', zh: 'token 输入 {input} / 输出 {output}' },
   'im.emptyPrompt': { en: 'Send some text after /p.', zh: '/p 后面要跟内容。' },
   'im.unknown': { en: 'Unknown command /{name}. Send /help.', zh: '未知命令 /{name}，发 /help 看看。' },
-  'im.turn.timeout': {
-    en: 'The turn is still running after 15 minutes; it keeps going in the session.',
-    zh: '这一轮跑超过 15 分钟了，会话里它还在继续。',
-  },
   'im.reply.empty': { en: '(the turn finished without a text answer)', zh: '（这一轮结束了，没有文字回复）' },
   'im.file.unsupported': {
     en: 'This channel cannot send files: {name}',

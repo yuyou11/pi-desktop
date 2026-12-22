@@ -77,6 +77,9 @@ describe('built-in skills', () => {
     const written = fs.readFileSync(file, 'utf8');
     expect(written.startsWith('---\nname: plugin-author\n')).toBe(true);
     expect(written).toContain('pidesk_plugin_create');
+    const config = fs.readFileSync(path.join(root, 'pi-desktop-config', 'SKILL.md'), 'utf8');
+    expect(config.startsWith('---\nname: pi-desktop-config\n')).toBe(true);
+    expect(config).toContain('mcp.json');
 
     fs.writeFileSync(file, 'old copy');
     writeBuiltinSkills(root);

@@ -10,6 +10,7 @@ import { messageFromDispatch, parseQQCredentials, splitContent } from '../src/ag
 import { readMessage, readStatus, splitText, WeixinChannel } from '../src/agent/channels/weixin';
 import {
   clip,
+  formatMcpServers,
   formatPending,
   formatPermissions,
   formatPersonas,
@@ -35,6 +36,10 @@ describe('parseCommand', () => {
     expect(parseCommand('/new 重构')).toEqual({ kind: 'new', title: '重构' });
     expect(parseCommand('/new')).toEqual({ kind: 'new' });
     expect(parseCommand('/p 解释这个报错')).toEqual({ kind: 'prompt', text: '解释这个报错' });
+    expect(parseCommand('/force')).toEqual({ kind: 'force' });
+    expect(parseCommand('/force 停止当前任务')).toEqual({ kind: 'force', text: '停止当前任务' });
+    expect(parseCommand('/mcp')).toEqual({ kind: 'mcp' });
+    expect(parseCommand('/mcp 2')).toEqual({ kind: 'mcp', target: '2' });
   });
 
   it('reads the session list flags and rejects a bad limit', () => {
@@ -45,11 +50,11 @@ describe('parseCommand', () => {
     expect(parseCommand('/sessionlist --limit x')).toEqual({ kind: 'usage', name: 'sessionlist' });
   });
 
-  it('parses workplace, permission and persona commands with their aliases', () => {
+  it('parses workspace, permission and persona commands with their aliases', () => {
     expect(parseCommand('/session abc')).toEqual({ kind: 'bind', session: 'abc' });
     expect(parseCommand('/session')).toEqual({ kind: 'bind' });
-    expect(parseCommand('/workplace')).toEqual({ kind: 'workplace' });
-    expect(parseCommand('/workplace 2')).toEqual({ kind: 'workplace', target: '2' });
+    expect(parseCommand('/workspace')).toEqual({ kind: 'workplace' });
+    expect(parseCommand('/workspace 2')).toEqual({ kind: 'workplace', target: '2' });
     expect(parseCommand('/workspace /tmp/work')).toEqual({ kind: 'workplace', target: '/tmp/work' });
     expect(parseCommand('/ws 1')).toEqual({ kind: 'workplace', target: '1' });
     expect(parseCommand('/workplacelist')).toEqual({ kind: 'workplaces' });
@@ -196,9 +201,18 @@ describe('replies', () => {
 
   it('lists the control commands in /help', () => {
     const text = helpText();
-    for (const command of ['/sessionlist', '/workplace', '/permission', '/persona', '/personalist']) {
+    for (const command of ['/sessionlist', '/workspace', '/permission', '/persona', '/personalist', '/force', '/mcp']) {
       expect(text).toContain(command);
     }
+  });
+
+  it('lists MCP servers with their sequence numbers and enabled state', () => {
+    const text = formatMcpServers([
+      { name: 'github', enabled: true },
+      { name: 'filesystem', enabled: false },
+    ]);
+    expect(text.split('\n').slice(1)).toEqual(['1. github — enabled', '2. filesystem — disabled']);
+    expect(formatMcpServers([])).toBe('No MCP servers configured.');
   });
 
   it('keeps one reply short', () => {
@@ -274,11 +288,14 @@ const PERSONA_CARDS = [
 describe('ChannelService', () => {
   let dir: string;
   let prompts: { id: string; text: string }[];
+  let promptBehaviors: string[];
   let aborted: string[];
   let replies: string[];
   let modes: [string, string][];
   let personaUpdates: [string, string | null | undefined][];
   let created: Record<string, unknown>[];
+  let mcpServers: { name: string; scope: 'user' | 'project'; enabled: boolean }[];
+  let mcpToggles: { name: string; scope: 'user' | 'project'; enabled: boolean; project: string | null }[];
   let pending: UiRequest[];
   let responses: { id: string; requestId: string; response: UiResponse }[];
   let running: boolean;
@@ -324,9 +341,13 @@ describe('ChannelService', () => {
         if (index >= 0) pending.splice(index, 1);
         if (simulateRunning) running = false;
       },
-      abort: (id: string) => void aborted.push(id),
-      prompt: async (id: string, payload: { text: string }) => {
+      abort: (id: string) => {
+        aborted.push(id);
+        if (simulateRunning) running = false;
+      },
+      prompt: async (id: string, payload: { text: string }, behavior?: string) => {
         prompts.push({ id, text: payload.text });
+        promptBehaviors.push(behavior ?? '');
         if (simulateRunning) running = true;
       },
       listModels: async () => ({ models: [{ provider: 'demo', id: 'model' }], defaultModel: 'demo/model' }),
@@ -346,6 +367,20 @@ describe('ChannelService', () => {
       projects: {
         workFolders: () => [{ path: '/work/a', name: 'Work A' }],
         projects: () => [{ path: '/code/b', name: 'Code B' }],
+      },
+      customize: {
+        connectors: (_project: string | null) => mcpServers.map((item) => ({ ...item })),
+        setConnectorEnabled: async (
+          name: string,
+          scope: 'user' | 'project',
+          enabled: boolean,
+          project: string | null,
+        ) => {
+          mcpToggles.push({ name, scope, enabled, project });
+          const item = mcpServers.find((server) => server.name === name && server.scope === scope);
+          if (item) item.enabled = enabled;
+          return {};
+        },
       },
       personas: {
         list: () => PERSONA_CARDS,
@@ -372,11 +407,17 @@ describe('ChannelService', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-'));
     prompts = [];
+    promptBehaviors = [];
     aborted = [];
     replies = [];
     modes = [];
     personaUpdates = [];
     created = [];
+    mcpServers = [
+      { name: 'github', scope: 'user', enabled: true },
+      { name: 'filesystem', scope: 'user', enabled: false },
+    ];
+    mcpToggles = [];
     pending = [];
     responses = [];
     running = false;
@@ -531,6 +572,52 @@ describe('ChannelService', () => {
     expect(aborted).toEqual(['session-a']);
   });
 
+  it('answers a queued message as soon as it has to wait behind a running turn', async () => {
+    simulateRunning = true;
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    const first = svc.deliver({ chatId: '42', text: '第一句' });
+    await expect.poll(() => prompts.length).toBe(1);
+    const second = svc.deliver({ chatId: '42', text: '第二句' });
+    await expect.poll(() => replies).toContain('Still thinking — this message is queued.');
+    expect(prompts.map((item) => item.text)).toEqual(['第一句']);
+    simulateRunning = false;
+    running = false;
+    await first;
+    await second;
+    expect(prompts.map((item) => item.text)).toEqual(['第一句', '第二句']);
+  });
+
+  it('requires a message after /force without stopping the current task', async () => {
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '/force' });
+    expect(replies.at(-1)).toBe('Send the message to prioritize after /force.');
+    expect(aborted).toEqual([]);
+  });
+
+  it('sends /force with a message as a steer after the current step, before queued messages', async () => {
+    simulateRunning = true;
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    const first = svc.deliver({ chatId: '42', text: '第一句' });
+    await expect.poll(() => prompts.length).toBe(1);
+    const second = svc.deliver({ chatId: '42', text: '普通排队' });
+    await expect.poll(() => replies).toContain('Still thinking — this message is queued.');
+    const forced = svc.deliver({ chatId: '42', text: '/force 插队消息' });
+    await expect.poll(() => prompts.length).toBe(2);
+    expect(prompts.map((item) => item.text)).toEqual(['第一句', '插队消息']);
+    expect(promptBehaviors).toEqual(['followUp', 'steer']);
+    expect(aborted).toEqual([]);
+    await forced;
+    simulateRunning = false;
+    running = false;
+    await second;
+    await first;
+    expect(prompts.map((item) => item.text)).toEqual(['第一句', '插队消息', '普通排队']);
+    expect(promptBehaviors).toEqual(['followUp', 'steer', 'followUp']);
+  });
+
   it('switches the binding with /use and answers /sessions', async () => {
     const svc = service(['42']);
     await svc.deliver({ chatId: '42', text: '/use session-b' });
@@ -541,7 +628,7 @@ describe('ChannelService', () => {
 
   it('binds by the number shown in the scoped list, and --all crosses workplaces', async () => {
     const svc = service(['42']);
-    await svc.deliver({ chatId: '42', text: '/workplace /work/a' });
+    await svc.deliver({ chatId: '42', text: '/workspace /work/a' });
     await svc.deliver({ chatId: '42', text: '/session 2' });
     expect(replies.at(-1)).toContain('B');
     await svc.deliver({ chatId: '42', text: '/sessionlist' });
@@ -559,7 +646,7 @@ describe('ChannelService', () => {
     await svc.deliver({ chatId: '42', text: '/workplacelist' });
     expect(replies.at(-1)).toContain('/work/a');
     expect(replies.at(-1)).toContain('/code/b');
-    await svc.deliver({ chatId: '42', text: '/workplace 2' });
+    await svc.deliver({ chatId: '42', text: '/workspace 2' });
     expect(replies.at(-1)).toContain('/code/b');
     await svc.deliver({ chatId: '42', text: '/new 干活' });
     expect(created.at(-1)).toMatchObject({
@@ -593,9 +680,25 @@ describe('ChannelService', () => {
     expect(personaUpdates.at(-1)).toEqual(['new-1', null]);
   });
 
+  it('lists MCP servers and toggles the one matching the shown number', async () => {
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '/mcp' });
+    expect(replies.at(-1)).toBe('MCP servers (toggle: /mcp <number>):\n1. github — enabled\n2. filesystem — disabled');
+    await svc.deliver({ chatId: '42', text: '/mcp 2' });
+    expect(replies.at(-1)).toBe('Enabled MCP server filesystem.');
+    expect(mcpToggles).toEqual([{ name: 'filesystem', scope: 'user', enabled: true, project: '/work/a' }]);
+    await svc.deliver({ chatId: '42', text: '/mcp' });
+    expect(replies.at(-1)).toContain('2. filesystem — enabled');
+    await svc.deliver({ chatId: '42', text: '/mcp 1' });
+    expect(mcpToggles.at(-1)).toEqual({ name: 'github', scope: 'user', enabled: false, project: '/work/a' });
+    await svc.deliver({ chatId: '42', text: '/mcp 99' });
+    expect(replies.at(-1)).toContain('No MCP server matches "99"');
+  });
+
   it('remembers the workplace and persona for the next service start', async () => {
     const first = service(['42']);
-    await first.deliver({ chatId: '42', text: '/workplace 2' });
+    await first.deliver({ chatId: '42', text: '/workspace 2' });
     await first.deliver({ chatId: '42', text: '/persona 1' });
     const second = service(['42']);
     await second.deliver({ chatId: '42', text: '/new' });
@@ -611,24 +714,24 @@ describe('ChannelService', () => {
     svc['config'].qq = { ...svc['config'].qq, workplace: '/code/b' };
     await svc.deliver({ channel: 'qq', chatId: '42', text: '/new 干活' });
     expect(created.at(-1)).toMatchObject({ kind: 'code', projectPath: '/code/b', worktree: true });
-    // The session list follows the same default without a `/workplace` in this chat.
+    // The session list follows the same default without a `/workspace` in this chat.
     await svc.deliver({ channel: 'qq', chatId: '42', text: '/sessionlist' });
     expect(replies.at(-1)).toContain('/code/b');
   });
 
-  it('lets a chat /workplace override the channel default', async () => {
+  it('lets a chat /workspace override the channel default', async () => {
     const svc = service(['42']);
     svc['config'].qq = { ...svc['config'].qq, workplace: '/code/b' };
-    await svc.deliver({ channel: 'qq', chatId: '42', text: '/workplace /work/a' });
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/workspace /work/a' });
     await svc.deliver({ channel: 'qq', chatId: '42', text: '/new' });
     expect(created.at(-1)).toMatchObject({ kind: 'work', projectPath: '/work/a' });
   });
 
-  it('saving a channel default replaces the choices its chats made with /workplace', async () => {
+  it('saving a channel default replaces the choices its chats made with /workspace', async () => {
     const svc = service(['42', 'wx1']);
-    await svc.deliver({ channel: 'qq', chatId: '42', text: '/workplace /work/a' });
+    await svc.deliver({ channel: 'qq', chatId: '42', text: '/workspace /work/a' });
     // A chat on another channel keeps its own choice.
-    await svc.deliver({ channel: 'weixin', chatId: 'wx1', text: '/workplace /work/a' });
+    await svc.deliver({ channel: 'weixin', chatId: 'wx1', text: '/workspace /work/a' });
     await svc.save({
       ...svc['config'],
       qq: { ...svc['config'].qq, workplace: '/code/b' },

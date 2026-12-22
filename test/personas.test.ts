@@ -225,6 +225,8 @@ describe('system persona', () => {
     expect(card.background).toContain('mcp.json');
     expect(card.requirements).toContain('MCP');
     expect(card.requirements).toContain('只读');
+    expect(card.requirements).toContain('pi-desktop-config');
+    expect(card.requirements).toContain('SKILL.md');
     expect(personaPromptParts(card)?.prefix).not.toContain(card.description);
   });
 
