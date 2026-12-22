@@ -88,6 +88,14 @@ linux:
   category: Development
   # The .desktop entry and the window's WM_CLASS both derive from desktopName (see package.json).
   syncDesktopName: true
+  # KDE's Magic Lamp minimize effect targets the taskbar icon geometry that the Plasma task
+  # manager publishes. While a launch from the application menu still counts as an IsStartup
+  # task, Plasma skips publishing that geometry, so the animation falls back to the mouse
+  # position. Electron does not complete the startup notification handshake, so opt out and
+  # let the window's task item appear normally.
+  desktop:
+    entry:
+      StartupNotify: "false"
   # Debian packages require a maintainer; this is the address on the upstream commits.
   maintainer: LiusCraft <47062832+LiusCraft@users.noreply.github.com>
   target:
