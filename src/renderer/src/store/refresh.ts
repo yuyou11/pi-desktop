@@ -20,7 +20,7 @@ function refresh(force = false, readPr = true) {
   lastLook.set(id, now);
   void loadChanges(id);
   // Query even when the session has no cached PR. The current branch may have a PR that was
-  // created outside Pi Desktop, and the status call publishes a `pr` event that updates the bar.
+  // created outside Pi-studio, and the status call publishes a `pr` event that updates the bar.
   if (readPr && useApp.getState().settings.prBar?.enabled !== false) call('sessions:pr', id).catch(() => {});
   if (s.pr) void loadPrThreads(id);
 }

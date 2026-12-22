@@ -162,7 +162,7 @@ function registerSchedule(pi: ExtensionAPI, host: ScheduleHost) {
     label: 'Manage scheduled task',
     description:
       'Create, update, enable, disable, delete or run a scheduled task. Each run starts a fresh session that gets the task prompt, ' +
-      'so the prompt must be complete and self-contained. Tasks only fire while Pi Desktop is running. ' +
+      'so the prompt must be complete and self-contained. Tasks only fire while Pi-studio is running. ' +
       'create needs name, prompt and schedule; update needs id plus the fields to change; enable / disable / delete / run need id (see pidesk_schedule_list).',
     promptSnippet: 'Create and manage scheduled (recurring) tasks',
     parameters: Type.Object({
@@ -403,7 +403,7 @@ function registerCustomize(pi: ExtensionAPI, host: CustomizeHost) {
     name: 'pidesk_plugin_create',
     label: 'Create a desktop plugin',
     description:
-      'Scaffold a Pi Desktop plugin: a page in the sidebar, plus (when it asks for host:call) a small module that runs in the agent process. ' +
+      'Scaffold a Pi-studio plugin: a page in the sidebar, plus (when it asks for host:call) a small module that runs in the agent process. ' +
       'Writes a working package to ~/.pi-desktop/plugins/<id> and installs it as a local pi package. ' +
       'Read the plugin-author skill first: it has the manifest, the page API and the host API. ' +
       'The plugin stays off until the user enables it under Customize → Plugins and agrees to its permissions.',

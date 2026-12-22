@@ -18,6 +18,8 @@ export interface MinutesRecording {
   durationMs: number;
   status: MinutesStatus;
   text: string;
+  /** AI summary of `text`; generated on demand and always derived from the transcript. */
+  summary?: string | null;
   error?: string | null;
 }
 

@@ -15,7 +15,7 @@ const release = (tag: string, extra: object = {}) => ({
   published_at: '2026-01-01T00:00:00Z',
   draft: false,
   prerelease: false,
-  assets: [asset(`Pi-Desktop-${tag.slice(1)}-win-x64-setup.exe`), asset(`Pi-Desktop-${tag.slice(1)}-arm64.dmg`)],
+  assets: [asset(`Pi-studio-${tag.slice(1)}-win-x64-setup.exe`), asset(`Pi-studio-${tag.slice(1)}-arm64.dmg`)],
   ...extra,
 });
 const fetchOf =
@@ -36,15 +36,15 @@ describe('versions', () => {
 
 describe('pickAsset', () => {
   const assets = [
-    asset('Pi-Desktop-1.0.0-win-x64-setup.exe'),
-    asset('Pi-Desktop-1.0.0-arm64.dmg'),
-    asset('Pi-Desktop-1.0.0-x64.dmg'),
+    asset('Pi-studio-1.0.0-win-x64-setup.exe'),
+    asset('Pi-studio-1.0.0-arm64.dmg'),
+    asset('Pi-studio-1.0.0-x64.dmg'),
     asset('SHA256SUMS.txt'),
   ];
   it.each([
-    ['win32', 'x64', 'Pi-Desktop-1.0.0-win-x64-setup.exe'],
-    ['darwin', 'arm64', 'Pi-Desktop-1.0.0-arm64.dmg'],
-    ['darwin', 'x64', 'Pi-Desktop-1.0.0-x64.dmg'],
+    ['win32', 'x64', 'Pi-studio-1.0.0-win-x64-setup.exe'],
+    ['darwin', 'arm64', 'Pi-studio-1.0.0-arm64.dmg'],
+    ['darwin', 'x64', 'Pi-studio-1.0.0-x64.dmg'],
   ])('%s/%s', (platform, arch, name) => expect(pickAsset(assets, platform, arch)?.name).toBe(name));
   it('has no installer on linux', () => expect(pickAsset(assets, 'linux', 'x64')).toBeNull());
 });

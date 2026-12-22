@@ -118,6 +118,12 @@ export class MinutesManager {
     return this.recordings.map(clone);
   }
 
+  get(id: string): MinutesRecording {
+    const recording = this.recordings.find((r) => r.id === id);
+    if (!recording) throw new Error(`Unknown minutes recording: ${id}`);
+    return clone(recording);
+  }
+
   start(modelId: SpeechModelId = DEFAULT_SPEECH_MODEL, customConfig?: CustomSpeechConfig): MinutesRecording {
     if (this.activeId) {
       const active = this.recordings.find((r) => r.id === this.activeId);
@@ -259,6 +265,20 @@ export class MinutesManager {
       this.events.update(clone(recording));
       this.events.changed();
     }
+    return clone(recording);
+  }
+
+  setSummary(id: string, summary: string): MinutesRecording {
+    const recording = this.recordings.find((r) => r.id === id);
+    if (!recording) throw new Error(`Unknown minutes recording: ${id}`);
+    if (recording.status !== 'saved') throw new Error('Finish the recording before summarizing its text');
+    const trimmed = summary.trim();
+    if (!trimmed) throw new Error('AI summary cannot be empty');
+    recording.summary = trimmed;
+    recording.updatedAt = Date.now();
+    this.persist();
+    this.events.update(clone(recording));
+    this.events.changed();
     return clone(recording);
   }
 

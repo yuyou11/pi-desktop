@@ -1,4 +1,4 @@
-// Standalone MCP services page, opened from the Pi Desktop menu. It reuses the Connectors
+// Standalone MCP services page, opened from the Pi-studio menu. It reuses the Connectors
 // management UI from Customize, so both entry points read and write the same mcp.json files.
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';

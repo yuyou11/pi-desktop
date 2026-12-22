@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run `make dev` / `make demo` against their own Electron profile and app-data folder.
-// The app is named "Pi Desktop" in every build, so without this an unpackaged run shares the
+// The app is named "Pi-studio" in every build, so without this an unpackaged run shares the
 // installed app's profile: the single-instance lock kills it and both write the same sessions.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';

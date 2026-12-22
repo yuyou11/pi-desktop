@@ -31,6 +31,7 @@ import {
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import { buildMessage, decodeUserContent } from '@shared/attachments';
 import { todoMessage } from '@shared/todo-message';
+import type { MinutesRecording } from '@shared/minutes';
 import { desktopCodemode } from './desktop-codemode';
 import { discoverModels } from './endpoints';
 import { opencodeGoProvider } from './opencode-go-catalog';
@@ -311,6 +312,7 @@ const clampTimeout = (seconds: unknown) =>
     AUTO_REVIEW_MAX_TIMEOUT,
     Math.max(AUTO_REVIEW_MIN_TIMEOUT, Math.round(Number(seconds)) || AUTO_REVIEW_DEFAULT_TIMEOUT),
   );
+const MINUTES_SUMMARY_TIMEOUT_MS = 180_000;
 const approxTokens = (text: string) => Math.ceil(text.length / 4);
 
 /** What a subagent tool call shows in its transcript, and what it is doing meanwhile. */
@@ -348,7 +350,7 @@ export interface HubOptions {
     command: import('@shared/browser-task').BrowserTaskCommand,
     signal?: AbortSignal,
   ): Promise<unknown>;
-  /** Pi Desktop's own data folder (`~/.pi-desktop` unless `PI_DESKTOP_HOME` is set). */
+  /** Pi-studio's own data folder (`~/.pi-desktop` unless `PI_DESKTOP_HOME` is set). */
   dataDir: string;
   emit: (event: HostEvent) => void;
   /** pi's config directory (auth.json, models.json, settings, extensions). Default ~/.pi/agent. */
@@ -397,6 +399,8 @@ export class SessionHub {
   private namers = new Set<AbortController>();
   /** In-flight next-message predictions, so a new turn or a closed session can cancel them. */
   private suggesters = new Map<string, AbortController>();
+  /** In-flight AI summaries of minutes recordings, aborted when the hub shuts down. */
+  private readonly minutesSummaryRuns = new Map<string, AbortController>();
   /** Side chats (/btw) by session, and their in-flight requests. */
   private sideChats = new Map<string, Map<string, SideChat>>();
   private sideRuns = new Map<SideChat, AbortController>();
@@ -490,7 +494,7 @@ export class SessionHub {
   async init() {
     // Every tool spawns children with process.env, and pi resolves bash through PATH.
     applyChildPath();
-    // Pi Desktop's own extension folder (distinct from pi's <agentDir>/extensions).
+    // Pi-studio's own extension folder (distinct from pi's <agentDir>/extensions).
     fs.mkdirSync(appExtensionsDir(this.opts.dataDir), { recursive: true });
     fs.mkdirSync(appAgentsDir(this.opts.dataDir), { recursive: true });
     // A registry written by the in-place version is copied into the managed
@@ -1118,7 +1122,7 @@ export class SessionHub {
               remove: (id, path) => this.knowledge.removeAgentFile(id, path),
             }),
           ],
-          // Pi Desktop's own extensions; pi's <agentDir>/extensions still load as before.
+          // Pi-studio's own extensions; pi's <agentDir>/extensions still load as before.
           additionalExtensionPaths: [appExtensionsDir(this.opts.dataDir)],
           // The app's own skills (see `builtin-skills.ts`), on top of pi's folders and the project's.
           additionalSkillPaths: [appSkillsDir(this.opts.dataDir)],
@@ -1606,7 +1610,7 @@ export class SessionHub {
       getEditorComponent: () => undefined,
       getAllThemes: () => [],
       getTheme: () => undefined,
-      setTheme: () => ({ success: false, error: 'Themes are not supported in Pi Desktop' }),
+      setTheme: () => ({ success: false, error: 'Themes are not supported in Pi-studio' }),
       getToolsExpanded: () => false,
       setToolsExpanded: () => {},
     };
@@ -2410,6 +2414,62 @@ export class SessionHub {
     return this.autoSideModel(current);
   }
 
+  // ------------------------------------------------------------ minutes summary
+
+  /** The model that writes minutes summaries when none is chosen: the conversation default model. */
+  private minutesSummaryModel() {
+    const settings = this.settings ?? SettingsManager.create(os.homedir(), this.agentDir);
+    const provider = settings.getDefaultProvider();
+    const modelId = settings.getDefaultModel();
+    const configured = provider && modelId ? this.findModel(`${provider}/${modelId}`) : undefined;
+    if (configured && configured.provider !== 'demo') return configured;
+    return this.models.getAvailableSnapshot().find((m) => m.provider !== 'demo') ?? null;
+  }
+
+  /**
+   * Summarize a saved recording from its source transcript. Always looks at `recording.text`, never at a
+   * previous summary, so asking again after an edit refreshes the summary instead of summarizing it twice.
+   */
+  async summarizeMinutes(id: string, modelId?: string | null): Promise<MinutesRecording> {
+    const recording = this.minutes.get(id);
+    if (recording.status !== 'saved') throw new Error(tr('minutes.summaryNotSaved'));
+    const text = recording.text.trim();
+    if (!text) throw new Error(tr('minutes.summaryNoText'));
+    const requested = modelId?.trim() || null;
+    const model = requested ? this.findModel(requested) : this.minutesSummaryModel();
+    if (!model || model.provider === 'demo') {
+      throw new Error(
+        requested ? tr('minutes.summaryModelUnavailable', { model: requested }) : tr('minutes.summaryNoModel'),
+      );
+    }
+    this.minutesSummaryRuns.get(id)?.abort();
+    const controller = new AbortController();
+    this.minutesSummaryRuns.set(id, controller);
+    const timer = setTimeout(() => controller.abort(), MINUTES_SUMMARY_TIMEOUT_MS);
+    try {
+      const reply = await this.complete(
+        REQUEST_ORIGIN.minutes,
+        model,
+        {
+          systemPrompt: tr('ag.minutesSummaryPrompt'),
+          messages: [{ role: 'user', content: text, timestamp: Date.now() }],
+        },
+        { signal: controller.signal, maxTokens: 4096 },
+      );
+      if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
+        throw new Error(reply.errorMessage || tr('minutes.summaryFailed', { message: reply.stopReason }));
+      }
+      const summary = prediction.contentText(reply.content).trim();
+      if (!summary) {
+        throw new Error(tr('minutes.summaryFailed', { message: tr('minutes.summaryEmpty') }));
+      }
+      return this.minutes.setSummary(id, summary);
+    } finally {
+      clearTimeout(timer);
+      if (this.minutesSummaryRuns.get(id) === controller) this.minutesSummaryRuns.delete(id);
+    }
+  }
+
   // ------------------------------------------------------------ auto mode review
 
   /**
@@ -2837,7 +2897,7 @@ export class SessionHub {
     return { ...m };
   }
 
-  /** The worktree Pi Desktop made for a session; one the user made themselves is never touched. */
+  /** The worktree Pi-studio made for a session; one the user made themselves is never touched. */
   private ownsWorktree(m: SessionMeta) {
     return m.kind === 'code' && m.worktree && !m.external && m.cwd !== m.projectPath;
   }
@@ -2855,7 +2915,7 @@ export class SessionHub {
     return { worktree: m.cwd, branch: m.branch, dirty, unpushed };
   }
 
-  /** Delete the session from Pi Desktop: its record, its conversation file and the worktree it made. The project itself is untouched. */
+  /** Delete the session from Pi-studio: its record, its conversation file and the worktree it made. The project itself is untouched. */
   async remove(id: string): Promise<SessionRemoval> {
     const m = this.meta(id);
     await this.dispose(id);
@@ -3633,6 +3693,8 @@ export class SessionHub {
     this.sideRuns.clear();
     for (const c of this.suggesters.values()) c.abort();
     this.suggesters.clear();
+    for (const c of this.minutesSummaryRuns.values()) c.abort();
+    this.minutesSummaryRuns.clear();
     this.knowledge.dispose();
     this.minutes.dispose();
     await this.customSpeech.stop();

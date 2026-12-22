@@ -686,12 +686,12 @@ describe('Persona management injection', () => {
     );
     const otherOptions = await other.beforeStart({ sections: {}, selectedTools: [] });
     expect(other.activeTools()).not.toContain(PERSONA_MANAGE_TOOL);
-    expect(otherOptions.sections[TURN_SECTIONS.personaPolicy]).toContain('pi-desktop系统助手');
+    expect(otherOptions.sections[TURN_SECTIONS.personaPolicy]).toContain('Pi-studio系统助手');
 
     const none = load({ personaManage }, { activeTools: [PERSONA_MANAGE_TOOL] });
     const noneOptions = await none.beforeStart({ sections: {}, selectedTools: [] });
     expect(none.activeTools()).not.toContain(PERSONA_MANAGE_TOOL);
-    expect(noneOptions.sections[TURN_SECTIONS.personaPolicy]).toContain('pi-desktop系统助手');
+    expect(noneOptions.sections[TURN_SECTIONS.personaPolicy]).toContain('Pi-studio系统助手');
   });
 
   it('tells a lead persona which team members it can assign as subagents', async () => {

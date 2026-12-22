@@ -58,6 +58,9 @@ function speechOptionLabel(t: ReturnType<typeof useT>, id: SpeechModelId): strin
   return speechModelOption(id).name;
 }
 
+const stateKey = (id: LocalModelId, speechModel?: SpeechModelId) =>
+  id === 'speech' && speechModel ? `speech:${speechModel}` : id;
+
 function CustomSpeechFields({
   value,
   onChange,
@@ -166,7 +169,21 @@ function CustomSpeechFields({
   );
 }
 
-function SpeechModelChooser({ value, onChange }: { value: SpeechModelId; onChange: (id: SpeechModelId) => void }) {
+function SpeechModelChooser({
+  value,
+  onChange,
+  statuses,
+  deleting,
+  customDirty,
+  onDelete,
+}: {
+  value: SpeechModelId;
+  onChange: (id: SpeechModelId) => void;
+  statuses: Partial<Record<SpeechModelId, LocalModelStatus>>;
+  deleting: Partial<Record<string, boolean>>;
+  customDirty: boolean;
+  onDelete: (id: SpeechModelId) => void;
+}) {
   const t = useT();
   return (
     <div>
@@ -178,50 +195,66 @@ function SpeechModelChooser({ value, onChange }: { value: SpeechModelId; onChang
           const copy = SPEECH_MODEL_COPY[option.id];
           const label = speechOptionLabel(t, option.id);
           const checked = value === option.id;
+          const status = statuses[option.id];
+          const canDelete =
+            option.available &&
+            !deleting[stateKey('speech', option.id)] &&
+            (option.id === 'custom-openai'
+              ? customDirty
+              : status !== undefined && !status.downloading && (status.ready || status.bytes > 0));
           return (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              onClick={() => {
-                if (!checked) onChange(option.id);
-              }}
-              className={cn(
-                'flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                checked ? 'bg-accent/60' : 'hover:bg-accent/40',
-              )}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border',
-                  checked ? 'border-primary' : 'border-muted-foreground/50',
-                )}
-              >
-                {checked && <span className="size-2 rounded-full bg-primary" />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-sm">{label}</span>
+            <ContextMenu key={option.id}>
+              <ContextMenuTrigger asChild>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  onClick={() => {
+                    if (!checked) onChange(option.id);
+                  }}
+                  className={cn(
+                    'flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    checked ? 'bg-accent/60' : 'hover:bg-accent/40',
+                  )}
+                >
                   <span
+                    aria-hidden
                     className={cn(
-                      'rounded-full px-1.5 py-0.5 text-[10px]',
-                      option.available ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground',
+                      'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border',
+                      checked ? 'border-primary' : 'border-muted-foreground/50',
                     )}
                   >
-                    {t(
-                      option.available
-                        ? 'settings.localModels.speechAvailable'
-                        : 'settings.localModels.speechUnsupported',
-                    )}
+                    {checked && <span className="size-2 rounded-full bg-primary" />}
                   </span>
-                </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  {t(copy.size)} · {t(copy.requirements)}
-                </span>
-              </span>
-            </button>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm">{label}</span>
+                      <span
+                        className={cn(
+                          'rounded-full px-1.5 py-0.5 text-[10px]',
+                          option.available ? 'bg-success/12 text-success' : 'bg-muted text-muted-foreground',
+                        )}
+                      >
+                        {t(
+                          option.available
+                            ? 'settings.localModels.speechAvailable'
+                            : 'settings.localModels.speechUnsupported',
+                        )}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {t(copy.size)} · {t(copy.requirements)}
+                    </span>
+                  </span>
+                </button>
+              </ContextMenuTrigger>
+              <ContextMenuContent className="min-w-40">
+                <ContextMenuItem variant="destructive" disabled={!canDelete} onSelect={() => onDelete(option.id)}>
+                  <Trash2Icon aria-hidden className="size-4" />
+                  {t('settings.localModels.delete')}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           );
         })}
       </div>
@@ -309,7 +342,7 @@ function ModelCard({
   unavailable?: boolean;
   warning?: string;
   onDownload: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   children?: React.ReactNode;
 }) {
   const t = useT();
@@ -319,55 +352,57 @@ function ModelCard({
   const canDelete =
     !unavailable && status !== undefined && !downloading && !deleting && (status.ready || status.bytes > 0);
 
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <section className="rounded-xl surface-flat border border-border p-4" data-local-model={id}>
-          <div className="flex items-start gap-3">
-            <span aria-hidden className="mt-0.5 text-muted-foreground">
-              {icon}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-medium">{title}</h3>
-                <span className="text-[11px] text-muted-foreground">{name}</span>
-                {warning ? (
-                  <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">{warning}</span>
-                ) : unavailable ? (
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                    {t('settings.localModels.speechUnsupported')}
-                  </span>
-                ) : !status ? (
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                    {t('settings.localModels.checking')}
-                  </span>
-                ) : status.ready ? (
-                  <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] text-success">
-                    {t('settings.localModels.ready', { size: readySize(status.bytes) })}
-                  </span>
-                ) : (
-                  <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
-                    {t('settings.localModels.missing', { size: approxSize(status.totalBytes) })}
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-              {downloading && progress ? (
-                <Progress progress={progress} />
-              ) : downloading ? (
-                <p className="mt-2 text-xs text-muted-foreground">{t('settings.localModels.preparing')}</p>
-              ) : null}
-            </div>
-            {!unavailable && status && !status.ready && !downloading && (
-              <Button size="sm" variant="secondary" onClick={onDownload}>
-                <DownloadIcon aria-hidden className="size-3.5" />
-                {t('settings.localModels.download')}
-              </Button>
+  const card = (
+    <section className="rounded-xl surface-flat border border-border p-4" data-local-model={id}>
+      <div className="flex items-start gap-3">
+        <span aria-hidden className="mt-0.5 text-muted-foreground">
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium">{title}</h3>
+            <span className="text-[11px] text-muted-foreground">{name}</span>
+            {warning ? (
+              <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">{warning}</span>
+            ) : unavailable ? (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                {t('settings.localModels.speechUnsupported')}
+              </span>
+            ) : !status ? (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                {t('settings.localModels.checking')}
+              </span>
+            ) : status.ready ? (
+              <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] text-success">
+                {t('settings.localModels.ready', { size: readySize(status.bytes) })}
+              </span>
+            ) : (
+              <span className="rounded-full bg-warning/12 px-2 py-0.5 text-[11px] text-warning">
+                {t('settings.localModels.missing', { size: approxSize(status.totalBytes) })}
+              </span>
             )}
           </div>
-          {children && <div className="mt-4 border-t border-divider pt-3">{children}</div>}
-        </section>
-      </ContextMenuTrigger>
+          <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+          {downloading && progress ? (
+            <Progress progress={progress} />
+          ) : downloading ? (
+            <p className="mt-2 text-xs text-muted-foreground">{t('settings.localModels.preparing')}</p>
+          ) : null}
+        </div>
+        {!unavailable && status && !status.ready && !downloading && (
+          <Button size="sm" variant="secondary" onClick={onDownload}>
+            <DownloadIcon aria-hidden className="size-3.5" />
+            {t('settings.localModels.download')}
+          </Button>
+        )}
+      </div>
+      {children && <div className="mt-4 border-t border-divider pt-3">{children}</div>}
+    </section>
+  );
+  if (!onDelete) return card;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{card}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-40">
         <ContextMenuItem variant="destructive" disabled={!canDelete} onSelect={onDelete}>
           <Trash2Icon aria-hidden className="size-4" />
@@ -393,23 +428,36 @@ export function LocalModelsSection({
   const selectedSpeech = speechModelOption(value);
   const selectedSpeechName = speechOptionLabel(t, selectedSpeech.id);
   const customConfig = normalizeCustomSpeechConfig(customSpeech);
-  const [models, setModels] = useState<Partial<Record<LocalModelId, LocalModelStatus>>>({});
-  const [progress, setProgress] = useState<Partial<Record<LocalModelId, LocalModelProgress>>>({});
+  const customDirty = (Object.keys(DEFAULT_CUSTOM_SPEECH) as (keyof CustomSpeechConfig)[]).some(
+    (key) => customConfig[key] !== DEFAULT_CUSTOM_SPEECH[key],
+  );
+  const [embeddingStatus, setEmbeddingStatus] = useState<LocalModelStatus | undefined>(undefined);
+  const [speechStatuses, setSpeechStatuses] = useState<Partial<Record<SpeechModelId, LocalModelStatus>>>({});
+  const [progress, setProgress] = useState<Partial<Record<string, LocalModelProgress>>>({});
   const [pending, setPending] = useState<Partial<Record<string, boolean>>>({});
   const [deleting, setDeleting] = useState<Partial<Record<string, boolean>>>({});
-  const stateKey = (id: LocalModelId, speechModel?: SpeechModelId) =>
-    id === 'speech' && speechModel ? `speech:${speechModel}` : id;
 
-  const load = async (speechModel: SpeechModelId) => {
+  const load = async () => {
     try {
-      const list = await call('localModels:status', speechModel);
-      if (!Array.isArray(list)) return;
-      const next: Partial<Record<LocalModelId, LocalModelStatus>> = {};
-      for (const item of list) next[item.id] = item;
-      setModels(next);
+      const speechIds = SPEECH_MODEL_OPTIONS.map((option) => option.id);
+      const lists = await Promise.all(speechIds.map((id) => call('localModels:status', id)));
+      let embedding: LocalModelStatus | undefined;
+      const speech: Partial<Record<SpeechModelId, LocalModelStatus>> = {};
+      lists.forEach((list, index) => {
+        if (!Array.isArray(list)) return;
+        const requested = speechIds[index];
+        for (const item of list) {
+          if (item.id === 'embedding') embedding = item;
+          else if (item.id === 'speech' && requested) speech[item.speechModel ?? requested] = item;
+        }
+      });
+      setEmbeddingStatus(embedding);
+      setSpeechStatuses(speech);
       setProgress((previous) => {
         const rest = { ...previous };
-        for (const item of list) if (item.ready) delete rest[item.id];
+        if (embedding?.ready) delete rest.embedding;
+        for (const [id, item] of Object.entries(speech))
+          if (item?.ready) delete rest[stateKey('speech', id as SpeechModelId)];
         return rest;
       });
     } catch (err) {
@@ -418,19 +466,13 @@ export function LocalModelsSection({
   };
 
   useEffect(() => {
-    setModels((previous) => {
-      if (!previous.speech) return previous;
-      const next = { ...previous };
-      delete next.speech;
-      return next;
-    });
-    void load(value);
-    const offResource = subscribeResource('localModels', () => void load(value));
+    void load();
+    const offResource = subscribeResource('localModels', () => void load());
     const offEvent = bridge.on('host:event', (event) => {
       if (event.type !== 'localModel') return;
       const update = event.update;
       if (update.id === 'speech' && update.speechModel && update.speechModel !== value) return;
-      setProgress((previous) => ({ ...previous, [update.id]: update }));
+      setProgress((previous) => ({ ...previous, [stateKey(update.id, update.speechModel)]: update }));
     });
     return () => {
       offResource();
@@ -450,10 +492,10 @@ export function LocalModelsSection({
       setPending((previous) => ({ ...previous, [key]: false }));
       setProgress((previous) => {
         const next = { ...previous };
-        delete next[id];
+        delete next[key];
         return next;
       });
-      await load(speechModel ?? value);
+      await load();
     }
   };
 
@@ -474,8 +516,21 @@ export function LocalModelsSection({
       toast.error(t('settings.localModels.deleteFailed', { message: errText(err) }));
     } finally {
       setDeleting((previous) => ({ ...previous, [key]: false }));
-      await load(speechModel ?? value);
+      await load();
     }
+  };
+
+  const removeCustomSpeech = async () => {
+    const name = speechOptionLabel(t, 'custom-openai');
+    const confirmed = await dialogs.confirm(
+      t('settings.localModels.deleteTitle', { name }),
+      t('settings.localModels.custom.deleteConfirm'),
+      t('settings.localModels.delete'),
+      true,
+    );
+    if (!confirmed) return;
+    // The configured service is the custom model; its VAD file is only a shared runtime dependency.
+    onCustomSpeechChange?.(DEFAULT_CUSTOM_SPEECH);
   };
 
   return (
@@ -488,7 +543,7 @@ export function LocalModelsSection({
           title={t('settings.localModels.embedding')}
           name={t('settings.localModels.embeddingName')}
           hint={t('settings.localModels.embeddingHint')}
-          status={models.embedding}
+          status={embeddingStatus}
           progress={progress.embedding}
           pending={pending.embedding === true}
           deleting={deleting.embedding === true}
@@ -501,8 +556,8 @@ export function LocalModelsSection({
           title={t('settings.localModels.speech')}
           name={t('settings.localModels.speechCurrent', { name: selectedSpeechName })}
           hint={t('settings.localModels.speechHint')}
-          status={selectedSpeech.available ? models.speech : undefined}
-          progress={selectedSpeech.available ? progress.speech : undefined}
+          status={selectedSpeech.available ? speechStatuses[selectedSpeech.id] : undefined}
+          progress={selectedSpeech.available ? progress[stateKey('speech', selectedSpeech.id)] : undefined}
           pending={selectedSpeech.available && pending[stateKey('speech', selectedSpeech.id)] === true}
           deleting={deleting[stateKey('speech', selectedSpeech.id)] === true}
           unavailable={!selectedSpeech.available}
@@ -512,9 +567,18 @@ export function LocalModelsSection({
               : undefined
           }
           onDownload={() => void download('speech', selectedSpeech.id)}
-          onDelete={() => void remove('speech', t('settings.localModels.speech'), selectedSpeech.id)}
         >
-          <SpeechModelChooser value={selectedSpeech.id} onChange={(id) => onChange?.(id)} />
+          <SpeechModelChooser
+            value={selectedSpeech.id}
+            statuses={speechStatuses}
+            deleting={deleting}
+            customDirty={customDirty}
+            onChange={(id) => onChange?.(id)}
+            onDelete={(id) => {
+              if (id === 'custom-openai') void removeCustomSpeech();
+              else void remove('speech', speechOptionLabel(t, id), id);
+            }}
+          />
           {selectedSpeech.id === 'custom-openai' && (
             <CustomSpeechFields value={customConfig} onChange={(next) => onCustomSpeechChange?.(next)} />
           )}

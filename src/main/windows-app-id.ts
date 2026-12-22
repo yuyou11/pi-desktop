@@ -1,7 +1,7 @@
 import type { App } from 'electron';
 
 // Must match the installer shortcut's appId in electron-builder.yml.
-const INSTALLED_APP_ID = 'dev.pi-desktop.app';
+const INSTALLED_APP_ID = 'dev.pi-studio.app';
 
 export function configureWindowsAppId(app: Pick<App, 'isPackaged' | 'setAppUserModelId'>, platform: NodeJS.Platform) {
   if (platform !== 'win32') return;

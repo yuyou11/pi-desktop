@@ -88,7 +88,7 @@ export const actions = defineMessages({
   'act.detached': { en: 'detached HEAD', zh: '游离 HEAD' },
   'act.asProject': { en: 'Add as a separate project', zh: '作为独立项目添加' },
   'act.asProjectHint': { en: 'Treat this folder as a project of its own', zh: '把这个文件夹当成一个单独的项目' },
-  'act.removeProjectTitle': { en: 'Remove “{name}” from Pi Desktop?', zh: '从 Pi Desktop 移除“{name}”？' },
+  'act.removeProjectTitle': { en: 'Remove “{name}” from Pi-studio?', zh: '从 Pi-studio 移除“{name}”？' },
   'act.removeProjectBody': {
     en: 'Neither the folder nor the files in it are deleted.',
     zh: '文件夹和里面的文件都不会被删除。',

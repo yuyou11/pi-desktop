@@ -212,7 +212,7 @@ export interface SessionMeta {
   cherryStudioId?: string;
   /** The session this one was spun off from (a suggested task), for the sidebar. */
   parentId?: string;
-  /** Runs in a worktree the user made themselves: Pi Desktop never deletes it. */
+  /** Runs in a worktree the user made themselves: Pi-studio never deletes it. */
   external?: boolean;
   /** The worktree still has to be created; the first start does it (so creating a session never waits for git). */
   worktreeSetup?: { root: string; base: string };
@@ -248,7 +248,7 @@ export interface CreateSessionOptions {
 
 /** What deleting a session would throw away, for the confirmation. */
 export interface SessionCleanup {
-  /** A worktree Pi Desktop made for the session, removed with it. */
+  /** A worktree Pi-studio made for the session, removed with it. */
   worktree: string | null;
   branch: string | null;
   dirty: number;
@@ -498,7 +498,7 @@ export interface ConnectorTool {
 }
 export interface ConnectorInfo {
   name: string;
-  /** Provided by Pi Desktop itself: it can only be enabled or disabled, never edited or removed. */
+  /** Provided by Pi-studio itself: it can only be enabled or disabled, never edited or removed. */
   builtin?: boolean;
   /** Where the server is defined; a project override keeps the user definition as its scope. */
   scope: 'user' | 'project';
@@ -524,7 +524,7 @@ export interface ConnectorInfo {
   toolExposure?: Record<string, McpExposure>;
   auth?: { provider: string };
   oauth?: Record<string, unknown>;
-  /** Tools seen in a connected session (kept in Pi Desktop's own cache). */
+  /** Tools seen in a connected session (kept in Pi-studio's own cache). */
   tools: ConnectorTool[];
 }
 export interface ConnectorDraft {
@@ -1376,11 +1376,11 @@ export interface AppInfo {
   platform: string;
   version: string;
   demo: boolean;
-  /** Pi Desktop's own data folder (`~/.pi-desktop` unless `PI_DESKTOP_HOME` is set). */
+  /** Pi-studio's own data folder (`~/.pi-desktop` unless `PI_DESKTOP_HOME` is set). */
   dataDir: string;
   /** pi's config directory (auth.json, models.json, extensions): shared with the pi CLI, never relocated. */
   agentDir: string;
-  /** Pi Desktop's own extensions folder (`<dataDir>/extensions`). */
+  /** Pi-studio's own extensions folder (`<dataDir>/extensions`). */
   extensionsDir: string;
   /** Fallback worktree root when `settings.worktreeDir` is unset (`<dataDir>/.worktree`). */
   defaultWorktreeDir: string;
@@ -1840,6 +1840,7 @@ export interface Api {
   'minutes:rename'(id: string, title: string): MinutesRecording;
   'minutes:delete'(id: string): void;
   'minutes:updateText'(id: string, text: string): MinutesRecording;
+  'minutes:summarize'(id: string, model?: string | null): MinutesRecording;
   'minutes:reveal'(id: string): void;
 
   /** Cover image of a card as a data URL, or null when it has none. */
@@ -2033,6 +2034,7 @@ export const HOST_CHANNELS = [
   'minutes:rename',
   'minutes:delete',
   'minutes:updateText',
+  'minutes:summarize',
   'personas:cover',
 ] as const satisfies readonly ApiChannel[];
 
@@ -2172,7 +2174,7 @@ export interface HostInternal {
   'host:shutdown'(): void;
 }
 export interface HostInitOptions {
-  /** Pi Desktop's own data folder (`~/.pi-desktop` unless `PI_DESKTOP_HOME` is set). */
+  /** Pi-studio's own data folder (`~/.pi-desktop` unless `PI_DESKTOP_HOME` is set). */
   dataDir: string;
   /** pi's config directory, resolved by the main process so host and UI agree. */
   agentDir: string;

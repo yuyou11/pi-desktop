@@ -50,7 +50,7 @@ try {
     .catch(() => {});
   await page.waitForTimeout(8000);
   await startCode('提交并推送，开一个 PR');
-  await page.getByText('Allow Pi Desktop').first().waitFor({ timeout: 60_000 });
+  await page.getByText('Allow Pi-studio').first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(800);
 
   // Code's new-session page lists what needs a reply and the open PRs. PR state comes from `gh`, which the demo

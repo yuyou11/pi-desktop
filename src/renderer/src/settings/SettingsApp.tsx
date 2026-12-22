@@ -1284,7 +1284,7 @@ export function SettingsApp() {
       <>
         <Heading title={t('settings.section.about')} sub={t('settings.about.sub')} />
         <Panel>
-          <Row title={`Pi Desktop${info?.demo ? t('settings.about.demo') : ''}`} hint={ver} />
+          <Row title={`Pi-studio${info?.demo ? t('settings.about.demo') : ''}`} hint={ver} />
           {v.pi && <Row title={t('settings.about.piCore')} hint={<span className="font-mono">v{v.pi}</span>} />}
           <Row title={t('settings.about.dataDir')} hint={<span className="font-mono break-all">{info?.dataDir}</span>}>
             <Button

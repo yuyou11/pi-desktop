@@ -7,7 +7,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { WEB_LIMITS } from '@shared/web-search';
 
-const USER_AGENT = 'Mozilla/5.0 (compatible; PiDesktop/1.0; +https://github.com/LiusCraft/pi-desktop)';
+const USER_AGENT = 'Mozilla/5.0 (compatible; Pi-studio/1.0; +https://github.com/yuyou11/pi-studio)';
 
 export interface FetchedPage {
   url: string;

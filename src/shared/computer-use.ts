@@ -1,6 +1,6 @@
 /**
  * Windows Computer Use is a built-in MCP server: the UI only stores its on/off switch,
- * while the server and its tools are owned by Pi Desktop and cannot be edited or removed.
+ * while the server and its tools are owned by Pi-studio and cannot be edited or removed.
  */
 export const COMPUTER_USE_MCP_NAME = 'computer-use';
 export const COMPUTER_USE_MCP_NAMESPACE = 'mcp__computer_use';

@@ -1,12 +1,13 @@
-// The Activity page, opened from the sidebar's Pi Desktop menu: how the user has been using the app lately,
+// The Activity page, opened from the sidebar's Pi-studio menu: how the user has been using the app lately,
 // from their own prompts (Code and Work together). Every number follows the chosen range.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowLeftIcon } from 'lucide-react';
 import { Segmented } from '@/components/common/Segmented';
 import { call } from '@/lib/api';
 import { t as tr, useT } from '@/lib/i18n';
 import { fname } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { openSession } from '@/store/actions';
+import { closeActivity, openSession } from '@/store/actions';
 import { useSessionSummaries } from '@/store/app';
 import { subscribeResource } from '@/store/resources';
 import {
@@ -142,213 +143,229 @@ export function ActivityPage() {
   const maxProject = now.projects[0]?.count ?? 0;
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto space-y-4 max-w-4xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
-        <div>
-          <div className="flex items-center gap-3">
-            <Segmented
-              value={tab}
-              onChange={setTab}
-              options={[
-                { id: TAB.activity, label: t('activity.tab.activity') },
-                { id: TAB.usage, label: t('activity.tab.usage') },
-              ]}
-            />
-            <span className="flex-1" />
-            {tab === TAB.activity ? (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="flex h-10 shrink-0 items-center px-3">
+        <button
+          type="button"
+          onClick={closeActivity}
+          aria-label={t('activity.exit')}
+          title={t('activity.exit')}
+          className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <ArrowLeftIcon aria-hidden className="size-4" />
+          {t('activity.exit')}
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto space-y-4 max-w-4xl px-8 py-8 duration-200 fade-in-0 slide-in-from-bottom-1 motion-safe:animate-in">
+          <div>
+            <div className="flex items-center gap-3">
               <Segmented
-                value={range}
-                onChange={(id) => {
-                  setRange(id);
-                  setSelected(null);
-                }}
-                options={rangeOptions}
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { id: TAB.activity, label: t('activity.tab.activity') },
+                  { id: TAB.usage, label: t('activity.tab.usage') },
+                ]}
               />
-            ) : (
-              <Segmented
-                value={String(usageDays)}
-                onChange={(v) => setUsageDays(Number(v) as UsageRange)}
-                options={USAGE_RANGES.map((n) => ({
-                  id: String(n),
-                  label: n === 1 ? t('privacy.range.today') : t('privacy.range', { n }),
-                }))}
-              />
-            )}
-          </div>
-          <p className="mt-2 px-1 text-sm text-muted-foreground">
-            {t(tab === TAB.activity ? 'activity.sub' : 'activity.usage.sub')}
-          </p>
-        </div>
-
-        {tab === TAB.usage ? (
-          <UsagePanel days={usageDays} />
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat
-                label={t('activity.prompts')}
-                value={now.prompts}
-                unit={t('activity.times')}
-                note={
-                  delta === null
-                    ? now.prompts
-                      ? t('activity.noBaseline')
-                      : ''
-                    : t('activity.vs', {
-                        pct: `${delta > 0 ? '+' : ''}${delta}%`,
-                        previous: t(`activity.prev${range}`),
-                      })
-                }
-                tone={delta !== null && delta > 0 ? 'up' : undefined}
-              />
-              <Stat
-                label={t('activity.activeDays')}
-                value={now.activeDays}
-                unit={t('activity.ofDays', { n: now.days })}
-                note={now.prompts ? t('activity.activeShare', { pct: percent(now.activeDays, now.days) }) : ''}
-              />
-              <Stat
-                label={t('activity.streak')}
-                value={streak.currentStreak}
-                unit={t('activity.days')}
-                note={t('activity.longest', { n: streak.longestStreak })}
-              />
-              <Stat
-                label={t('activity.busiest')}
-                value={now.busiest?.total ?? 0}
-                unit={t('activity.times')}
-                note={now.busiest ? fmtDay(new Date(`${now.busiest.key}T00:00:00`)) : ''}
-              />
-            </div>
-
-            <Card title={t('activity.daily')} aside={<Legend />}>
-              <Heatmap
-                log={log}
-                weeks={weeks}
-                today={today}
-                levelOf={levelOf}
-                selected={selected}
-                onSelect={setSelected}
-              />
-              {!now.prompts && <p className="mt-3 text-sm text-muted-foreground">{t('activity.noRecords')}</p>}
-              {selected && (
-                <div className="mt-3 border-t pt-3">
-                  <div className="mb-1.5 text-sm">
-                    <span className="font-medium">{fmtDay(new Date(`${selected}T00:00:00`))}</span>
-                    <span className="ml-2 text-muted-foreground">
-                      {day
-                        ? t('activity.dayDetail', {
-                            n: day.prompts.code + day.prompts.work,
-                            code: day.prompts.code,
-                            work: day.prompts.work,
-                          })
-                        : t('activity.noActivity')}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {day?.sessions.map((id) => {
-                      const s = sessions.get(id);
-                      return (
-                        <button
-                          key={id}
-                          disabled={!s || s.meta.archived}
-                          title={s?.meta.archived ? t('activity.archivedHint') : undefined}
-                          className="max-w-xs truncate rounded-md border px-2.5 py-1 text-xs enabled:hover:bg-accent disabled:text-muted-foreground"
-                          onClick={() => void openSession(id)}
-                        >
-                          {s?.meta.title ?? t('activity.deletedSession')}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+              <span className="flex-1" />
+              {tab === TAB.activity ? (
+                <Segmented
+                  value={range}
+                  onChange={(id) => {
+                    setRange(id);
+                    setSelected(null);
+                  }}
+                  options={rangeOptions}
+                />
+              ) : (
+                <Segmented
+                  value={String(usageDays)}
+                  onChange={(v) => setUsageDays(Number(v) as UsageRange)}
+                  options={USAGE_RANGES.map((n) => ({
+                    id: String(n),
+                    label: n === 1 ? t('privacy.range.today') : t('privacy.range', { n }),
+                  }))}
+                />
               )}
-            </Card>
+            </div>
+            <p className="mt-2 px-1 text-sm text-muted-foreground">
+              {t(tab === TAB.activity ? 'activity.sub' : 'activity.usage.sub')}
+            </p>
+          </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card
-                className="flex flex-col"
-                title={t('activity.hours')}
-                aside={
-                  peakHour >= 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      {t('activity.peak', {
-                        hour: peakHour,
-                        part: t(part.label),
-                        pct: percent(part.count, now.prompts),
-                      })}
-                    </span>
-                  )
-                }
-              >
-                <div className="flex min-h-24 flex-1 items-end gap-[3px]">
-                  {now.hours.map((n, h) => (
-                    <div
-                      key={h}
-                      className="flex h-full flex-1 items-end"
-                      title={t('activity.hourBar', { from: h, to: h + 1, n })}
-                    >
-                      <div
-                        className="w-full rounded-[3px] bg-foreground/[0.07]"
-                        style={{
-                          height: `${Math.max(4, percent(n, peakHourCount))}%`,
-                          ...(n
-                            ? {
-                                backgroundColor: `color-mix(in oklab, var(--primary) ${h === peakHour ? 100 : 50}%, transparent)`,
-                              }
-                            : {}),
-                        }}
-                      />
+          {tab === TAB.usage ? (
+            <UsagePanel days={usageDays} />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Stat
+                  label={t('activity.prompts')}
+                  value={now.prompts}
+                  unit={t('activity.times')}
+                  note={
+                    delta === null
+                      ? now.prompts
+                        ? t('activity.noBaseline')
+                        : ''
+                      : t('activity.vs', {
+                          pct: `${delta > 0 ? '+' : ''}${delta}%`,
+                          previous: t(`activity.prev${range}`),
+                        })
+                  }
+                  tone={delta !== null && delta > 0 ? 'up' : undefined}
+                />
+                <Stat
+                  label={t('activity.activeDays')}
+                  value={now.activeDays}
+                  unit={t('activity.ofDays', { n: now.days })}
+                  note={now.prompts ? t('activity.activeShare', { pct: percent(now.activeDays, now.days) }) : ''}
+                />
+                <Stat
+                  label={t('activity.streak')}
+                  value={streak.currentStreak}
+                  unit={t('activity.days')}
+                  note={t('activity.longest', { n: streak.longestStreak })}
+                />
+                <Stat
+                  label={t('activity.busiest')}
+                  value={now.busiest?.total ?? 0}
+                  unit={t('activity.times')}
+                  note={now.busiest ? fmtDay(new Date(`${now.busiest.key}T00:00:00`)) : ''}
+                />
+              </div>
+
+              <Card title={t('activity.daily')} aside={<Legend />}>
+                <Heatmap
+                  log={log}
+                  weeks={weeks}
+                  today={today}
+                  levelOf={levelOf}
+                  selected={selected}
+                  onSelect={setSelected}
+                />
+                {!now.prompts && <p className="mt-3 text-sm text-muted-foreground">{t('activity.noRecords')}</p>}
+                {selected && (
+                  <div className="mt-3 border-t pt-3">
+                    <div className="mb-1.5 text-sm">
+                      <span className="font-medium">{fmtDay(new Date(`${selected}T00:00:00`))}</span>
+                      <span className="ml-2 text-muted-foreground">
+                        {day
+                          ? t('activity.dayDetail', {
+                              n: day.prompts.code + day.prompts.work,
+                              code: day.prompts.code,
+                              work: day.prompts.work,
+                            })
+                          : t('activity.noActivity')}
+                      </span>
                     </div>
-                  ))}
-                </div>
-                <div className="mt-1.5 flex text-[10px] text-muted-foreground">
-                  {HOUR_TICKS.map((h) => (
-                    <span key={h} className="flex-1">
-                      {h}:00
-                    </span>
-                  ))}
-                  <span>{HOURS_PER_DAY}:00</span>
-                </div>
-              </Card>
-
-              <Card
-                title={t('activity.projects')}
-                aside={
-                  now.prompts > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      Code {percent(now.code, now.prompts)}% · Work {percent(now.work, now.prompts)}%
-                    </span>
-                  )
-                }
-              >
-                {now.prompts > 0 && (
-                  <div className="mb-3 flex h-1.5 overflow-hidden rounded-full bg-foreground/[0.07]">
-                    <div className="bg-primary" style={{ width: `${percent(now.code, now.prompts)}%` }} />
-                    <div className="bg-primary/40" style={{ width: `${percent(now.work, now.prompts)}%` }} />
+                    <div className="flex flex-wrap gap-1.5">
+                      {day?.sessions.map((id) => {
+                        const s = sessions.get(id);
+                        return (
+                          <button
+                            key={id}
+                            disabled={!s || s.meta.archived}
+                            title={s?.meta.archived ? t('activity.archivedHint') : undefined}
+                            className="max-w-xs truncate rounded-md border px-2.5 py-1 text-xs enabled:hover:bg-accent disabled:text-muted-foreground"
+                            onClick={() => void openSession(id)}
+                          >
+                            {s?.meta.title ?? t('activity.deletedSession')}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
-                <div className="space-y-2.5">
-                  {now.projects.slice(0, TOP_PROJECTS).map(({ path, count }) => (
-                    <div key={path} title={path || undefined}>
-                      <div className="flex items-baseline gap-2 text-sm">
-                        <span className="min-w-0 flex-1 truncate">{projectName(path)}</span>
-                        <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-                      </div>
-                      <div className="mt-1 h-1 rounded-full bg-foreground/[0.07]">
+              </Card>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <Card
+                  className="flex flex-col"
+                  title={t('activity.hours')}
+                  aside={
+                    peakHour >= 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {t('activity.peak', {
+                          hour: peakHour,
+                          part: t(part.label),
+                          pct: percent(part.count, now.prompts),
+                        })}
+                      </span>
+                    )
+                  }
+                >
+                  <div className="flex min-h-24 flex-1 items-end gap-[3px]">
+                    {now.hours.map((n, h) => (
+                      <div
+                        key={h}
+                        className="flex h-full flex-1 items-end"
+                        title={t('activity.hourBar', { from: h, to: h + 1, n })}
+                      >
                         <div
-                          className="h-full rounded-full bg-primary/70"
-                          style={{ width: `${percent(count, maxProject)}%` }}
+                          className="w-full rounded-[3px] bg-foreground/[0.07]"
+                          style={{
+                            height: `${Math.max(4, percent(n, peakHourCount))}%`,
+                            ...(n
+                              ? {
+                                  backgroundColor: `color-mix(in oklab, var(--primary) ${h === peakHour ? 100 : 50}%, transparent)`,
+                                }
+                              : {}),
+                          }}
                         />
                       </div>
+                    ))}
+                  </div>
+                  <div className="mt-1.5 flex text-[10px] text-muted-foreground">
+                    {HOUR_TICKS.map((h) => (
+                      <span key={h} className="flex-1">
+                        {h}:00
+                      </span>
+                    ))}
+                    <span>{HOURS_PER_DAY}:00</span>
+                  </div>
+                </Card>
+
+                <Card
+                  title={t('activity.projects')}
+                  aside={
+                    now.prompts > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        Code {percent(now.code, now.prompts)}% · Work {percent(now.work, now.prompts)}%
+                      </span>
+                    )
+                  }
+                >
+                  {now.prompts > 0 && (
+                    <div className="mb-3 flex h-1.5 overflow-hidden rounded-full bg-foreground/[0.07]">
+                      <div className="bg-primary" style={{ width: `${percent(now.code, now.prompts)}%` }} />
+                      <div className="bg-primary/40" style={{ width: `${percent(now.work, now.prompts)}%` }} />
                     </div>
-                  ))}
-                  {!now.projects.length && <p className="text-sm text-muted-foreground">{t('activity.noProjects')}</p>}
-                </div>
-              </Card>
-            </div>
-          </>
-        )}
+                  )}
+                  <div className="space-y-2.5">
+                    {now.projects.slice(0, TOP_PROJECTS).map(({ path, count }) => (
+                      <div key={path} title={path || undefined}>
+                        <div className="flex items-baseline gap-2 text-sm">
+                          <span className="min-w-0 flex-1 truncate">{projectName(path)}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+                        </div>
+                        <div className="mt-1 h-1 rounded-full bg-foreground/[0.07]">
+                          <div
+                            className="h-full rounded-full bg-primary/70"
+                            style={{ width: `${percent(count, maxProject)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                    {!now.projects.length && (
+                      <p className="text-sm text-muted-foreground">{t('activity.noProjects')}</p>
+                    )}
+                  </div>
+                </Card>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

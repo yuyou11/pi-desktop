@@ -1,5 +1,5 @@
 // The Customize page: Skills, Connectors and Plugins, mapped onto pi's skills,
-// MCP servers and packages, plus the subagent identities Pi Desktop adds. It replaces the
+// MCP servers and packages, plus the subagent identities Pi-studio adds. It replaces the
 // conversation area while open; project-level entries follow the project picked in the sidebar.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { BotIcon, PackageIcon, PlugZapIcon, PlusIcon, ScrollTextIcon, SparklesIcon, StarIcon } from 'lucide-react';

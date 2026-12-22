@@ -7,7 +7,7 @@
 import { SUGGESTION_DEFAULT_CONTEXT, SUGGESTION_MAX_CONTEXT, type SessionKind } from '@shared/protocol';
 
 export const NO_SUGGESTION = 'NONE';
-export const SYSTEM_PROMPT = `Suggest at most one next message worth typing in this Pi Desktop session. Output only the user's message or ${NO_SUGGESTION}.
+export const SYSTEM_PROMPT = `Suggest at most one next message worth typing in this Pi-studio session. Output only the user's message or ${NO_SUGGESTION}.
 Read the conversation to identify the user's current task and the state of the latest reply:
 - If the assistant is asking the user to choose in plain text, suggest a specific option when the user's preferences or the trade-offs support it. Do not pick the first option by default.
 - If the task is still open, suggest a concrete next step that advances the same task or resolves its blocker. Do not redirect to unrelated work or ask for work already underway.

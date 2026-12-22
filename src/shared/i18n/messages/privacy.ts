@@ -112,6 +112,7 @@ export const privacy = defineMessages({
   'privacy.origin.sideChat': { en: 'Side chat', zh: '侧聊' },
   'privacy.origin.review': { en: 'Auto review', zh: '自动审查' },
   'privacy.origin.ideas': { en: 'Work ideas', zh: '工作灵感' },
+  'privacy.origin.minutes': { en: 'Minutes summary', zh: '纪要总结' },
   'privacy.origin.other': { en: 'Unknown', zh: '未知' },
   'privacy.series.sub': { en: 'Requests: {requests}', zh: '{requests} 个请求' },
   'privacy.series.hit': { en: 'hit {n}%', zh: '命中率 {n}%' },

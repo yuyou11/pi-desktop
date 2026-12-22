@@ -225,13 +225,13 @@ export async function unpushedCommits(cwd: string, ref: string, base: string | n
   return Number(out?.trim()) || 0;
 }
 
-/** Remove a worktree Pi Desktop created, including uncommitted files. A folder that is already gone is just forgotten. */
+/** Remove a worktree Pi-studio created, including uncommitted files. A folder that is already gone is just forgotten. */
 export async function removeWorktree(repo: string, dest: string) {
   if (fs.existsSync(dest)) await git(repo, 'worktree', 'remove', '--force', dest);
   await gitSafe(repo, 'worktree', 'prune');
 }
 
-/** Delete a branch Pi Desktop created, unless it holds commits that exist nowhere else. Returns whether it was deleted. */
+/** Delete a branch Pi-studio created, unless it holds commits that exist nowhere else. Returns whether it was deleted. */
 export async function deleteBranch(repo: string, branch: string, base: string | null) {
   if (await unpushedCommits(repo, branch, base)) return false;
   return (await gitSafe(repo, 'branch', '-D', branch)) !== null;

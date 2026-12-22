@@ -1,6 +1,6 @@
-// `pi-remote`: the pi extension that lets another Pi Desktop drive sessions on a machine that has only the
+// `pi-remote`: the pi extension that lets another Pi-studio drive sessions on a machine that has only the
 // pi CLI. `/remote start` runs a session hub inside the pi process (sharing pi's logins and models) and
-// serves it with the same remote protocol Pi Desktop serves, so the Desktop connects to either alike.
+// serves it with the same remote protocol Pi-studio serves, so the Desktop connects to either alike.
 import os from 'node:os';
 import path from 'node:path';
 import { getAgentDir, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
@@ -131,18 +131,18 @@ export default function piRemote(pi: ExtensionAPI) {
       ...urls.map((u) => `  ${u}`),
       ...(r.tunnelError ? [`Tunnel failed: ${r.tunnelError}`] : []),
       `Access token: ${r.config.token}`,
-      'Add it in Pi Desktop: Settings → Remote → Connect to a remote.',
+      'Add it in Pi-studio: Settings → Remote → Connect to a remote.',
     ].join('\n');
   }
 
   pi.registerFlag(AUTOSTART_FLAG, {
-    description: 'Serve sessions to remote Pi Desktop clients on start',
+    description: 'Serve sessions to remote Pi-studio clients on start',
     type: 'boolean',
     default: false,
   });
 
   pi.registerCommand(COMMAND, {
-    description: 'Remote access for Pi Desktop: start [--lan] [--tunnel] [--port N] | stop | status | token | rotate',
+    description: 'Remote access for Pi-studio: start [--lan] [--tunnel] [--port N] | stop | status | token | rotate',
     handler: async (args, ctx) => {
       const [sub = 'status', ...rest] = args.trim().split(/\s+/).filter(Boolean);
       try {

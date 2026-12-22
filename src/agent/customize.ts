@@ -47,9 +47,9 @@ export interface CustomizeEnv {
   projectTrusted: boolean;
   /** The user declined the offer to import Claude Code's skills. */
   claudeSkillsDeclined: boolean;
-  /** Tools currently offered by a server in connected sessions (or the last tools Pi Desktop saved). */
+  /** Tools currently offered by a server in connected sessions (or the last tools Pi-studio saved). */
   mcpTools?: (server: string) => ConnectorTool[];
-  /** Pi Desktop's own Windows Computer Use MCP server. It is not stored in mcp.json. */
+  /** Pi-studio's own Windows Computer Use MCP server. It is not stored in mcp.json. */
   computerUse?: {
     available: boolean;
     readonly enabled: boolean;

@@ -434,7 +434,7 @@ function runEffects(id: string, fx: Effects) {
     if (!isCur) updateSession(id, (x) => void (x.unread = true));
     call('app:notify', {
       title: s.meta.title,
-      body: fx.settled.aborted ? 'Interrupted' : 'Pi Desktop finished',
+      body: fx.settled.aborted ? 'Interrupted' : 'Pi-studio finished',
       sessionId: id,
     }).catch(() => {});
   }
@@ -665,6 +665,13 @@ export function showActivity() {
     noPage(st);
     st.activity = true;
     st.menu = null;
+  });
+}
+
+/** Leave the Activity page and go back to the conversation (or welcome) underneath. */
+export function closeActivity() {
+  setApp((st) => {
+    st.activity = false;
   });
 }
 
@@ -1851,7 +1858,7 @@ export async function pinSessions(ids: string[], pinned: boolean) {
   await Promise.all(ids.map((id) => setSessionPinned(id, pinned)));
 }
 
-/** Forget a session: the sidebar, its conversation file and the worktree Pi Desktop made for it. */
+/** Forget a session: the sidebar, its conversation file and the worktree Pi-studio made for it. */
 function dropSession(id: string) {
   if (getApp().current === id) showWelcome();
   forgetPanels(id);
@@ -2653,7 +2660,7 @@ export async function addProject() {
   }
 }
 
-/** Take a project out of Pi Desktop's list. The folder stays; its sessions are archived, not deleted. */
+/** Take a project out of Pi-studio's list. The folder stays; its sessions are archived, not deleted. */
 export async function removeProject(path: string) {
   const key = projectPathKey(path);
   const sessions = Object.values(getApp().sessions).filter(

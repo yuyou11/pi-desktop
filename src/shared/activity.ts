@@ -1,4 +1,4 @@
-// The Activity heatmap: what the user did in Pi Desktop each day. Recorded by the app itself (never read
+// The Activity heatmap: what the user did in Pi-studio each day. Recorded by the app itself (never read
 // back from pi's session files), shared by the agent host that writes it and the renderer that draws it.
 import type { SessionKind } from './protocol';
 

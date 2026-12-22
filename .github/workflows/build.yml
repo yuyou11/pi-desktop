@@ -47,7 +47,7 @@ jobs:
           test -f "$app/out/main/agent.mjs"
           test -f "$app/out/preload/index.js"
           test -f "$app/out/renderer/index.html"
-          test -f "dist/win-unpacked/Pi Desktop.exe"
+          test -f "dist/win-unpacked/Pi-studio.exe"
           echo "packaged app ok: $(du -sh dist/win-unpacked | cut -f1)"
 
   pack-linux:

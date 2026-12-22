@@ -1,5 +1,5 @@
-// Remote access: one Pi Desktop (or a plain pi with the `pi-remote` plugin) serves its sessions over
-// HTTP, and another Pi Desktop drives them. Everything the UI does is already one typed call into the
+// Remote access: one Pi-studio (or a plain pi with the `pi-remote` plugin) serves its sessions over
+// HTTP, and another Pi-studio drives them. Everything the UI does is already one typed call into the
 // agent host plus one stream of host events, so the wire protocol is exactly that:
 //
 //   POST /v1/rpc     { method, args }  →  { ok, value } | { ok: false, error }

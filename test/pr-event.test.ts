@@ -1,4 +1,4 @@
-// The wire message Pi Desktop's PR watcher sends: readable for the model, decodable as a card.
+// The wire message Pi-studio's PR watcher sends: readable for the model, decodable as a card.
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 import { decodePrEvent, encodePrEvent, isPrEvent, type PrEvent } from '../src/shared/pr-event';

@@ -59,8 +59,8 @@ export const scheduled = defineMessages({
   'scheduled.edit': { en: 'Edit scheduled task', zh: '编辑定时任务' },
   'scheduled.new': { en: 'New scheduled task', zh: '新建定时任务' },
   'scheduled.form.sub': {
-    en: 'When it is time, a new session opens and the instruction below is handed to Pi Desktop.',
-    zh: '到点后会新开一个会话，把下面的指令交给 Pi Desktop 去做。',
+    en: 'When it is time, a new session opens and the instruction below is handed to Pi-studio.',
+    zh: '到点后会新开一个会话，把下面的指令交给 Pi-studio 去做。',
   },
   'scheduled.name': { en: 'Name', zh: '名称' },
   'scheduled.name.hint': {

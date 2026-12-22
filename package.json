@@ -1,15 +1,15 @@
 {
-  "name": "pi-desktop",
-  "version": "0.9.6",
+  "name": "pi-studio",
+  "version": "1.0.0",
   "private": true,
   "description": "Claude-desktop style agent app built on the pi coding agent SDK",
-  "desktopName": "pi-desktop",
+  "desktopName": "pi-studio",
   "author": "LiusCraft",
   "license": "MIT",
-  "homepage": "https://github.com/liuscraft/pi-desktop",
+  "homepage": "https://github.com/yuyou11/pi-studio",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/liuscraft/pi-desktop.git"
+    "url": "git+https://github.com/yuyou11/pi-studio.git"
   },
   "main": "out/main/index.mjs",
   "scripts": {

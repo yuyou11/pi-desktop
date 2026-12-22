@@ -50,12 +50,12 @@ export const workspace = defineMessages({
   'panel.hideChangedFiles': { en: 'Hide changed files', zh: '隐藏改动文件' },
   'panel.showChangedFiles': { en: 'Show changed files', zh: '显示改动文件' },
   'panel.notGit': {
-    en: 'This project is not a git repository\nInitialize git to see what Pi Desktop changes',
-    zh: '这个项目不是 git 仓库\n初始化 git 后即可查看 Pi Desktop 的改动',
+    en: 'This project is not a git repository\nInitialize git to see what Pi-studio changes',
+    zh: '这个项目不是 git 仓库\n初始化 git 后即可查看 Pi-studio 的改动',
   },
   'panel.noChanges': {
-    en: 'No changes yet\nFiles Pi Desktop modifies show up here',
-    zh: '还没有改动\nPi Desktop 修改的文件会出现在这里',
+    en: 'No changes yet\nFiles Pi-studio modifies show up here',
+    zh: '还没有改动\nPi-studio 修改的文件会出现在这里',
   },
   'panel.findInChangesPh': { en: 'Find in changes', zh: '在改动中查找' },
   'panel.commits': { en: 'Commits', zh: '提交' },
@@ -104,8 +104,8 @@ export const workspace = defineMessages({
   'tasks.title': { en: 'Background tasks', zh: '后台任务' },
   'tasks.clear': { en: 'Clear finished tasks', zh: '清除已结束的任务' },
   'tasks.empty': {
-    en: 'No background tasks\nSubagents and shell commands Pi Desktop runs in the background show up here',
-    zh: '没有后台任务\nPi Desktop 在后台运行的子代理和 shell 命令会显示在这里',
+    en: 'No background tasks\nSubagents and shell commands Pi-studio runs in the background show up here',
+    zh: '没有后台任务\nPi-studio 在后台运行的子代理和 shell 命令会显示在这里',
   },
   'tasks.running': { en: 'Running', zh: '运行中' },
   'tasks.finished': { en: 'Finished', zh: '已结束' },
@@ -132,8 +132,8 @@ export const workspace = defineMessages({
   'plan.copied': { en: 'Copied', zh: '已复制' },
   'plan.copy': { en: 'Copy plan', zh: '复制计划' },
   'plan.review': {
-    en: 'Review the plan. Approve it to let Pi Desktop start, or keep planning and reply with changes.',
-    zh: '请审阅计划。批准后 Pi Desktop 开始动手，或者继续规划并回复修改意见。',
+    en: 'Review the plan. Approve it to let Pi-studio start, or keep planning and reply with changes.',
+    zh: '请审阅计划。批准后 Pi-studio 开始动手，或者继续规划并回复修改意见。',
   },
   'plan.waiting': { en: '_Waiting for the plan…_', zh: '_等待计划…_' },
 

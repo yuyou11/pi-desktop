@@ -1,6 +1,6 @@
 ---
 name: plugin-author
-description: 写 Pi Desktop 桌面插件时使用：给侧边栏加页面、给桌面加一个后台入口、申请桌面权限。用户说「做一个插件」「给桌面加个页面」「扩展 Pi Desktop」时先读这个。
+description: 写 Pi-studio 桌面插件时使用：给侧边栏加页面、给桌面加一个后台入口、申请桌面权限。用户说「做一个插件」「给桌面加个页面」「扩展 Pi-studio」时先读这个。
 ---
 
 # 写一个桌面插件

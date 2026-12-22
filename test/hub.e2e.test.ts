@@ -2267,8 +2267,8 @@ describe('workspace default and persona teams', { timeout: 120_000 }, () => {
     driver.hub.update(meta.id, { autoUpdateMetadata: false });
     await driver.run(meta.id, '帮我改一下人格');
     expect(seen).not.toContain(PERSONA_MANAGE_TOOL);
-    expect(transcript).toContain('pi-desktop系统助手');
-    expect(transcript).toContain('创建一个使用「pi-desktop系统助手」人格的对话');
+    expect(transcript).toContain('Pi-studio系统助手');
+    expect(transcript).toContain('创建一个使用「Pi-studio系统助手」人格的对话');
     await driver.hub.archive(meta.id);
     driver.hub.personas.remove(card.id);
   });

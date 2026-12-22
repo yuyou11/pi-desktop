@@ -1168,7 +1168,7 @@ function BrandLabel() {
     const timer = window.setInterval(() => setShowRecording((value) => !value), 2200);
     return () => window.clearInterval(timer);
   }, [recording]);
-  if (!recording) return <span className="truncate font-medium">Pi Desktop</span>;
+  if (!recording) return <span className="truncate font-medium">Pi-studio</span>;
   return (
     <span className="relative h-5 min-w-0 flex-1 overflow-hidden" aria-live="polite">
       <span
@@ -1177,7 +1177,7 @@ function BrandLabel() {
           showRecording ? '-translate-y-1/2' : 'translate-y-0',
         )}
       >
-        <span className="flex h-5 items-center truncate font-medium">Pi Desktop</span>
+        <span className="flex h-5 items-center truncate font-medium">Pi-studio</span>
         <span className="flex h-5 items-center truncate font-medium">{t('sidebar.minutesRecording')}</span>
       </span>
     </span>

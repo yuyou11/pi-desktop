@@ -19,7 +19,7 @@ const CSP = [
   "connect-src 'none'",
 ].join('; ');
 const csp: Plugin = {
-  name: 'pi-desktop-csp',
+  name: 'pi-studio-csp',
   apply: 'build',
   transformIndexHtml: (html) =>
     html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),

@@ -130,8 +130,8 @@ export const personas = defineMessages({
   'personas.deleted': { en: 'Persona deleted', zh: '人格已删除' },
   'personas.builtin': { en: 'System', zh: '系统内置' },
   'personas.builtinHint': {
-    en: 'Provided by Pi Desktop. You can use it for a session, but it cannot be edited or deleted.',
-    zh: 'Pi Desktop 提供的系统人格，可以在会话中使用，但不能修改或删除。',
+    en: 'Provided by Pi-studio. You can use it for a session, but it cannot be edited or deleted.',
+    zh: 'Pi-studio 提供的系统人格，可以在会话中使用，但不能修改或删除。',
   },
   'personas.builtinReadOnly': {
     en: 'The built-in persona cannot be changed or deleted.',

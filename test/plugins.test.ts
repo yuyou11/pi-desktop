@@ -129,7 +129,7 @@ describe('desktop plugins', () => {
       { source: 'npm:pi-plugin-inbox', scope: 'user', root: makePackage('inbox', manifest({ apiVersion: 9 })) },
     ];
     const plugin = one(service().list(null));
-    expect(plugin.error).toBe('需要更新的 Pi Desktop（manifest v9）');
+    expect(plugin.error).toBe('需要更新的 Pi-studio（manifest v9）');
     // Its id is unusable, so the row is keyed by the package name.
     expect(plugin.id).toBe('inbox');
   });

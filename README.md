@@ -1,14 +1,14 @@
 <div align="center">
 
-# Pi Desktop
+# Pi-studio
 
 **[pi coding agent](https://github.com/badlogic/pi-mono) 的桌面端 · 仿 Claude desktop 的 Work / Code 双模式**
 
-[![build](https://img.shields.io/github/actions/workflow/status/LiusCraft/pi-desktop/build.yml?branch=main&label=build%20%26%20test&logo=githubactions&logoColor=white)](https://github.com/LiusCraft/pi-desktop/actions/workflows/build.yml)
-[![release](https://img.shields.io/github/actions/workflow/status/LiusCraft/pi-desktop/release.yml?label=release&logo=github)](https://github.com/LiusCraft/pi-desktop/actions/workflows/release.yml)
-[![version](https://img.shields.io/github/v/release/LiusCraft/pi-desktop?include_prereleases&sort=semver&label=version)](https://github.com/LiusCraft/pi-desktop/releases)
-[![downloads](https://img.shields.io/github/downloads/LiusCraft/pi-desktop/total?label=downloads)](https://github.com/LiusCraft/pi-desktop/releases)
-[![coverage](https://img.shields.io/codecov/c/github/LiusCraft/pi-desktop?logo=codecov&logoColor=white)](https://codecov.io/gh/LiusCraft/pi-desktop)
+[![build](https://img.shields.io/github/actions/workflow/status/yuyou11/pi-studio/build.yml?branch=main&label=build%20%26%20test&logo=githubactions&logoColor=white)](https://github.com/yuyou11/pi-studio/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/actions/workflow/status/yuyou11/pi-studio/release.yml?label=release&logo=github)](https://github.com/yuyou11/pi-studio/actions/workflows/release.yml)
+[![version](https://img.shields.io/github/v/release/yuyou11/pi-studio?include_prereleases&sort=semver&label=version)](https://github.com/yuyou11/pi-studio/releases)
+[![downloads](https://img.shields.io/github/downloads/yuyou11/pi-studio/total?label=downloads)](https://github.com/yuyou11/pi-studio/releases)
+[![coverage](https://img.shields.io/codecov/c/github/yuyou11/pi-studio?logo=codecov&logoColor=white)](https://codecov.io/gh/yuyou11/pi-studio)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
@@ -47,7 +47,7 @@
 |---|---|
 | 💬 **Chat** | 没有项目的只读对话：选「新对话」直接聊，能读文件、搜网页，但不会改动电脑，也没有右侧工作区；DeepSeek / Cherry Studio 导入的历史也落在这里。 |
 | 💻 **Code** | 在项目的独立 git worktree 里写代码，配有 diff、PR / CI 状态、终端和预览。 |
-| 🗂️ **Work** | 从 Chat 侧的「新任务」进入：在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi Desktop 生成的文件和任务上下文。 |
+| 🗂️ **Work** | 从 Chat 侧的「新任务」进入：在你选的文件夹里做知识类工作，比如整理文件、写文档、做简报；不选文件夹时会新建一个临时工作区。右侧面板显示进度、Pi-studio 生成的文件和任务上下文。 |
 | 📚 **知识库** | 把本地文件 / 文件夹导入成知识库自己的副本并建索引（Cherry Studio 式托管），模型用 `pidesk_kb_search` 按需检索并引用行号。嵌入模型是本地 Qwen3-Embedding-0.6B（q8，首次使用下载），BM25 + 向量混合检索；说明见 [docs/knowledge.md](docs/knowledge.md)。 |
 
 ## 功能一览
@@ -59,9 +59,9 @@
 - 🤖 **子 agent 与后台任务**：`explore` / `plan` 内置，自定义身份放 `~/.pi-desktop/agents/`。
 - ⏰ **定时任务**：手动 / 每小时 / 每天 / 工作日 / 每周 / 一次性 / cron。
 - 🧩 **Customize**：技能、MCP、插件、提示模板，读写 pi 自己的文件，和 CLI 一致。
-- 🖥️ **Computer Use（仅 Windows）**：内置 MCP 服务，在 Customize → Connectors 或 Pi Desktop 菜单 → MCP 服务里只能开关，不能修改、删除或覆盖；默认关闭，对之后新建的 Work / Code 会话生效，Chat 和子代理不注册。完整复用 DSH 的 Windows helper 与动画器：UI Automation 树、窗口截图（长边 2048 px / 2 MiB 的模型图像准备）、窗口内后台输入与显式系统键鼠输入；操作时在被控窗口上绘制 DSH 的钴蓝色边框和指针 / 点击 / 拖动反馈，输入等到动画到达派发点才发出。同时沿用 DSH 的 `prepare`→`dispatch` 门控、超时 / 取消的宽限确认、held-input 提醒与清理、输入间隔等待和完整操作指引；Linux 版不包含在内。
-- 🎭 **人格卡片与人格团队**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。另有一个只展示给别人的「描述」字段，不加入模型提示词。人格团队可以把人格卡片拖进团队或直接在团队里新建，团队有名称和主理人格；主理人格可以把团队里的其他人格赋予对话中创建的子代理。内置不可删除的「pi-desktop系统助手」，帮助新手入门、安装配置语音识别模型与 MCP 连接器，并解答常见设置问题；它可按 `pi-desktop-config` 技能中的改动标准直接编辑设置、MCP 等服务配置文件；只有使用它时可以调用人格管理工具 `pidesk_persona_manage`，其他会话会在默认提示词中引导用户到系统助手人格会话修改人格配置。
-- 🌐 **远程**：遥控另一台电脑上的 Pi Desktop 或装了 `pi-remote` 的 pi 命令行。
+- 🖥️ **Computer Use（仅 Windows）**：内置 MCP 服务，在 Customize → Connectors 或 Pi-studio 菜单 → MCP 服务里只能开关，不能修改、删除或覆盖；默认关闭，对之后新建的 Work / Code 会话生效，Chat 和子代理不注册。完整复用 DSH 的 Windows helper 与动画器：UI Automation 树、窗口截图（长边 2048 px / 2 MiB 的模型图像准备）、窗口内后台输入与显式系统键鼠输入；操作时在被控窗口上绘制 DSH 的钴蓝色边框和指针 / 点击 / 拖动反馈，输入等到动画到达派发点才发出。同时沿用 DSH 的 `prepare`→`dispatch` 门控、超时 / 取消的宽限确认、held-input 提醒与清理、输入间隔等待和完整操作指引；Linux 版不包含在内。
+- 🎭 **人格卡片与人格团队**：身份 / 性格 / 背景作为 `persona` 段，对模型的要求作为最后的 `persona_suffix` 段；可选替换默认身份，编辑下一轮生效。另有一个只展示给别人的「描述」字段，不加入模型提示词。人格团队可以把人格卡片拖进团队或直接在团队里新建，团队有名称和主理人格；主理人格可以把团队里的其他人格赋予对话中创建的子代理。内置不可删除的「Pi-studio系统助手」，帮助新手入门、安装配置语音识别模型与 MCP 连接器，并解答常见设置问题；它可按 `pi-desktop-config` 技能中的改动标准直接编辑设置、MCP 等服务配置文件；只有使用它时可以调用人格管理工具 `pidesk_persona_manage`，其他会话会在默认提示词中引导用户到系统助手人格会话修改人格配置。
+- 🌐 **远程**：遥控另一台电脑上的 Pi-studio 或装了 `pi-remote` 的 pi 命令行。
 - 📎 **附件与引用**：粘贴截图、拖入文件，Diff / 文件正文里选代码加评论。
 - 📥 **导入 DeepSeek 对话**：把 DeepSeek 应用 / 网页版导出的 `deepseek_data-*.zip` 转成 Chat 会话，保留思考、联网搜索步骤和上传的图片，导入后可以接着聊。
 - 📥 **导入 Cherry Studio 对话**：从 Cherry Studio v2 的备份 `.zip` 或 `data/cherrystudio.sqlite` 导入普通对话和 Agent 会话，保留当前分支、思考、工具调用与结果、上传的图片和文件。
@@ -69,8 +69,8 @@
 ## 快速开始
 
 正常使用不用构建：
-- Windows：[Releases](https://github.com/LiusCraft/pi-desktop/releases/latest) 下载并运行 `Pi-Desktop-<版本>-win-x64-setup.exe`。
-- Linux x86_64：从同一 Release 选择 `Pi-Desktop-<版本>-linux-x86_64.AppImage`、`Pi-Desktop-<版本>-linux-amd64.deb`、`Pi-Desktop-<版本>-linux-x86_64.rpm` 或 `pi-desktop-<版本>-1-x86_64.pkg.tar.zst`（见 [Linux](#linux)）。
+- Windows：[Releases](https://github.com/yuyou11/pi-studio/releases/latest) 下载并运行 `Pi-studio-<版本>-win-x64-setup.exe`。
+- Linux x86_64：从同一 Release 选择 `Pi-studio-<版本>-linux-x86_64.AppImage`、`Pi-studio-<版本>-linux-amd64.deb`、`Pi-studio-<版本>-linux-x86_64.rpm` 或 `pi-studio-<版本>-1-x86_64.pkg.tar.zst`（见 [Linux](#linux)）。
 
 从源码跑：
 
@@ -82,7 +82,7 @@ npm run build && npm run demo  # 打开内置演示项目，默认使用离线�
 ```
 
 - 需要 Node 22.12+（构建与测试用）；运行时 agent 跑在 Electron 自带的 Node 上。
-- 想和已安装的 Pi Desktop 同时运行：用 `make dev` / `make demo`，它们各自使用 `~/.pi-desktop-dev` / `~/.pi-desktop-demo` 和对应的 Electron profile；`npm start` 使用独立 Electron profile（`~/.pi-desktop/electron-preview`），仍读写真实的 `~/.pi-desktop` 数据；直接 `npm run dev` / `npm run demo` 仍用默认目录（会与已安装版抢单实例锁）。它们仍共用当前目录的 `out/`，同时跑请换一个 worktree。
+- 想和已安装的 Pi-studio 同时运行：用 `make dev` / `make demo`，它们各自使用 `~/.pi-desktop-dev` / `~/.pi-desktop-demo` 和对应的 Electron profile；`npm start` 使用独立 Electron profile（`~/.pi-desktop/electron-preview`），仍读写真实的 `~/.pi-desktop` 数据；直接 `npm run dev` / `npm run demo` 仍用默认目录（会与已安装版抢单实例锁）。它们仍共用当前目录的 `out/`，同时跑请换一个 worktree。
 - 离线 demo 只在未打包运行（`npm run dev` / `npm run demo` / 测试）时启用，打包产物不含 `demo/` 目录也不注册 demo 模型。启动时会把 `demo/todo-app`（Code 演示项目）和 `demo/work-workspace`（Work 演示文件夹：收件箱、日程、待办）复制到 `~/.pi-desktop/demo`。不配置任何 API Key 也能用 **Demo (offline)** 模型体验完整流程。
 - 接真实模型：打开设置（`Ctrl/⌘+,`）→ **模型管理**，和 pi CLI 用同一套配置：
   - **账号登录**：Anthropic（Claude Pro/Max）、OpenAI（ChatGPT）、GitHub Copilot、xAI、Meta、Kimi、OpenRouter、Radius 等 provider 的 OAuth 登录，浏览器授权或设备码，凭证写入 `~/.pi/agent/auth.json`。
@@ -94,7 +94,7 @@ npm run build && npm run demo  # 打开内置演示项目，默认使用离线�
 
 ## 数据目录
 
-Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_HOME` 指向别的位置，测试就靠它隔离）。pi 的配置留在 pi 自己的默认位置，Electron 的 Chromium 数据留在系统默认目录，互不混用。
+Pi-studio 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_HOME` 指向别的位置，测试就靠它隔离）。pi 的配置留在 pi 自己的默认位置，Electron 的 Chromium 数据留在系统默认目录，互不混用。
 
 | 位置 | 内容 |
 |---|---|
@@ -104,14 +104,14 @@ Pi Desktop 只把**自己的**数据放在 `~/.pi-desktop`（可用 `PI_DESKTOP_
 | `~/.pi-desktop/cache/models-dev.json` | models.dev 目录缓存（按天刷新，可随时删除） |
 | `~/.pi-desktop/demo/` | 首次启动复制的演示项目和 Work 演示文件夹 |
 | `~/.pi-desktop/work/` | 没有选择文件夹时 Work 任务的临时工作区 |
-| `~/.pi-desktop/extensions/` | Pi Desktop 自己的扩展目录，和 pi 的扩展分开，不污染 `~/.pi` |
+| `~/.pi-desktop/extensions/` | Pi-studio 自己的扩展目录，和 pi 的扩展分开，不污染 `~/.pi` |
 | `~/.pi-desktop/.worktree/` | Code 会话 git worktree 的默认根目录；可在设置 → 项目与文件夹 → Worktree 位置改成任意本地文件夹，只影响之后新建的会话 |
-| `~/.pi/agent/` | pi 自己的配置：`auth.json`、`models.json`、`sessions/`、扩展 / 技能 / 提示模板、MCP。路径由 pi SDK 决定（`PI_CODING_AGENT_DIR` 可覆盖），Pi Desktop 只在原处读写，不搬家 |
+| `~/.pi/agent/` | pi 自己的配置：`auth.json`、`models.json`、`sessions/`、扩展 / 技能 / 提示模板、MCP。路径由 pi SDK 决定（`PI_CODING_AGENT_DIR` 可覆盖），Pi-studio 只在原处读写，不搬家 |
 | Electron 的 Chromium 数据 | 仍在系统默认位置，和上面的应用配置无关 |
 
 ## 本地知识库
 
-左下角 **Pi Desktop** 菜单 → **知识库** 可以新建知识库、导入文件或文件夹、建立索引，输入框的书本按钮里也能进入管理页并把知识库挂到当前对话。
+左下角 **Pi-studio** 菜单 → **知识库** 可以新建知识库、导入文件或文件夹、建立索引，输入框的书本按钮里也能进入管理页并把知识库挂到当前对话。
 
 - **托管副本**：导入的文件 / 文件夹复制到 `~/.pi-desktop/knowledge/<id>/raw/`，索引只读副本；原文件不动，删除知识库不会删原文件。同一个外部路径再次导入会替换旧副本，方便刷新改动。
 - **完全本地**：发布包不含嵌入模型；首次使用从 hf-mirror 下载 `Qwen3-Embedding-0.6B-ONNX`（q8，约 614 MB）到 `~/.pi-desktop/knowledge/models/`，采用 4 路 Range 并行下载并显示进度条。检索不需要联网或 API 密钥。
@@ -195,13 +195,13 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | **Thinking** | 思考默认展开（流式可见），工具调用仍折叠成摘要 |
 | **Verbose** | 展开工具组，显示每次命令、读文件和思考内容 |
 
-`Output style` 在同一菜单里，和权限模式一样即时生效（直接改 desktop-kit 的会话状态）；它改变的是 Pi Desktop 的回答方式，不是界面，也不是权限。Normal 模式是默认值，选择保存在 localStorage；`Output style` 同时写入当前会话元数据，恢复会话后继续生效。
+`Output style` 在同一菜单里，和权限模式一样即时生效（直接改 desktop-kit 的会话状态）；它改变的是 Pi-studio 的回答方式，不是界面，也不是权限。Normal 模式是默认值，选择保存在 localStorage；`Output style` 同时写入当前会话元数据，恢复会话后继续生效。
 
 > 提示：Claude desktop 里 `Thinking` 只在会话已经产生过思考后出现；这里也做了同样的处理。`Ctrl+O` 只在可用的模式之间循环。
 
 ### 历史消息操作
 
-历史用户消息下方提供复制、回退和创建分支。回退会移除当前上下文中的该消息和后续对话，按逆序恢复期间由 Pi Desktop 的 edit / write 工具产生的文件改动，并把文字与可恢复的附件放回输入框；新分支创建独立会话、保留原对话，从所选消息之前开始并恢复原文。消息使用 pi 的稳定 entry ID 定位，重复文字不会定位错；回退位置和文件恢复会立即持久化。任务运行时暂时禁用历史操作。
+历史用户消息下方提供复制、回退和创建分支。回退会移除当前上下文中的该消息和后续对话，按逆序恢复期间由 Pi-studio 的 edit / write 工具产生的文件改动，并把文字与可恢复的附件放回输入框；新分支创建独立会话、保留原对话，从所选消息之前开始并恢复原文。消息使用 pi 的稳定 entry ID 定位，重复文字不会定位错；回退位置和文件恢复会立即持久化。任务运行时暂时禁用历史操作。
 
 ### 上下文压缩
 
@@ -222,8 +222,8 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 - **从 PR 开始**：在 Code 的新建会话页粘贴 GitHub.com 的 Open / Draft PR 链接（需在运行项目的电脑上配置 Git 和已登录的 `gh`）。已有匹配项目会复用，否则选择上级目录克隆；Pi 在独立 worktree 里接续原 PR，Diff 对比目标分支，更新时推回来源分支（含 fork）。重复打开同一链接可返回已有会话。不会同步另一台电脑的聊天或未推送修改。
 
 - **新建会话立刻进入对话页**：`sessions:create` 只写元数据就返回；git worktree 和 Agent（扩展、MCP）在第一次启动时后台创建，进度以 `setup` 事件推给界面，对话里显示“正在启动会话…”的步骤卡片，失败时带原因，再发一条消息会重试。打开已有会话时同样显示。
-- **归档 / 删除**（侧边栏会话右侧的「…」、顶栏菜单、More → Archived sessions）：归档只关闭 Agent，对话和 worktree 原样保留，可随时恢复；删除会清掉对话文件和 Pi Desktop 自己创建的 worktree（有未提交改动或未推送提交时先在确认框里说明；有只存在于该分支的提交时分支会保留）。用户自己建的 worktree、从 pi CLI 导入的会话文件永远不会被删。
-- **移除项目**（项目标题右侧「…」）：只是不再出现在 Pi Desktop 里，文件夹不动，它的会话被归档，可以在 Archived sessions 里找回。
+- **归档 / 删除**（侧边栏会话右侧的「…」、顶栏菜单、More → Archived sessions）：归档只关闭 Agent，对话和 worktree 原样保留，可随时恢复；删除会清掉对话文件和 Pi-studio 自己创建的 worktree（有未提交改动或未推送提交时先在确认框里说明；有只存在于该分支的提交时分支会保留）。用户自己建的 worktree、从 pi CLI 导入的会话文件永远不会被删。
+- **移除项目**（项目标题右侧「…」）：只是不再出现在 Pi-studio 里，文件夹不动，它的会话被归档，可以在 Archived sessions 里找回。
 - **打开的文件夹本身是另一个项目的 worktree**：添加项目时会问“作为主仓库项目下的新会话”还是“独立项目”。前者直接在这个 worktree 里工作（不再新建 worktree，Diff 以它离开主分支的位置为基线），需要时一并添加主仓库为项目。
 - **交给新会话**：可以直接说「把刚讨论的 CI 问题交给新会话，从 `origin/main` 开新 worktree」。Agent 用 `pidesk_create_session` 把相关讨论整理为新会话的首条任务，不复制聊天记录或未提交改动。默认沿用 New Session 页对目标项目的工作树和基准分支选择，不继承父会话的分支。
 - **建议任务**：Agent 发现额外工作时用 `pidesk_suggest_task` 提议，不会自行启动。**Start** 立即打开新会话的启动页，**Do it here** 发给当前会话，也可以忽略。**Start all** 打开第一条，其余在后台启动。子会话挂在来源会话下面，选择会记在卡片上。
@@ -334,7 +334,7 @@ Connectors 里的 MCP 服务器可以单独开启「在 Chat 中可用」（默�
 
 ### 模型的 shell
 
-pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就没了。Pi Desktop 用自己的 `bash`（`src/agent/shell-session.ts`）替换了它：
+pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就没了。Pi-studio 用自己的 `bash`（`src/agent/shell-session.ts`）替换了它：
 
 - **共用一个 shell（默认）**：每个会话一个常驻 shell，`cd` 和 `export` 的变量带到下一条命令，和 Claude Code 一样。命令先写进临时脚本再 `source`，所以模型写错引号或 heredoc 只会让那条命令失败，不会卡住 shell；超时或停止会杀掉整个进程组，下一条命令自动换一个新的。
 - **每条命令独立**：每条命令单独一个进程，从会话目录开始。
@@ -351,20 +351,20 @@ pi 默认每条命令起一个进程，一条命令里的 `cd` 到下一条就�
 
 ### 远程（Remote）
 
-一台电脑上的 Pi Desktop 可以遥控另一台电脑上的会话，会话始终在**被遥控的那台**运行（文件、shell、模型凭据都在那边），这边只是界面。有两种被遥控的对象，对 Desktop 客户端来说协议完全相同：
+一台电脑上的 Pi-studio 可以遥控另一台电脑上的会话，会话始终在**被遥控的那台**运行（文件、shell、模型凭据都在那边），这边只是界面。有两种被遥控的对象，对 Desktop 客户端来说协议完全相同：
 
-- **另一台 Pi Desktop**：设置 → 远程 →「共享这台电脑」开启，把地址和访问令牌告诉对方。
+- **另一台 Pi-studio**：设置 → 远程 →「共享这台电脑」开启，把地址和访问令牌告诉对方。
 - **只装了 pi 命令行的电脑**：安装 `pi-remote` 插件（`pi install npm:@liuscraft/pi-remote`，设置 → 远程 里有现成命令；开发时可 `pi install` 仓库里的 `plugin/pi-remote` 目录），在 pi 里执行 `/remote start [--lan] [--port N]`，或用 `pi --remote` 启动即自动开启；`/remote status | token | rotate | stop`。插件在 pi 进程内跑一个无头的 session hub（共用 pi 的登录与模型配置，状态放 `~/.pi-remote`，`PI_REMOTE_HOME` 可改），pi 退出服务即停止。插件与 App 版本同号发布（见「发布一个版本」）。
 
 连接端：设置 → 远程 →「连接到远程」添加地址 + 令牌并点「连接」，主窗口整体切换为对方的项目与会话（侧边栏底部显示连接状态与「断开」）；断开后回到本机。断线会自动重连，重连后重新读取对方的会话状态。
 
 协议（`src/shared/remote.ts`，实现在 `src/agent/remote/`）：不引入新依赖，纯 HTTP —— `POST /v1/rpc {method,args}` 对应 agent host 的一次调用，`GET /v1/events` 是 SSE 事件流（即 `HostEvent`），`GET /v1/ping` 免令牌用于识别。`ping` 带 `version`（`REMOTE_API_VERSION`），两边对不上时连接直接失败并说明该更新哪一边，不会连上去才在某个调用上莫名其妙地报错。凭 `Authorization: Bearer <令牌>` 鉴权。服务端只放行 `HOST_CHANNELS`、项目/文件夹列表与 `remote:browse`；浏览器登录类调用（`models:login*`）因需要对方本机界面而不开放。`ProjectBook` 保存对方的项目列表，所以远程添加项目是在对方的目录树里选。
 
-跨网络连接：Pi Desktop 的远程功能**默认关闭**（不监听任何端口）。要从外网连，开启「通过 Cloudflare Tunnel 公开」（插件用 `/remote start --tunnel`）：本机用 `cloudflared tunnel --url` 起一个免账号的 `https://xxx.trycloudflare.com` 快速隧道，设置页显示该地址，对方当作连接地址填入即可（HTTPS，无需端口映射）。需先安装 `cloudflared`；地址每次启动都会变。隧道对公网可达，所以令牌就是唯一的门，别泄露。
+跨网络连接：Pi-studio 的远程功能**默认关闭**（不监听任何端口）。要从外网连，开启「通过 Cloudflare Tunnel 公开」（插件用 `/remote start --tunnel`）：本机用 `cloudflared tunnel --url` 起一个免账号的 `https://xxx.trycloudflare.com` 快速隧道，设置页显示该地址，对方当作连接地址填入即可（HTTPS，无需端口映射）。需先安装 `cloudflared`；地址每次启动都会变。隧道对公网可达，所以令牌就是唯一的门，别泄露。
 
 安全模型：**令牌等于对方那台电脑上的命令执行权限**（会话能跑 shell），按密码保管。默认只监听 `127.0.0.1`（可配合 SSH 隧道 / Tailscale）；开启「局域网访问」后监听所有网卡，但连接**不加密**，不要暴露到公网。
 
-远程模式下的限制：终端面板、「在编辑器中打开」、「在访达中显示」作用于本机文件系统，不可用；文件附件是本机路径，对方读不到（图片内联，可用）；定时任务只在 Pi Desktop 主机上有，插件主机没有；插件模式下 `models:login*` 需在那台电脑上用 `pi` 完成登录。
+远程模式下的限制：终端面板、「在编辑器中打开」、「在访达中显示」作用于本机文件系统，不可用；文件附件是本机路径，对方读不到（图片内联，可用）；定时任务只在 Pi-studio 主机上有，插件主机没有；插件模式下 `models:login*` 需在那台电脑上用 `pi` 完成登录。
 
 ### 其他界面细节
 
@@ -453,13 +453,13 @@ npm test
 
 ```powershell
 npm ci
-npm run pack:win       # 只出 dist/win-unpacked/Pi Desktop.exe，最快
-npm run dist:win       # NSIS 安装包 dist/Pi-Desktop-<版本>-win-x64-setup.exe
+npm run pack:win       # 只出 dist/win-unpacked/Pi-studio.exe，最快
+npm run dist:win       # NSIS 安装包 dist/Pi-studio-<版本>-win-x64-setup.exe
 ```
 
 默认未签名（安装时会有 SmartScreen 提示）。要签名就设 `CSC_LINK`（pfx 路径或 base64）和 `CSC_KEY_PASSWORD`；CI 里对应仓库 secret `WIN_CERT_PFX` / `WIN_CERT_PASSWORD`。tag 推送时 `release.yml` 的 `windows` job 会把安装包挂到同名 Release。
 
-Windows 上 agent 的 `bash` 工具需要一个真的 bash：Pi Desktop 启动时会从标准 Git 安装、`where git.exe` 指向的位置、以及 PATH 里的 MSYS2 / Cygwin 中挑一个，并把它的目录放到 PATH 最前面。找不到时不会退到 `C:\Windows\System32\bash.exe`（那是 WSL 启动器，没装发行版时会直接报 `execvpe(/bin/bash) failed`）。从资源管理器 / PowerShell 直接启动也能正常工作，不需要在 Git Bash 里运行。
+Windows 上 agent 的 `bash` 工具需要一个真的 bash：Pi-studio 启动时会从标准 Git 安装、`where git.exe` 指向的位置、以及 PATH 里的 MSYS2 / Cygwin 中挑一个，并把它的目录放到 PATH 最前面。找不到时不会退到 `C:\Windows\System32\bash.exe`（那是 WSL 启动器，没装发行版时会直接报 `execvpe(/bin/bash) failed`）。从资源管理器 / PowerShell 直接启动也能正常工作，不需要在 Git Bash 里运行。
 
 ### Linux
 
@@ -467,17 +467,17 @@ Release 提供 x86_64 的 **AppImage、deb、rpm 和 pacman 包**，都不用安
 
 ```bash
 # AppImage：任意发行版，赋予执行权限后直接运行
-chmod +x Pi-Desktop-0.2.0-linux-x86_64.AppImage
-./Pi-Desktop-0.2.0-linux-x86_64.AppImage
+chmod +x Pi-studio-0.2.0-linux-x86_64.AppImage
+./Pi-studio-0.2.0-linux-x86_64.AppImage
 
 # Debian / Ubuntu
-sudo dpkg -i Pi-Desktop-0.2.0-linux-amd64.deb
+sudo dpkg -i Pi-studio-0.2.0-linux-amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo dnf install ./Pi-Desktop-0.2.0-linux-x86_64.rpm
+sudo dnf install ./Pi-studio-0.2.0-linux-x86_64.rpm
 
 # Arch Linux / CachyOS
-sudo pacman -U pi-desktop-0.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U pi-studio-0.2.0-1-x86_64.pkg.tar.zst
 ```
 
 如提示缺少 `libfuse.so.2`，安装发行版的 FUSE 2 兼容库（Ubuntu 22.04 为 `libfuse2`，24.04 为 `libfuse2t64`）。升级时退出旧版本，换用新的 AppImage 即可。
@@ -486,15 +486,15 @@ sudo pacman -U pi-desktop-0.2.0-1-x86_64.pkg.tar.zst
 
 ```bash
 npm ci
-npm run pack:linux     # 解包版：dist/linux-unpacked/pi-desktop
+npm run pack:linux     # 解包版：dist/linux-unpacked/pi-studio
 npm run dist:linux     # 发布包：AppImage + deb + rpm + pacman
 ```
 
 只打 Arch Linux / CachyOS 的 pacman 包（无需 AppImage 的 FUSE 依赖）：
 
 ```bash
-npm run dist:arch      # dist/pi-desktop-<版本>-1-x86_64.pkg.tar.zst
-sudo pacman -U dist/pi-desktop-<版本>-1-x86_64.pkg.tar.zst
+npm run dist:arch      # dist/pi-studio-<版本>-1-x86_64.pkg.tar.zst
+sudo pacman -U dist/pi-studio-<版本>-1-x86_64.pkg.tar.zst
 ```
 
 ### 发布一个版本

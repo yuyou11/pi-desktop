@@ -2,7 +2,7 @@
 # Inspect the distributable itself; extraction works on headless CI without a FUSE mount.
 set -euo pipefail
 version=$(node -p "require('./package.json').version")
-image="$PWD/dist/Pi-Desktop-$version-linux-x86_64.AppImage"
+image="$PWD/dist/Pi-studio-$version-linux-x86_64.AppImage"
 test -x "$image"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -17,4 +17,4 @@ test -f out/renderer/index.html
 test -f plugin/pi-remote/index.js
 test -f node_modules/@earendil-works/pi-coding-agent/package.json
 # Load the Linux native binding using the shipped Electron, not the runner's Node.
-ELECTRON_RUN_AS_NODE=1 ../../pi-desktop -e "require('node-pty')"
+ELECTRON_RUN_AS_NODE=1 ../../pi-studio -e "require('node-pty')"

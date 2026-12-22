@@ -1,10 +1,10 @@
-// A turn Pi Desktop starts on its own because something happened on the pull request.
+// A turn Pi-studio starts on its own because something happened on the pull request.
 // The model has to receive it as a message (that is the only way to start a turn), but the
 // conversation must not look like the user typed it: the same text carries a footer the
 // transcript decodes into an event card. Modelled on shared/peer-message.ts.
 
 const NOTICE =
-  "Pi Desktop's own PR watcher started this turn, not the user: it saw a change on the pull request and the user left " +
+  "Pi-studio's own PR watcher started this turn, not the user: it saw a change on the pull request and the user left " +
   'that automation on. Do the work the instruction asks for — use gh (GitHub) or glab (GitLab) and git for anything it refers to — and keep the ' +
   'usual permission rules in mind. The watcher keeps polling this pull request on its own: do not run gh pr checks --watch, gh run watch ' +
   'or any other CI polling loop, and do not wait for CI in this turn. Push the work and end the turn; the next change starts a new turn by itself.';

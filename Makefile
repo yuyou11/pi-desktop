@@ -7,7 +7,7 @@ SHELL := /bin/sh
 endif
 
 NPM ?= npm
-PRODUCT := Pi Desktop
+PRODUCT := Pi-studio
 # Current package.json version (local builds only; CI sets it from the release tag).
 CURRENT_VERSION := $(shell node -p "require('./package.json').version")
 DIST := dist
@@ -44,20 +44,20 @@ win-app: ## Build an unpacked Windows app (dist/win-unpacked)
 
 win-installer: ## Build the Windows NSIS installer (x64)
 	$(NPM) run dist:win
-	@echo Built $(DIST)/Pi-Desktop-$(CURRENT_VERSION)-win-x64-setup.exe
+	@echo Built $(DIST)/Pi-studio-$(CURRENT_VERSION)-win-x64-setup.exe
 
 linux-app: ## Build an unpacked Linux x64 app (dist/linux-unpacked)
 	$(NPM) run pack:linux
 
 linux-packages: ## Build the Linux x64 AppImage, deb, rpm and pacman packages
 	$(NPM) run dist:linux
-	@echo Built $(DIST)/Pi-Desktop-$(CURRENT_VERSION)-linux-* $(DIST)/pi-desktop-$(CURRENT_VERSION)-1-x86_64.pkg.tar.zst
+	@echo Built $(DIST)/Pi-studio-$(CURRENT_VERSION)-linux-* $(DIST)/pi-studio-$(CURRENT_VERSION)-1-x86_64.pkg.tar.zst
 
 linux-appimage: linux-packages
 
 linux-pacman: ## Build the Arch Linux / CachyOS pacman package (x86_64)
 	$(NPM) run dist:arch
-	@echo Built $(DIST)/pi-desktop-$(CURRENT_VERSION)-1-x86_64.pkg.tar.zst
+	@echo Built $(DIST)/pi-studio-$(CURRENT_VERSION)-1-x86_64.pkg.tar.zst
 
 release: ## Tag HEAD and push; CI publishes (bumps the latest tag by BUMP=patch, or VERSION=x.y.z)
 	@node scripts/release.mjs --version="$(VERSION)" --bump="$(BUMP)" --force="$(FORCE)" --dry-run="$(DRY_RUN)"

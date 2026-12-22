@@ -1,18 +1,18 @@
 {
   "name": "@liuscraft/pi-remote",
   "version": "0.1.0",
-  "description": "Serve pi sessions to a remote Pi Desktop: run /remote start in a plain pi, then connect from Pi Desktop on another machine.",
+  "description": "Serve pi sessions to a remote Pi-studio: run /remote start in a plain pi, then connect from Pi-studio on another machine.",
   "keywords": [
     "pi-package"
   ],
-  "homepage": "https://github.com/LiusCraft/pi-desktop/tree/main/plugin/pi-remote",
+  "homepage": "https://github.com/yuyou11/pi-studio/tree/main/plugin/pi-remote",
   "bugs": {
-    "url": "https://github.com/LiusCraft/pi-desktop/issues"
+    "url": "https://github.com/yuyou11/pi-studio/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/LiusCraft/pi-desktop.git",
+    "url": "git+https://github.com/yuyou11/pi-studio.git",
     "directory": "plugin/pi-remote"
   },
   "files": [

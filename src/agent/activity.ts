@@ -1,4 +1,4 @@
-// The Activity log: one small JSON file in Pi Desktop's own data directory, appended to by the app.
+// The Activity log: one small JSON file in Pi-studio's own data directory, appended to by the app.
 import { dayKey, emptyDay, HOURS_PER_DAY, type ActivityLog } from '@shared/activity';
 import type { SessionKind } from '@shared/protocol';
 import type { Store } from './store';

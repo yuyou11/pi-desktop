@@ -1,4 +1,4 @@
-// The agent host's calls, bound to one session hub. Pi Desktop's host process and the `pi-remote` plugin
+// The agent host's calls, bound to one session hub. Pi-studio's host process and the `pi-remote` plugin
 // (a hub living inside a plain pi) serve the very same set, so a remote client cannot tell them apart.
 import { TEMPORARY_WORKSPACE } from '@shared/activity';
 import { KB_MODEL_APPROX_BYTES } from '@shared/knowledge';
@@ -154,6 +154,9 @@ export function sessionHandlers(
     'minutes:rename': withHub((h, id, title) => h.minutes.rename(String(id), String(title ?? ''))),
     'minutes:delete': withHub((h, id) => h.minutes.remove(String(id))),
     'minutes:updateText': withHub((h, id, text) => h.minutes.updateText(String(id), String(text ?? ''))),
+    'minutes:summarize': withHub((h, id, model) =>
+      h.summarizeMinutes(String(id), typeof model === 'string' && model.trim() ? model : null),
+    ),
     'sessions:setKnowledge': withHub((h, id, ids) =>
       h.setKnowledge(String(id), Array.isArray(ids) ? ids.map(String) : []),
     ),

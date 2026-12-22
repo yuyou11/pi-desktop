@@ -2,8 +2,8 @@ import { defineMessages } from '../define';
 
 export const thread = defineMessages({
   'thread.queued': {
-    en: 'Queued: handled after Pi Desktop finishes the current step',
-    zh: '排队中：Pi Desktop 完成当前步骤后处理',
+    en: 'Queued: handled after Pi-studio finishes the current step',
+    zh: '排队中：Pi-studio 完成当前步骤后处理',
   },
   'thread.copied': { en: 'Copied', zh: '已复制' },
   'thread.copyMessage': { en: 'Copy message', zh: '复制消息' },
@@ -65,14 +65,14 @@ export const thread = defineMessages({
   'prevent.openLog': { en: 'Open the failure log', zh: '打开失败日志' },
   'prevent.waiting': { en: 'Waiting for your confirmation', zh: '等待你的确认' },
   'prevent.working': { en: 'Pi is working…', zh: 'Pi 正在处理…' },
-  'prevent.trigger': { en: "Triggered by Pi Desktop's PR watcher", zh: '由 Pi Desktop 的 PR 监听触发' },
+  'prevent.trigger': { en: "Triggered by Pi-studio's PR watcher", zh: '由 Pi-studio 的 PR 监听触发' },
   'prevent.collapse': { en: 'Hide', zh: '收起' },
   'prevent.showInstruction': { en: 'Show the instruction given to Pi', zh: '查看交给 Pi 的说明' },
 
   'suggest.title': { en: 'Suggested tasks', zh: '建议的任务' },
   'suggest.sub': {
-    en: ' · Pi Desktop noticed something outside the current task',
-    zh: ' · Pi Desktop 发现了当前任务之外的事',
+    en: ' · Pi-studio noticed something outside the current task',
+    zh: ' · Pi-studio 发现了当前任务之外的事',
   },
   'suggest.toggle': { en: 'Expand / collapse', zh: '展开 / 收起' },
   'suggest.start': { en: 'Start', zh: '开始' },
@@ -189,10 +189,10 @@ export const thread = defineMessages({
   'perm.writeNote': { en: 'Content to write · previous version unavailable', zh: '待写入的内容 · 看不到之前的版本' },
   'perm.allow': { en: 'Allow', zh: '允许' },
   'perm.deny': { en: 'Deny', zh: '拒绝' },
-  'perm.runCommand': { en: 'Allow Pi Desktop to run this command?', zh: '允许 Pi Desktop 运行这条命令吗？' },
-  'perm.edit': { en: 'Allow Pi Desktop to edit {path}?', zh: '允许 Pi Desktop 编辑 {path} 吗？' },
-  'perm.write': { en: 'Allow Pi Desktop to write {path}?', zh: '允许 Pi Desktop 写入 {path} 吗？' },
-  'perm.use': { en: 'Allow Pi Desktop to use {name}?', zh: '允许 Pi Desktop 使用 {name} 吗？' },
+  'perm.runCommand': { en: 'Allow Pi-studio to run this command?', zh: '允许 Pi-studio 运行这条命令吗？' },
+  'perm.edit': { en: 'Allow Pi-studio to edit {path}?', zh: '允许 Pi-studio 编辑 {path} 吗？' },
+  'perm.write': { en: 'Allow Pi-studio to write {path}?', zh: '允许 Pi-studio 写入 {path} 吗？' },
+  'perm.use': { en: 'Allow Pi-studio to use {name}?', zh: '允许 Pi-studio 使用 {name} 吗？' },
 
   'dialog.dismiss': { en: 'Dismiss', zh: '忽略' },
   'dialog.yes': { en: 'Yes', zh: '是' },
@@ -287,8 +287,8 @@ export const thread = defineMessages({
     zh: '之前的对话已移出模型上下文，不再按全价重发。需要时 Pi 仍可检索它。',
   },
   'status.interrupted': {
-    en: 'Interrupted · tell Pi Desktop what to do next',
-    zh: '已中断 · 告诉 Pi Desktop 接下来该怎么做',
+    en: 'Interrupted · tell Pi-studio what to do next',
+    zh: '已中断 · 告诉 Pi-studio 接下来该怎么做',
   },
   'status.retrying': { en: 'Retrying ({attempt}/{max}) — {error}', zh: '重试中（{attempt}/{max}）— {error}' },
   'status.tokens': { en: '{dur} · {tokens} tokens', zh: '{dur} · {tokens} tokens' },

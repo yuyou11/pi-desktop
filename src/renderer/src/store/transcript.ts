@@ -655,7 +655,7 @@ function userFromMessage(s: SessionView, m: AgentMessage, view: ViewMode) {
   const event = decodePrEvent(user.text);
   if (event) {
     s.suggestionEligible = false;
-    // Pi Desktop's own PR watcher started this turn: an event in the conversation, not a user bubble.
+    // Pi-studio's own PR watcher started this turn: an event in the conversation, not a user bubble.
     push(s, { kind: 'prEvent', key: newKey(), event, at: m.timestamp || Date.now() }, view);
     return;
   }

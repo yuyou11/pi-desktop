@@ -1,4 +1,4 @@
-// Two real Pi Desktop instances: B shares its sessions, A connects and drives them.
+// Two real Pi-studio instances: B shares its sessions, A connects and drives them.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -35,7 +35,7 @@ const invoke = <T>(page: Page, channel: string, ...args: unknown[]) =>
     args,
   ] as const) as Promise<T>;
 
-test('drives the sessions of another Pi Desktop', async () => {
+test('drives the sessions of another Pi-studio', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-desktop-remote-'));
   const host = await launch(root, 'host');
   const client = await launch(root, 'client');

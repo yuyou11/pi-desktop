@@ -226,7 +226,7 @@ export interface KitHost {
   };
 }
 
-// Appended to the system prompt for the current turn. These change how Pi Desktop talks,
+// Appended to the system prompt for the current turn. These change how Pi-studio talks,
 // not what it is allowed to do (permission modes still decide that).
 export const STYLE_PROMPTS: Record<Exclude<OutputStyle, 'default'>, string> = {
   proactive: `# Output style: Proactive
@@ -1044,12 +1044,12 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         name: 'pidesk_list_sessions',
         label: 'Sessions',
         description:
-          "List the user's other Pi Desktop sessions (id, Work or Code, project folder, title, description, status, branch, last activity), most recent first. " +
+          "List the user's other Pi-studio sessions (id, Work or Code, project folder, title, description, status, branch, last activity), most recent first. " +
           'By default only this project; scope "all" covers every Work and Code session. `query` matches titles, descriptions, folders or messages. ' +
           'Use it to find a session to read or message, or to answer what the user did or discussed in the app.',
         promptSnippet: "Find the user's Work and Code sessions in this app",
         promptGuidelines: [
-          "Questions about the user's sessions or conversations in this app (what they worked on, what a session decided, which session dealt with X) are answered with pidesk_list_sessions and pidesk_read_session. Never open pi's session files (*.jsonl under the agent's sessions folder) or Pi Desktop's data folder with read, grep or the shell for this.",
+          "Questions about the user's sessions or conversations in this app (what they worked on, what a session decided, which session dealt with X) are answered with pidesk_list_sessions and pidesk_read_session. Never open pi's session files (*.jsonl under the agent's sessions folder) or Pi-studio's data folder with read, grep or the shell for this.",
         ],
         parameters: Type.Object({
           scope: Type.Optional(
@@ -1084,7 +1084,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         name: READ_SESSION_TOOL,
         label: 'Read session',
         description:
-          'Read the most recent messages of another Pi Desktop session (any project, Work or Code), to see what it did or decided.',
+          'Read the most recent messages of another Pi-studio session (any project, Work or Code), to see what it did or decided.',
         parameters: Type.Object({
           session_id: Type.String({ description: 'Id from pidesk_list_sessions' }),
           limit: Type.Optional(Type.Number({ description: 'How many recent messages (default 10, at most 30)' })),

@@ -1,6 +1,6 @@
 /**
  * The user's own S3-compatible bucket (AWS S3, Cloudflare R2, Aliyun OSS, Tencent COS, MinIO …).
- * One connection for the whole app: whatever Pi Desktop keeps outside this machine (published
+ * One connection for the whole app: whatever Pi-studio keeps outside this machine (published
  * artifacts today) goes through it, each feature under its own folder in the bucket.
  */
 

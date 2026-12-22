@@ -1,4 +1,4 @@
-# Pi Desktop 设计规范
+# Pi-studio 设计规范
 
 适用于主窗口、右侧工作区、设置窗口和应用内页面。视觉 token 的唯一来源是
 `src/renderer/src/styles/globals.css`；组件复用语义 token，不单独定义另一套阴影或线框。

@@ -148,11 +148,35 @@ describe('minutes manager', () => {
     const manager = new MinutesManager(root, { update() {}, changed() {} }, fakeWorker(root));
     const rec = manager.start();
     expect(() => manager.updateText(rec.id, 'x')).toThrow(/Finish the recording/);
+    expect(() => manager.setSummary(rec.id, 'summary')).toThrow(/Finish the recording/);
     await manager.stop(rec.id);
     const edited = manager.updateText(rec.id, 'Corrected transcript');
     expect(edited.text).toBe('Corrected transcript');
     const reopened = new MinutesManager(root, { update() {}, changed() {} });
     expect(reopened.list()[0]?.text).toBe('Corrected transcript');
+  });
+
+  it('stores an AI summary separately from the transcript and persists regenerated summaries', async () => {
+    const root = tempRoot();
+    installFakeSpeechModel(root);
+    let changed = 0;
+    const manager = new MinutesManager(root, { update() {}, changed: () => (changed += 1) }, fakeWorker(root));
+    const rec = manager.start();
+    await manager.stop(rec.id);
+    const first = manager.setSummary(rec.id, '  First summary  ');
+    expect(first.summary).toBe('First summary');
+    expect(() => manager.setSummary(rec.id, '   ')).toThrow(/cannot be empty/);
+    const edited = manager.updateText(rec.id, 'New source transcript');
+    expect(edited.summary).toBe('First summary');
+    expect(changed).toBeGreaterThan(0);
+
+    const second = manager.setSummary(rec.id, 'Second summary');
+    expect(second.summary).toBe('Second summary');
+    const reopened = new MinutesManager(root, { update() {}, changed() {} });
+    expect(reopened.get(rec.id)).toMatchObject({
+      text: 'New source transcript',
+      summary: 'Second summary',
+    });
   });
 
   it('serves recorded WAV bytes with byte ranges', async () => {

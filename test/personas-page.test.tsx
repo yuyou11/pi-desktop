@@ -16,7 +16,7 @@ it('shows the built-in system persona as read-only and without delete', async ()
       <PersonasPage />
     </TooltipProvider>,
   );
-  const card = await screen.findByRole('button', { name: 'pi-desktop系统助手' });
+  const card = await screen.findByRole('button', { name: 'Pi-studio系统助手' });
   expect(card.textContent).toContain('语音识别模型');
 
   fireEvent.contextMenu(card);
@@ -26,9 +26,7 @@ it('shows the built-in system persona as read-only and without delete', async ()
 
   fireEvent.click(card);
   expect(
-    await screen.findByText(
-      'Provided by Pi Desktop. You can use it for a session, but it cannot be edited or deleted.',
-    ),
+    await screen.findByText('Provided by Pi-studio. You can use it for a session, but it cannot be edited or deleted.'),
   ).toBeTruthy();
   expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).readOnly).toBe(true);
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^Description/ }).readOnly).toBe(true);

@@ -118,7 +118,7 @@ pidesk.ready().then(async () => {
 ${
   withHost
     ? `  try {
-    const answer = await pidesk.host.call('hello', 'Pi Desktop');
+    const answer = await pidesk.host.call('hello', 'Pi-studio');
     $('out').textContent = JSON.stringify(answer, null, 2);
   } catch (err) {
     $('out').textContent = String(err.message ?? err);

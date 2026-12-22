@@ -12,6 +12,7 @@ export const REQUEST_ORIGIN = {
   sideChat: 'sideChat',
   review: 'review',
   ideas: 'ideas',
+  minutes: 'minutes',
 } as const;
 export type RequestOrigin = (typeof REQUEST_ORIGIN)[keyof typeof REQUEST_ORIGIN];
 /** The usage view's key for a request that has no origin. */

@@ -12,6 +12,7 @@ const ORIGIN_LABEL: Record<string, MessageKey> = {
   [REQUEST_ORIGIN.sideChat]: 'privacy.origin.sideChat',
   [REQUEST_ORIGIN.review]: 'privacy.origin.review',
   [REQUEST_ORIGIN.ideas]: 'privacy.origin.ideas',
+  [REQUEST_ORIGIN.minutes]: 'privacy.origin.minutes',
   [ORIGIN_OTHER]: 'privacy.origin.other',
 };
 

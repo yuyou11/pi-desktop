@@ -56,8 +56,8 @@ export const pages = defineMessages({
   'projects.linkNamePh': { en: 'Name (optional)', zh: '名称（可选）' },
   'projects.addLink': { en: 'Add', zh: '添加' },
   'projects.confirmRemove': {
-    en: 'Remove "{name}" from Pi Desktop? Its description, instructions and memory are deleted too; files in the folder are untouched.',
-    zh: '把「{name}」从 Pi Desktop 移除？它的描述、指令和记忆会一并删除，文件夹里的文件不受影响。',
+    en: 'Remove "{name}" from Pi-studio? Its description, instructions and memory are deleted too; files in the folder are untouched.',
+    zh: '把「{name}」从 Pi-studio 移除？它的描述、指令和记忆会一并删除，文件夹里的文件不受影响。',
   },
   'projects.all': { en: 'All projects', zh: '所有项目' },
   'projects.nameLabel': { en: 'Project name', zh: '项目名称' },
@@ -108,7 +108,7 @@ export const pages = defineMessages({
   'projects.tasks': { en: 'Tasks', zh: '任务' },
   'projects.tasks.sub': { en: 'Tasks done in this project.', zh: '在这个项目里做过的任务。' },
   'projects.noTasks': { en: 'No tasks yet.', zh: '还没有任务。' },
-  'projects.removeProject': { en: 'Remove project from Pi Desktop', zh: '从 Pi Desktop 移除项目' },
+  'projects.removeProject': { en: 'Remove project from Pi-studio', zh: '从 Pi-studio 移除项目' },
 
   'archived.title': { en: 'Archived sessions', zh: '已归档的会话' },
   'archived.sub': {
@@ -124,6 +124,7 @@ export const pages = defineMessages({
   },
 
   'activity.title': { en: 'Activity', zh: '活动' },
+  'activity.exit': { en: 'Exit', zh: '退出' },
   'activity.tab.activity': { en: 'Activity', zh: '活动' },
   'activity.tab.usage': { en: 'Usage', zh: '用量' },
   'activity.usage.sub': {
@@ -131,8 +132,8 @@ export const pages = defineMessages({
     zh: '请求的用量：token、费用和速度，来自这台电脑上的请求日志。',
   },
   'activity.sub': {
-    en: 'How you use Pi Desktop, Code and Work together. Only messages you send count; scheduled tasks and anything the agent starts by itself do not.',
-    zh: '你在 Pi Desktop 里的使用节奏，Code 和 Work 合在一起算。只统计你自己发出的消息，定时任务和 agent 自动发起的不计入。',
+    en: 'How you use Pi-studio, Code and Work together. Only messages you send count; scheduled tasks and anything the agent starts by itself do not.',
+    zh: '你在 Pi-studio 里的使用节奏，Code 和 Work 合在一起算。只统计你自己发出的消息，定时任务和 agent 自动发起的不计入。',
   },
   'activity.range13': { en: '3 months', zh: '3 个月' },
   'activity.range26': { en: '6 months', zh: '半年' },

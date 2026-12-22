@@ -881,7 +881,7 @@ test('removing a project archives its sessions and leaves the folder alone', asy
   const header = sidebar().getByTitle(project, { exact: true });
   await header.hover();
   await header.getByRole('button', { name: 'Project actions' }).click();
-  await page.getByRole('menuitem', { name: 'Remove from Pi Desktop' }).click();
+  await page.getByRole('menuitem', { name: 'Remove from Pi-studio' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('Archive');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await expect(sidebar().getByTitle(project)).toHaveCount(0);

@@ -208,7 +208,7 @@ describe('system persona', () => {
     const [first] = store.list();
     expect(first).toMatchObject({
       id: SYSTEM_PERSONA_ID,
-      name: 'pi-desktop系统助手',
+      name: 'Pi-studio系统助手',
       cover: null,
       replaceIdentity: false,
     });
@@ -234,13 +234,13 @@ describe('system persona', () => {
     const { dir, book: store } = book();
     expect(() => store.remove(SYSTEM_PERSONA_ID)).toThrow(/built-in persona/);
     expect(() => store.save(draft({ id: SYSTEM_PERSONA_ID, name: 'Override' }))).toThrow(/built-in persona/);
-    expect(store.get(SYSTEM_PERSONA_ID)?.name).toBe('pi-desktop系统助手');
+    expect(store.get(SYSTEM_PERSONA_ID)?.name).toBe('Pi-studio系统助手');
     expect(store.cover(SYSTEM_PERSONA_ID)).toBeNull();
 
     new Store(dir).set('personas', [card({ id: SYSTEM_PERSONA_ID, name: 'Stored copy' })]);
     const list = store.list();
     expect(list.filter((item) => item.id === SYSTEM_PERSONA_ID)).toHaveLength(1);
-    expect(store.get(SYSTEM_PERSONA_ID)?.name).toBe('pi-desktop系统助手');
+    expect(store.get(SYSTEM_PERSONA_ID)?.name).toBe('Pi-studio系统助手');
   });
 });
 

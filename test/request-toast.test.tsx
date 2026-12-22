@@ -51,7 +51,7 @@ describe('in-window request shortcuts', () => {
     const item = getApp().sessions[sid].items.find((item) => item.kind === 'perm');
     if (!item) throw new Error('Expected a permission item');
     render(<PermItem sid={sid} item={item} />);
-    expect(screen.getByText('Allow Pi Desktop to run this command?')).toBeTruthy();
+    expect(screen.getByText('Allow Pi-studio to run this command?')).toBeTruthy();
     expect(screen.getByText(commandSummary)).toBeTruthy();
     expect(screen.getByText(command)).toBeTruthy();
   });

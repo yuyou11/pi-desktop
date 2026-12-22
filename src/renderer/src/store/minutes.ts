@@ -108,5 +108,10 @@ export async function updateMinutesText(id: string, text: string): Promise<void>
   upsertMinutes(updated);
 }
 
+export async function summarizeMinutes(id: string, model?: string | null): Promise<void> {
+  const updated = await call('minutes:summarize', id, model ?? null);
+  upsertMinutes(updated);
+}
+
 subscribeResource('localModels', () => void loadMinutesModel());
 subscribeResource('minutes', () => void loadMinutes());

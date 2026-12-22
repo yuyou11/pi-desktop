@@ -51,7 +51,7 @@ describe('plugin manifest', () => {
   });
 
   it('rejects a version it does not know', () => {
-    expect(parse({ ...base, apiVersion: 2 })).toEqual({ kind: 'error', error: '需要更新的 Pi Desktop（manifest v2）' });
+    expect(parse({ ...base, apiVersion: 2 })).toEqual({ kind: 'error', error: '需要更新的 Pi-studio（manifest v2）' });
     expect(parse({ ...base, apiVersion: undefined })).toEqual({ kind: 'error', error: 'apiVersion 必须是 1' });
     expect(parse({ ...base, apiVersion: 1.5 })).toEqual({ kind: 'error', error: 'apiVersion 必须是 1' });
   });

@@ -1,5 +1,5 @@
 // Settings → IM control: chat apps drive this machine's sessions. Replaces the old Remote page: instead
-// of a second Pi Desktop, the thing on the other end is a bot in a chat.
+// of a second Pi-studio, the thing on the other end is a bot in a chat.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {

@@ -58,21 +58,39 @@ const PERSONA_DRAG_TYPE = 'application/x-pi-persona';
 const NO_LEAD = '__none__';
 
 const COVER_GRADIENTS = [
-  'from-[#8c6b4f] to-[#4b3a2c]',
-  'from-[#5b6f86] to-[#2f3f53]',
-  'from-[#6f7f5a] to-[#39452e]',
-  'from-[#8a5a63] to-[#4a2f35]',
-  'from-[#7a6a8c] to-[#40344f]',
+  'from-[#5b6f9c] to-[#2b3657]',
+  'from-[#7d8752] to-[#3c4426]',
   'from-[#a1764f] to-[#5c412c]',
+  'from-[#86618f] to-[#45304c]',
+  'from-[#a45d6b] to-[#552f39]',
+  'from-[#4f8a84] to-[#274b4a]',
+  'from-[#b0834f] to-[#604326]',
+  'from-[#547a63] to-[#294235]',
+  'from-[#a4614c] to-[#563024]',
+  'from-[#5f808f] to-[#2e4553]',
+  'from-[#4f7f96] to-[#284556]',
+  'from-[#9a5a86] to-[#4b2b43]',
 ];
 
-const gradientOf = (id: string) => {
-  let hash = 0;
-  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
-  return COVER_GRADIENTS[Math.abs(hash) % COVER_GRADIENTS.length];
+const hashColorIndex = (id: string) => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash % COVER_GRADIENTS.length;
 };
 
-function PersonaCover({ persona, className }: { persona: PersonaCard; className?: string }) {
+/** Cards get their palette slot from their position in the shelf so every visible card differs. */
+function PersonaCover({
+  persona,
+  className,
+  paletteIndex,
+}: {
+  persona: PersonaCard;
+  className?: string;
+  paletteIndex?: number;
+}) {
   const key = `${persona.id}:${persona.updatedAt}`;
   const [src, setSrc] = useState<string | null>(() => covers.get(key) ?? null);
   useEffect(() => {
@@ -97,28 +115,43 @@ function PersonaCover({ persona, className }: { persona: PersonaCard; className?
     };
   }, [persona.cover, persona.id, key]);
   if (src) return <img src={src} alt="" draggable={false} className={cn('size-full object-cover', className)} />;
-  const initial = (persona.name.trim()[0] ?? '?').toUpperCase();
   return (
     <span
       aria-hidden
       className={cn(
-        'flex size-full items-center justify-center bg-gradient-to-br text-4xl font-semibold text-white/90',
-        gradientOf(persona.id),
+        'flex size-full items-center justify-center bg-gradient-to-br text-white/90',
+        COVER_GRADIENTS[(paletteIndex ?? hashColorIndex(persona.id)) % COVER_GRADIENTS.length],
         className,
       )}
     >
-      {initial}
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        preserveAspectRatio="xMidYMid meet"
+        className="size-full drop-shadow-[0_2px_8px_rgba(0,0,0,0.16)]"
+      >
+        <circle cx="60" cy="41" r="20" />
+        <path d="M23 109c1.5-25.5 16.5-40 37-40s35.5 14.5 37 40" />
+        <path d="M49 69.5 60 81l11-11.5" />
+        <path d="M60 81v24" />
+      </svg>
     </span>
   );
 }
 
 function Book({
   persona,
+  paletteIndex,
   dragging,
   onEdit,
   onDragState,
 }: {
   persona: PersonaCard;
+  paletteIndex: number;
   dragging: boolean;
   onEdit: () => void;
   onDragState: (id: string | null) => void;
@@ -162,7 +195,7 @@ function Book({
             aria-label={label}
           >
             <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-md border border-border/70 bg-muted shadow-[0_12px_24px_-16px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:-translate-y-1 group-hover:shadow-[0_18px_28px_-16px_rgba(0,0,0,0.6)] motion-reduce:transition-none">
-              <PersonaCover persona={persona} />
+              <PersonaCover persona={persona} paletteIndex={paletteIndex} />
               {/* The spine: a darker strip on the left edge, so the tile reads as a book. */}
               <span className="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-black/15" />
               {builtin && (
@@ -337,7 +370,7 @@ function TeamPanel({
         if (id) onAssign(id);
       }}
       className={cn(
-        'persona-team flex flex-col rounded-xl surface-flat bg-card transition-[border-color,background-color,box-shadow,transform] duration-200 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1',
+        'persona-team flex min-w-0 flex-col rounded-xl surface-flat bg-card transition-[border-color,background-color,box-shadow,transform] duration-200 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1',
         draggingOver
           ? 'scale-[1.01] border-primary/60 bg-primary/[0.04] ring-2 ring-ring/40 motion-reduce:scale-100'
           : 'hover:border-foreground/20',
@@ -390,7 +423,7 @@ function TeamPanel({
 
       <div className="flex flex-1 flex-col gap-3 p-3">
         {members.length ? (
-          <div className="grid gap-2">
+          <div className="grid min-w-0 grid-cols-1 gap-2">
             {members.map((persona, index) => {
               const label = persona.name.trim() || t('personas.untitled');
               const isLead = team.leadId === persona.id;
@@ -399,7 +432,7 @@ function TeamPanel({
                   key={persona.id}
                   style={{ animationDelay: `${Math.min(index, 6) * 24}ms` }}
                   className={cn(
-                    'flex items-center gap-2.5 rounded-lg border border-border/70 bg-background/60 p-2 transition-[background-color,border-color] hover:border-border hover:bg-accent/40',
+                    'flex min-w-0 items-center gap-2.5 rounded-lg border border-border/70 bg-background/60 p-2 transition-[background-color,border-color] hover:border-border hover:bg-accent/40',
                     entering.has(persona.id) && 'persona-member-in',
                   )}
                 >
@@ -409,13 +442,17 @@ function TeamPanel({
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="block size-10 shrink-0 overflow-hidden rounded-md border border-border/70 bg-muted">
-                      <PersonaCover persona={persona} className="text-lg" />
+                      <PersonaCover
+                        persona={persona}
+                        paletteIndex={personas.findIndex((item) => item.id === persona.id)}
+                        className="text-lg"
+                      />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-medium">{label}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 truncate text-sm font-medium">{label}</span>
                         {isLead && (
-                          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                          <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
                             {t('personas.team.leadBadge')}
                           </Badge>
                         )}
@@ -903,10 +940,11 @@ export function PersonasPage() {
         <section>
           <h3 className="mb-3 text-sm font-semibold">{t('personas.shelf')}</h3>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-x-6 gap-y-8">
-            {personas.map((persona) => (
+            {personas.map((persona, index) => (
               <Book
                 key={persona.id}
                 persona={persona}
+                paletteIndex={index}
                 dragging={draggingId === persona.id}
                 onDragState={setDraggingId}
                 onEdit={() => {

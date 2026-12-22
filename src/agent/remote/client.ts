@@ -37,12 +37,12 @@ function reach(err: unknown): Error {
 
 /** Which side is the older one, in words for the person who typed the address. */
 function versionMismatch(ping: RemotePing): Error {
-  const there = ping.kind === 'plugin' ? 'the pi-remote plugin there' : 'Pi Desktop there';
+  const there = ping.kind === 'plugin' ? 'the pi-remote plugin there' : 'Pi-studio there';
   const version = Number.isInteger(ping.version) ? `protocol v${ping.version}` : 'an unknown protocol';
   // A server too old to send a number is the older side by definition.
   if (!Number.isInteger(ping.version) || ping.version < REMOTE_API_VERSION)
     return new Error(`That remote speaks ${version}, older than v${REMOTE_API_VERSION} here: update ${there}.`);
-  return new Error(`That remote speaks ${version}, newer than v${REMOTE_API_VERSION} here: update Pi Desktop here.`);
+  return new Error(`That remote speaks ${version}, newer than v${REMOTE_API_VERSION} here: update Pi-studio here.`);
 }
 
 export async function pingRemote(url: string): Promise<RemotePing> {

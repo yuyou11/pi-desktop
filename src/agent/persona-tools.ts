@@ -1,6 +1,6 @@
 // The persona-management tool the built-in system persona uses to edit persona cards and teams.
 // It is registered with the desktop kit but only added to a turn's tool list while the session
-// speaks as `pi-desktop系统助手`; all other personas get the redirect note in the prompt instead.
+// speaks as `Pi-studio系统助手`; all other personas get the redirect note in the prompt instead.
 import crypto from 'node:crypto';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
@@ -62,11 +62,11 @@ export function registerPersonaTool(pi: ExtensionAPI, host: PersonaManageHost): 
     description:
       'List, create, edit and delete persona cards and persona teams. Use `list` first to see ids and current fields. ' +
       'A team has a name, an optional lead persona and member personas; the lead persona can hand its team members to subagents in conversation. ' +
-      'Only available in a session using the pi-desktop系统助手 system persona.',
+      'Only available in a session using the Pi-studio系统助手 system persona.',
     promptSnippet: 'Manage persona cards and persona teams',
     promptGuidelines: [
       'When the user asks to inspect or change personas or persona teams in this system-persona session, call pidesk_persona_manage: use list first, then save_persona / remove_persona / save_team / remove_team as needed.',
-      'Do not edit the built-in pi-desktop系统助手 persona; it is read-only.',
+      'Do not edit the built-in Pi-studio系统助手 persona; it is read-only.',
     ],
     parameters: Type.Object({
       action: StringEnum(['list', 'save_persona', 'remove_persona', 'save_team', 'remove_team'] as const),
@@ -114,7 +114,7 @@ export function registerPersonaTool(pi: ExtensionAPI, host: PersonaManageHost): 
           const existing = id ? host.list().find((card) => card.id === id) : undefined;
           if (id && !existing) throw new Error(`No persona with id ${id}. Omit id to create a new persona.`);
           if (existing && isSystemPersona(existing.id))
-            throw new Error('The built-in pi-desktop系统助手 persona cannot be changed or deleted.');
+            throw new Error('The built-in Pi-studio系统助手 persona cannot be changed or deleted.');
           const team = p.team_id ? host.teams().find((item) => item.id === p.team_id) : undefined;
           if (p.team_id && !team) throw new Error(`No persona team with id ${p.team_id}`);
           const pick = (value: string | undefined, fallback: string) => (value === undefined ? fallback : value);
@@ -141,7 +141,7 @@ export function registerPersonaTool(pi: ExtensionAPI, host: PersonaManageHost): 
         case 'remove_persona': {
           const id = requireId('persona');
           if (isSystemPersona(id))
-            throw new Error('The built-in pi-desktop系统助手 persona cannot be changed or deleted.');
+            throw new Error('The built-in Pi-studio系统助手 persona cannot be changed or deleted.');
           if (!host.list().some((card) => card.id === id)) throw new Error(`No persona with id ${id}.`);
           host.remove(id);
           return text(`Removed persona ${id}.`, { id });

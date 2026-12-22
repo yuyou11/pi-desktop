@@ -1,5 +1,5 @@
 /**
- * demo-model — an offline, scripted model for Pi Desktop.
+ * demo-model — an offline, scripted model for Pi-studio.
  *
  * Registers provider `demo` / model `demo-coder` built on pi-ai's faux provider.
  * It drives pi's real tools (grep, read, edit, write, bash, pidesk_todo_write, pidesk_task,
@@ -134,6 +134,77 @@ const browserDemo: Scenario = {
     },
   ],
 };
+
+const TEAM_PROMPT = '为 Pi-studio 1.0 做一份新品发布方案：确定发布主题、一周发布节奏和主视觉方向，并给出风险评审。';
+const TEAM_ROLE = /^\[TEAM_ROLE:(designer|writer|reviewer)\]\s*/;
+const TEAM_REPORTS = {
+  designer: `**主视觉方向：从工具到伙伴**
+- 深海蓝 \`#0B1B4D\` → 电光青 \`#35D6FF\` 渐变，呼应小鲸鱼品牌形象
+- 大留白 + 鲸鱼轨迹弧线，首屏标题突出 \`v1.0.0\`
+- 用 3 秒卡片旋转展示 6 个核心能力，避免堆砌功能列表`,
+  writer: `**发布主题与一周节奏**
+- 主题：「把想法，交给 AI」
+- 周一悬念海报 → 周三能力长图 → 周五 1.0 发布直播 → 周末用户案例合集
+- 渠道文案统一以「本地优先 · 20 个版本迭代」作副标题`,
+  reviewer: `**风险评审与验收**
+- 必须补齐：开源依赖与许可证说明、MCP 兼容性清单、5 分钟可复现演示录屏
+- 验收标准：新用户 5 分钟内完成安装、接入模型并跑通第一个任务
+- 通过条件：三项材料齐全，并在发布前 24 小时完成回归验证`,
+} as const;
+
+const teamScenarios: Scenario[] = [
+  {
+    // Persona team collaboration in a real Work session: the lead persona dispatches
+    // three team members as subagents, then integrates their reports.
+    match: (p) => p.trim() === TEAM_PROMPT,
+    steps: [
+      () => [
+        think('把发布方案拆成主视觉、主题节奏、风险评审三块，交给团队里的三位成员分头完成，再汇总定稿。'),
+        text(
+          '收到。我先把发布方案拆成三块：主视觉、主题节奏、风险评审，交给团队里的三位成员分头处理，完成后我来汇总定稿。',
+        ),
+        call('pidesk_task', {
+          description: '设计师·小岚：主视觉方向',
+          prompt: `[TEAM_ROLE:designer] 为 Pi-studio 1.0 新品发布给出主视觉方向：核心视觉概念、配色、版式与动效建议，控制在 80 字内。`,
+          subagent_type: 'persona-design-xiaolan',
+        }),
+      ],
+      () => [
+        call('pidesk_task', {
+          description: '撰稿人·清和：主题与节奏',
+          prompt: `[TEAM_ROLE:writer] 为 Pi-studio 1.0 新品发布给出发布主题、一周发布节奏和渠道文案要点，控制在 80 字内。`,
+          subagent_type: 'persona-writer-qinghe',
+        }),
+      ],
+      () => [
+        call('pidesk_task', {
+          description: '评审官·纪言：风险评审',
+          prompt: `[TEAM_ROLE:reviewer] 评审这次新品发布方案的风险与验收清单，列出发布前必须补齐的三件事，控制在 80 字内。`,
+          subagent_type: 'persona-reviewer-jiyan',
+        }),
+      ],
+      () => [
+        text(`三份报告已汇总（设计师·小岚 / 撰稿人·清和 / 评审官·纪言）：
+
+- **主题与节奏**：「把想法，交给 AI」；周一悬念 → 周三能力长图 → 周五发布直播 → 周末案例合集。
+- **主视觉**：深海蓝到电光青渐变 + 鲸鱼轨迹弧线，大留白，首屏突出 \`v1.0.0\`。
+- **发布前验收**：补齐许可证说明、MCP 兼容性清单、5 分钟演示录屏；新用户 5 分钟内跑通首个任务。
+
+定稿建议：采用以上方案，三项验收通过后按周五节点发布。`),
+      ],
+    ],
+  },
+  {
+    match: (p) => TEAM_ROLE.test(p),
+    steps: [
+      () => [call('read', { path: 'brief.md' })],
+      ({ prompt }) => {
+        const role = TEAM_ROLE.exec(prompt)![1] as keyof typeof TEAM_REPORTS;
+        return [text(TEAM_REPORTS[role])];
+      },
+    ],
+  },
+];
 
 const scenarios: Scenario[] = [
   {
@@ -611,7 +682,9 @@ function respond(context: any) {
     messages.some((m) => m.role === 'system' && JSON.stringify(m).includes(WORK_MARKER)) &&
     !prompt.startsWith(SUBAGENT_MARK);
   const planMode = after.some((m) => m.role === 'user' && contentText(m).startsWith(PLAN_MODE_MARKER));
-  const sc = [keyboardDemo, browserDemo, ...(work ? workScenarios : scenarios)].find((s) => s.match(prompt));
+  const sc = [keyboardDemo, browserDemo, ...teamScenarios, ...(work ? workScenarios : scenarios)].find((s) =>
+    s.match(prompt),
+  );
   if (!sc) return msg(work ? WORK_GREETING : GREETING);
 
   // Plan mode: insert an pidesk_exit_plan_mode call before the first editing step.

@@ -253,7 +253,7 @@ export interface SessionView {
   unread: boolean;
   /** Latest checklist for the Work panel, independent of transcript snapshots. */
   lastTodos: Todo[];
-  /** Files Pi Desktop created or edited (Work panel). */
+  /** Files Pi-studio created or edited (Work panel). */
   outputs: FileOutput[];
   /** Files listed or changed during the current user turn, for the transcript summary. */
   turnOutputs: FileOutput[];

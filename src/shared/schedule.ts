@@ -25,7 +25,7 @@ export interface TaskRun {
 export interface ScheduledTask {
   id: string;
   name: string;
-  /** What Pi Desktop is asked to do on every run. */
+  /** What Pi-studio is asked to do on every run. */
   prompt: string;
   /** Which tab the task belongs to, and so what kind of session each run starts. */
   kind: SessionKind;

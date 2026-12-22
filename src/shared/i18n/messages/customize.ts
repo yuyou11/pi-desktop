@@ -217,8 +217,8 @@ export const customize = defineMessages({
     zh: '通过 UI 自动化、截图和输入操作 Windows 应用与窗口',
   },
   'connectors.computerUse.note': {
-    en: 'Owned by Pi Desktop; only the switch can be changed. Applies to new Work and Code sessions.',
-    zh: '由 Pi Desktop 提供，只能开关；对新的 Work 和 Code 会话生效。',
+    en: 'Owned by Pi-studio; only the switch can be changed. Applies to new Work and Code sessions.',
+    zh: '由 Pi-studio 提供，只能开关；对新的 Work 和 Code 会话生效。',
   },
 
   'agents.saved': { en: 'Saved; new sessions will use it', zh: '已保存，新会话生效' },
@@ -318,7 +318,7 @@ export const customize = defineMessages({
     zh: '还没有插件。在上面输入包名，如 npm:pi-web-access。',
   },
   'plugins.createWithAi': { en: 'Create with AI', zh: '用 AI 创建' },
-  'plugins.createWithAiPrompt': { en: 'Build me a Pi Desktop plugin: ', zh: '帮我做一个 Pi Desktop 插件：' },
+  'plugins.createWithAiPrompt': { en: 'Build me a Pi-studio plugin: ', zh: '帮我做一个 Pi-studio 插件：' },
 
   // Desktop plugins: the `piDesktop` section of a package (see docs/plugins.md).
   'plugins.desktop.title': { en: 'Desktop', zh: '桌面能力' },
@@ -328,7 +328,7 @@ export const customize = defineMessages({
   },
   'plugins.desktop.on': { en: 'On', zh: '已启用' },
   'plugins.desktop.off': { en: 'Off', zh: '未启用' },
-  'plugins.desktop.grantTitle': { en: 'Let {id} extend Pi Desktop?', zh: '允许 {id} 扩展 Pi Desktop？' },
+  'plugins.desktop.grantTitle': { en: 'Let {id} extend Pi-studio?', zh: '允许 {id} 扩展 Pi-studio？' },
   'plugins.desktop.grantBody': {
     en: 'It asks for: {perms}.\n\nIts code runs with your user rights, like a pi extension.',
     zh: '它申请：{perms}。\n\n它的代码以你的用户权限运行，和 pi 扩展一样。',
@@ -351,8 +351,8 @@ export const customize = defineMessages({
   'plugins.err.badManifest': { en: 'piDesktop must be an object', zh: 'piDesktop 必须是对象' },
   'plugins.err.badApiVersion': { en: 'apiVersion must be 1', zh: 'apiVersion 必须是 1' },
   'plugins.err.apiVersion': {
-    en: 'Needs a newer Pi Desktop (manifest v{version})',
-    zh: '需要更新的 Pi Desktop（manifest v{version}）',
+    en: 'Needs a newer Pi-studio (manifest v{version})',
+    zh: '需要更新的 Pi-studio（manifest v{version}）',
   },
   'plugins.err.badId': {
     en: 'id must be lowercase letters, digits and -: {value}',

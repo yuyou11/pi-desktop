@@ -1,4 +1,4 @@
-// Where Pi Desktop keeps its own data. pi's own config is never relocated:
+// Where Pi-studio keeps its own data. pi's own config is never relocated:
 // auth.json, models.json, sessions and pi's extensions stay wherever the pi SDK
 // resolves them (~/.pi/agent by default, or PI_CODING_AGENT_DIR); this app only
 // reads and writes them in place. Electron's Chromium profile also stays at the
@@ -34,7 +34,7 @@ export function piAgentDir(): string {
 
 /** Disposable catalogs (models.dev) that can be deleted and refetched. */
 export const appCacheDir = (dataDir: string) => path.join(dataDir, 'cache');
-/** Pi Desktop's own extensions (pi's extensions live under pi's agent dir). */
+/** Pi-studio's own extensions (pi's extensions live under pi's agent dir). */
 export const appExtensionsDir = (dataDir: string) => path.join(dataDir, 'extensions');
 /** User-defined subagents: one markdown file each (frontmatter + system prompt). */
 export const appAgentsDir = (dataDir: string) => path.join(dataDir, 'agents');

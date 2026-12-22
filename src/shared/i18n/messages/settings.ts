@@ -98,6 +98,10 @@ export const settings = defineMessages({
   },
   'settings.localModels.custom.save': { en: 'Save', zh: '保存' },
   'settings.localModels.custom.notConfigured': { en: 'Needs configuration', zh: '待配置' },
+  'settings.localModels.custom.deleteConfirm': {
+    en: 'The saved local service URL and model name will be cleared.',
+    zh: '将清除已保存的本地服务地址和模型名。',
+  },
   'settings.localModels.ready': { en: 'Ready · {size}', zh: '已就绪 · {size}' },
   'settings.localModels.missing': { en: 'Not downloaded · {size}', zh: '未下载 · {size}' },
   'settings.localModels.checking': { en: 'Checking…', zh: '检测中…' },
@@ -429,13 +433,13 @@ export const settings = defineMessages({
   'settings.workFolders': { en: 'Work folders', zh: 'Work 文件夹' },
 
   'settings.about.sub': {
-    en: 'A mod of the open-source Pi Desktop: it adds IM and opencode go connections and two more pet skins.',
-    zh: '基于开源项目 Pi Desktop 魔改：加入 IM 与 opencode go 连接功能，并增加两只宠物皮肤。',
+    en: 'A mod of the open-source Pi-studio: it adds IM and opencode go connections and two more pet skins.',
+    zh: '基于开源项目 Pi-studio 魔改：加入 IM 与 opencode go 连接功能，并增加两只宠物皮肤。',
   },
   'settings.about.piCore': { en: 'pi core', zh: 'pi 内核' },
   'settings.about.demo': { en: ' (demo mode)', zh: '（演示模式）' },
   'settings.about.dataDir': { en: 'Data folder', zh: '数据目录' },
-  'settings.about.extensionsDir': { en: 'Pi Desktop extensions folder', zh: 'Pi Desktop 扩展目录' },
+  'settings.about.extensionsDir': { en: 'Pi-studio extensions folder', zh: 'Pi-studio 扩展目录' },
   'settings.about.agentDir': { en: 'pi config folder', zh: 'pi 配置目录' },
   'settings.copied': { en: 'Copied', zh: '已复制' },
   'settings.copyPath': { en: 'Copy path', zh: '复制路径' },

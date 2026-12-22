@@ -51,7 +51,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/upload-release.sh dist/Pi-Desktop-*-setup.exe
+        run: bash scripts/upload-release.sh dist/Pi-studio-*-setup.exe
 
       - name: Keep the installer as a workflow artifact too
         uses: actions/upload-artifact@v4
@@ -94,10 +94,10 @@ jobs:
         working-directory: dist
         run: |
           sha256sum \
-            Pi-Desktop-*-linux-x86_64.AppImage \
-            Pi-Desktop-*-linux-amd64.deb \
-            Pi-Desktop-*-linux-x86_64.rpm \
-            pi-desktop-*-1-x86_64.pkg.tar.zst > SHA256SUMS-linux.txt
+            Pi-studio-*-linux-x86_64.AppImage \
+            Pi-studio-*-linux-amd64.deb \
+            Pi-studio-*-linux-x86_64.rpm \
+            pi-studio-*-1-x86_64.pkg.tar.zst > SHA256SUMS-linux.txt
           cat SHA256SUMS-linux.txt
 
       - name: Upload the Linux packages to the release

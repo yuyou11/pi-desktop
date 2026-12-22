@@ -5,7 +5,7 @@
  *
  * The instruction protocol and process lifecycle follow `@deepseek-ai/dsh-cua-animations`
  * `src/animator.ts` (MIT, Copyright (c) 2026 DeepSeek). App-cast preview watches are omitted
- * because Pi Desktop has no app-cast surface; `configure`, `point`, `settle` and `clear` are the
+ * because Pi-studio has no app-cast surface; `configure`, `point`, `settle` and `clear` are the
  * instructions the animation plugin sends for Computer Use itself.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -41,7 +41,7 @@ export type AnimatorMessage =
 /** The animator answers every instruction with its numeric id, plus a refusal message when rejected. */
 const Reply = z.union([
   z.object({ id: z.number().int(), error: z.string().optional() }).strict(),
-  // Pointer preview for app-cast subscribers. Pi Desktop never watches, so these are ignored.
+  // Pointer preview for app-cast subscribers. Pi-studio never watches, so these are ignored.
   z.object({ event: z.literal('cursor') }).passthrough(),
 ]);
 

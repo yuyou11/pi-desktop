@@ -1,7 +1,7 @@
 // Update checking: the GitHub releases of the project are the source of truth. The release workflow names
 // its assets by platform; nothing is fetched until the user asks from Settings → About.
 
-export const UPDATE_REPO = 'liuscraft/pi-desktop';
+export const UPDATE_REPO = 'yuyou11/pi-studio';
 export const UPDATE_RELEASES_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases`;
 /** How many past releases one check asks for. */
 export const UPDATE_HISTORY_LIMIT = 20;

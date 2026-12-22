@@ -70,8 +70,8 @@ export const composer = defineMessages({
   },
   'composer.placeholderQueue': { en: '↵ to send, {mod}↵ to queue for later', zh: '↵ 发送，{mod}↵ 排队稍后发送' },
   'composer.placeholderWork': {
-    en: 'Reply to Pi Desktop, or type / for commands',
-    zh: '回复 Pi Desktop，或输入 / 查看命令',
+    en: 'Reply to Pi-studio, or type / for commands',
+    zh: '回复 Pi-studio，或输入 / 查看命令',
   },
   'composer.placeholderCode': { en: 'Type / for commands', zh: '输入 / 查看命令' },
   'composer.placeholderChat': { en: 'Ask anything', zh: '问点什么' },

@@ -136,7 +136,7 @@ const WINDOW_ICON = !app.isPackaged
     ? path.join(process.resourcesPath, 'icon.png')
     : undefined;
 
-app.setName('Pi Desktop');
+app.setName('Pi-studio');
 configureWindowsAppId(app, process.platform);
 // The offline demo (scripted model + sample workspaces) is a dev / test aid: packaged builds never enable it.
 const DEMO_ALLOWED = !app.isPackaged;
@@ -190,7 +190,7 @@ const addProject = (dir: string) => workspace('projects:addPath', dir);
 const workFolders = () => book.workFolders();
 
 const demoSource = (name: string) => path.join(app.getAppPath(), 'demo', name);
-/** Pi Desktop's own data folder; Electron's profile stays at the platform default. */
+/** Pi-studio's own data folder; Electron's profile stays at the platform default. */
 const dataDir = () => appDataDir();
 function ensureDemoWork() {
   const dest = path.join(appDemoDir(dataDir()), 'work-workspace');
@@ -206,7 +206,7 @@ function ensureDemoProject() {
       const g = (...a: string[]) => execFileSync('git', a, { cwd: dest, env: childEnv(), stdio: 'ignore' });
       g('init', '-q', '-b', 'main');
       g('add', '-A');
-      g('-c', 'user.name=Pi Desktop', '-c', 'user.email=demo@pi.desktop', 'commit', '-qm', 'Initial commit');
+      g('-c', 'user.name=Pi-studio', '-c', 'user.email=demo@pi.studio', 'commit', '-qm', 'Initial commit');
     } catch {} // git is optional: diffs simply stay empty without it
   }
   return book.addProject(dest);
@@ -346,7 +346,7 @@ function createWindow() {
     ...(saved ? { x: saved.x, y: saved.y } : {}),
     minWidth: 720,
     minHeight: 480,
-    title: 'Pi Desktop',
+    title: 'Pi-studio',
     backgroundColor: bgColor(dark),
     // Frameless on Windows and Linux: both draw the caption buttons themselves (WindowControls).
     titleBarStyle: 'hidden',

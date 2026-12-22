@@ -1,4 +1,4 @@
-// A turn started by one of Pi Desktop's own buttons (Commit, Create PR, Fix CI, ...). The model
+// A turn started by one of Pi-studio's own buttons (Commit, Create PR, Fix CI, ...). The model
 // gets the full instruction as an ordinary user message in this wrapper; the transcript shows
 // it as a command chip (`/commit`) and keeps the instruction behind a click, like a skill.
 
@@ -30,7 +30,7 @@ export interface CommandMessage {
   name: string;
   /** The instruction the agent received. */
   prompt: string;
-  /** A prompt template the user wrote, typed as `/name args`; false for one of Pi Desktop's own buttons. */
+  /** A prompt template the user wrote, typed as `/name args`; false for one of Pi-studio's own buttons. */
   user: boolean;
   /** What was typed after `/name` (user commands only). */
   args: string;

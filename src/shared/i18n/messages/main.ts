@@ -6,7 +6,7 @@ export const main = defineMessages({
   'main.windowMaximize': { en: 'Maximize', zh: '最大化' },
   'main.windowClose': { en: 'Close', zh: '关闭' },
   'main.trayShow': { en: 'Show window', zh: '显示窗口' },
-  'main.trayQuit': { en: 'Quit Pi Desktop', zh: '关闭程序' },
+  'main.trayQuit': { en: 'Quit Pi-studio', zh: '关闭程序' },
   'main.cut': { en: 'Cut', zh: '剪切' },
   'main.paste': { en: 'Paste', zh: '粘贴' },
   'main.selectAll': { en: 'Select all', zh: '全选' },

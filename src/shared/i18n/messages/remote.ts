@@ -3,8 +3,8 @@ import { defineMessages } from '../define';
 export const remote = defineMessages({
   'remote.serve.title': { en: 'Share this computer', zh: '共享这台电脑' },
   'remote.serve.sub': {
-    en: 'Let Pi Desktop on another computer use the projects and sessions here.',
-    zh: '允许另一台电脑上的 Pi Desktop 使用这里的项目与会话。',
+    en: 'Let Pi-studio on another computer use the projects and sessions here.',
+    zh: '允许另一台电脑上的 Pi-studio 使用这里的项目与会话。',
   },
   'remote.serve.tip': {
     en: 'Sessions run on this computer; the other side is only a remote control.',
@@ -71,7 +71,7 @@ export const remote = defineMessages({
   'remote.tokenPh': { en: 'Access token', zh: '访问令牌' },
   'remote.cancel': { en: 'Cancel', zh: '取消' },
   'remote.save': { en: 'Save', zh: '保存' },
-  'remote.plugin.title': { en: 'Computers without Pi Desktop', zh: '没有安装 Pi Desktop 的电脑' },
+  'remote.plugin.title': { en: 'Computers without Pi-studio', zh: '没有安装 Pi-studio 的电脑' },
   'remote.plugin.sub': { en: 'Control a machine that only has the pi CLI.', zh: '遥控只装了 pi 命令行的电脑。' },
   'remote.plugin.tip': {
     en: 'Install the pi-remote plugin, start the remote service in pi, then connect as above.',

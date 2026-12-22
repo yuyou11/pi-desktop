@@ -9,6 +9,7 @@ import {
   PencilIcon,
   PlayIcon,
   PlusIcon,
+  SparklesIcon,
   Trash2Icon,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,6 +25,7 @@ import {
 import { call, errText } from '@/lib/api';
 import { useLocale, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { ModelPicker } from '@/settings/ModelPicker';
 import { closeMinutes } from '@/store/actions';
 import { useApp } from '@/store/app';
 import { dialogs } from '@/store/dialogs';
@@ -34,6 +36,7 @@ import {
   renameMinutes,
   setMinutesScreen,
   setSelectedMinutes,
+  summarizeMinutes,
   updateMinutesText,
   useMinutes,
 } from '@/store/minutes';
@@ -304,46 +307,93 @@ function EditableTranscript({ recording, error }: { recording: MinutesRecording;
   const t = useT();
   const [text, setText] = useState(recording.text);
   const [saving, setSaving] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
+  const [summaryModel, setSummaryModel] = useState<string | null>(null);
   useEffect(() => {
     setText(recording.text);
   }, [recording.id, recording.text]);
+  useEffect(() => {
+    setSummaryModel(null);
+  }, [recording.id]);
   const dirty = text !== recording.text;
-  const save = async () => {
-    if (!dirty || saving) return;
+  const save = async (): Promise<boolean> => {
+    if (!dirty || saving) return !dirty;
     setSaving(true);
     try {
       await updateMinutesText(recording.id, text);
+      return true;
+    } catch (err) {
+      toast.error(errText(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const summarize = async () => {
+    if (summarizing || saving || !text.trim()) return;
+    if (dirty && !(await save())) return;
+    setSummarizing(true);
+    try {
+      await summarizeMinutes(recording.id, summaryModel);
     } catch (err) {
       toast.error(errText(err));
     } finally {
-      setSaving(false);
+      setSummarizing(false);
     }
   };
   return (
     <div className="mt-6">
       <div className="flex min-h-7 items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{t('minutes.transcript')}</h3>
-        {dirty && (
-          <div className="flex items-center gap-1.5 duration-150 fade-in-0 slide-in-from-right-1 motion-safe:animate-in">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => setText(recording.text)}
-              className="h-7 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-            >
-              {t('minutes.cancelEdit')}
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void save()}
-              className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
-            >
-              {saving && <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />}
-              {t('minutes.saveText')}
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-1.5">
+          {dirty && (
+            <div className="flex items-center gap-1.5 duration-150 fade-in-0 slide-in-from-right-1 motion-safe:animate-in">
+              <button
+                type="button"
+                disabled={saving || summarizing}
+                onClick={() => setText(recording.text)}
+                className="h-7 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+              >
+                {t('minutes.cancelEdit')}
+              </button>
+              <button
+                type="button"
+                disabled={saving || summarizing}
+                onClick={() => void save()}
+                className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+              >
+                {saving && <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />}
+                {t('minutes.saveText')}
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={summarizing || saving || !text.trim()}
+            title={recording.summary ? t('minutes.summarizeAgain') : t('minutes.aiSummary')}
+            onClick={() => void summarize()}
+            className="flex h-7 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-[background-color,color,transform] duration-150 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+          >
+            {summarizing ? (
+              <>
+                <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />
+                <span className="shimmer motion-reduce:shimmer-none">{t('minutes.summarizing')}</span>
+              </>
+            ) : (
+              <>
+                <SparklesIcon aria-hidden className="size-3.5 text-primary" />
+                {t('minutes.aiSummary')}
+              </>
+            )}
+          </button>
+          <ModelPicker
+            value={summaryModel}
+            onChange={setSummaryModel}
+            emptyLabel={t('minutes.defaultModel')}
+            label={t('minutes.summaryModel')}
+            className="h-7 w-40 text-xs"
+          />
+        </div>
       </div>
       <textarea
         value={text}
@@ -363,6 +413,33 @@ function EditableTranscript({ recording, error }: { recording: MinutesRecording;
         <p role="alert" className="mt-2 text-xs text-destructive duration-200 fade-in-0 motion-safe:animate-in">
           {t('minutes.recognitionError', { message: error })}
         </p>
+      )}
+      {(summarizing || recording.summary) && (
+        <div className="mt-6">
+          <h3 className="text-sm font-medium">{t('minutes.summaryTitle')}</h3>
+          <div
+            className={cn(
+              'mt-2 min-h-20 rounded-xl surface-flat border border-border bg-card p-4 text-sm leading-relaxed',
+              summarizing && 'border-primary/35',
+            )}
+          >
+            {summarizing ? (
+              <div role="status" aria-live="polite" className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <span aria-hidden className="spark spin size-3.5" />
+                  <span className="shimmer text-sm motion-reduce:shimmer-none">{t('minutes.summarizing')}</span>
+                </div>
+                <div aria-hidden className="space-y-1.5">
+                  <div className="h-2 w-11/12 rounded-full bg-muted motion-safe:animate-pulse" />
+                  <div className="h-2 w-4/5 rounded-full bg-muted [animation-delay:150ms] motion-safe:animate-pulse" />
+                  <div className="h-2 w-2/3 rounded-full bg-muted [animation-delay:300ms] motion-safe:animate-pulse" />
+                </div>
+              </div>
+            ) : (
+              <div className="whitespace-pre-wrap">{recording.summary}</div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

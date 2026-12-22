@@ -80,9 +80,9 @@ describe('pidesk_persona_manage', () => {
     const { dir, tool } = setup();
     await expect(
       tool.execute('c1', { action: 'save_persona', id: SYSTEM_PERSONA_ID, name: 'Changed' }),
-    ).rejects.toThrow(/built-in|pi-desktop系统助手/i);
+    ).rejects.toThrow(/built-in|Pi-studio系统助手/i);
     await expect(tool.execute('c2', { action: 'remove_persona', id: SYSTEM_PERSONA_ID })).rejects.toThrow(
-      /built-in|pi-desktop系统助手/i,
+      /built-in|Pi-studio系统助手/i,
     );
     await expect(tool.execute('c3', { action: 'save_persona', id: 'missing-id', name: 'X' })).rejects.toThrow(
       /No persona/,

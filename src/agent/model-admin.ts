@@ -32,7 +32,7 @@ interface PendingLogin {
 
 export interface ModelAdminOptions {
   agentDir: string;
-  /** Pi Desktop's own data folder, used only for the disposable models.dev cache. */
+  /** Pi-studio's own data folder, used only for the disposable models.dev cache. */
   dataDir: string;
   /** The hub's runtime, which owns credentials and the composed providers. */
   models: () => ModelRuntime;

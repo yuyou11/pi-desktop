@@ -1,4 +1,4 @@
-// Customize → Subagents: the identities Pi Desktop can pick for the `pidesk_task` tool. Built-in
+// Customize → Subagents: the identities Pi-studio can pick for the `pidesk_task` tool. Built-in
 // ones can be overridden; custom ones live as markdown files in <app data>/agents.
 import { useCallback, useEffect, useState } from 'react';
 import { BotIcon, FolderOpenIcon, PencilIcon, PlusIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react';

@@ -59,7 +59,7 @@ it('shows the local model cards in Settings and starts a download', async () => 
   }
 });
 
-it('shows a delete item on the local model context menu and confirms before deleting', async () => {
+it('deletes a specific speech model from its own context menu, not the whole speech category', async () => {
   const url = location.href;
   history.replaceState(null, '', '#localModels');
   invoke.mockImplementation(async (channel) => {
@@ -84,14 +84,18 @@ it('shows a delete item on the local model context menu and confirms before dele
     const speechCard = screen.getByText('Speech recognition model').closest('section');
     expect(speechCard).toBeTruthy();
     fireEvent.contextMenu(speechCard!);
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+
+    const senseVoice = screen.getByRole('radio', { name: /SenseVoice-Small/ });
+    fireEvent.contextMenu(senseVoice);
     const speechRemove = await screen.findByRole('menuitem', { name: 'Delete' });
     expect(speechRemove.getAttribute('data-variant')).toBe('destructive');
     fireEvent.click(speechRemove);
 
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('Delete Speech recognition model?')).toBeTruthy();
+    expect(within(dialog).getByText('Delete SenseVoice-Small?')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('localModels:delete', 'speech', 'paraformer-zh-streaming'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('localModels:delete', 'speech', 'sensevoice-small'));
   } finally {
     unmount();
     history.replaceState(null, '', url);
@@ -191,6 +195,59 @@ it('configures the custom OpenAI-compatible local service', async () => {
         },
       }),
     );
+  } finally {
+    unmount();
+    history.replaceState(null, '', url);
+  }
+});
+
+it('deletes the configured custom service without removing its VAD file', async () => {
+  const url = location.href;
+  history.replaceState(null, '', '#localModels');
+  let saved: Record<string, unknown> = {
+    locale: 'en',
+    speechModel: 'custom-openai',
+    customSpeech: {
+      baseUrl: 'http://127.0.0.1:8000/v1',
+      model: 'whisper-1',
+      apiKey: 'secret',
+      startCommand: 'whisper-server --port 8000',
+      stopCommand: 'pkill -f whisper-server',
+    },
+  };
+  invoke.mockImplementation(async (channel, ...args) => {
+    if (channel === 'settings:get') return saved;
+    if (channel === 'settings:set') {
+      saved = { ...saved, ...(args[0] as Record<string, unknown>) };
+      return saved;
+    }
+    if (channel === 'localModels:status') return statuses;
+    if (channel === 'projects:list' || channel === 'work:folders' || channel === 'terminal:shells') return [];
+    return null;
+  });
+  const { unmount } = render(
+    <TooltipProvider>
+      <SettingsApp />
+    </TooltipProvider>,
+  );
+  try {
+    const custom = await screen.findByRole('radio', { name: /Custom local service/ });
+    fireEvent.contextMenu(custom);
+    const remove = await screen.findByRole('menuitem', { name: 'Delete' });
+    expect(remove.hasAttribute('data-disabled')).toBe(false);
+    fireEvent.click(remove);
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Delete Custom local service (OpenAI-compatible)?')).toBeTruthy();
+    expect(within(dialog).getByText('The saved local service URL and model name will be cleared.')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('settings:set', {
+        customSpeech: { baseUrl: '', model: '', apiKey: '', startCommand: '', stopCommand: '' },
+      }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith('localModels:delete', 'speech', 'custom-openai');
   } finally {
     unmount();
     history.replaceState(null, '', url);

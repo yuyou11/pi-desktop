@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { invoke } from './renderer-dom';
+import { deferred, invoke } from './renderer-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { LocalModelStatus } from '../src/shared/local-models';
@@ -234,6 +234,116 @@ it('edits and saves the transcript of a completed recording', async () => {
     ),
   );
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save text' })).toBeNull());
+});
+
+it('shows a thinking state while summarizing and re-summarizes from the source transcript', async () => {
+  const summarized = { ...saved, summary: 'First summary' };
+  const pending = deferred<MinutesRecording>();
+  let summaryCalls = 0;
+  invoke.mockImplementation(async (channel) => {
+    if (channel === 'localModels:status') return speechStatus(true);
+    if (channel === 'minutes:list') return [saved];
+    if (channel === 'minutes:summarize') {
+      summaryCalls += 1;
+      return summaryCalls === 1 ? summarized : pending.promise;
+    }
+    return null;
+  });
+  render(<MinutesPage />);
+  await act(async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /old transcript/ }));
+  });
+  const summaryButton = await screen.findByRole<HTMLButtonElement>('button', { name: 'AI summary' });
+  expect(summaryButton.disabled).toBe(false);
+  fireEvent.click(summaryButton);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('minutes:summarize', saved.id, null));
+  expect(await screen.findByText('First summary')).toBeTruthy();
+  expect(screen.queryByRole('status')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'AI summary' }));
+  await waitFor(() => expect(summaryCalls).toBe(2));
+  const thinking = await screen.findByRole('status');
+  expect(thinking.textContent).toContain('Thinking…');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Thinking…' }).disabled).toBe(true);
+  expect(invoke).toHaveBeenLastCalledWith('minutes:summarize', saved.id, null);
+
+  await act(async () => {
+    pending.resolve({ ...summarized, summary: 'Second summary' });
+  });
+  expect(await screen.findByText('Second summary')).toBeTruthy();
+  expect(screen.queryByText('First summary')).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('saves a dirty transcript before asking the model to summarize it', async () => {
+  const edited = { ...saved, text: 'corrected transcript' };
+  const summarized = { ...edited, summary: 'Summary of the edit' };
+  invoke.mockImplementation(async (channel) => {
+    if (channel === 'localModels:status') return speechStatus(true);
+    if (channel === 'minutes:list') return [saved];
+    if (channel === 'minutes:updateText') return edited;
+    if (channel === 'minutes:summarize') return summarized;
+    return null;
+  });
+  render(<MinutesPage />);
+  await act(async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /old transcript/ }));
+  });
+  const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Transcript' });
+  fireEvent.change(box, { target: { value: 'corrected transcript' } });
+  fireEvent.click(screen.getByRole('button', { name: 'AI summary' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('minutes:updateText', saved.id, 'corrected transcript'));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('minutes:summarize', saved.id, null));
+  expect(await screen.findByText('Summary of the edit')).toBeTruthy();
+});
+
+it('defaults the summary model picker to the conversation default and can pass a chosen model', async () => {
+  const models = [
+    {
+      provider: 'openai',
+      id: 'gpt-4o',
+      name: 'GPT-4o',
+      contextWindow: 128000,
+      maxTokens: 16384,
+      reasoning: false,
+      supportsFast: false,
+      input: ['text'],
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+    },
+    {
+      provider: 'anthropic',
+      id: 'claude-sonnet',
+      name: 'Claude Sonnet',
+      contextWindow: 200000,
+      maxTokens: 16384,
+      reasoning: true,
+      supportsFast: false,
+      input: ['text'],
+      cost: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 },
+    },
+  ];
+  invoke.mockImplementation(async (channel) => {
+    if (channel === 'localModels:status') return speechStatus(true);
+    if (channel === 'minutes:list') return [saved];
+    if (channel === 'models:list') return { models, defaultModel: 'openai/gpt-4o' };
+    if (channel === 'minutes:summarize') return { ...saved, summary: 'Chosen model summary' };
+    return null;
+  });
+  render(<MinutesPage />);
+  await act(async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /old transcript/ }));
+  });
+  const picker = await screen.findByRole('combobox', { name: 'AI summary model' });
+  expect(picker.textContent).toContain('Conversation default');
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('models:list'));
+
+  fireEvent.pointerDown(picker, { button: 0, ctrlKey: false, pointerType: 'mouse', pointerId: 1 });
+  const option = await screen.findByRole('option', { name: 'Claude Sonnet' });
+  fireEvent.click(option);
+  expect(picker.textContent).toContain('Claude Sonnet');
+  fireEvent.click(screen.getByRole('button', { name: 'AI summary' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('minutes:summarize', saved.id, 'anthropic/claude-sonnet'));
+  expect(await screen.findByText('Chosen model summary')).toBeTruthy();
 });
 
 it('plays an exit animation before leaving the minutes page for another view', async () => {

@@ -1,6 +1,6 @@
 # @pi-desktop/plugin-example
 
-A [Pi Desktop](../../docs/plugins.md) plugin: one sidebar page, and a host entry that answers it.
+A [Pi-studio](../../docs/plugins.md) plugin: one sidebar page, and a host entry that answers it.
 
 | File | |
 |---|---|
@@ -11,7 +11,7 @@ A [Pi Desktop](../../docs/plugins.md) plugin: one sidebar page, and a host entry
 ## Try it
 
 ```bash
-# From the Pi Desktop repo: install the folder as a personal package.
+# From the Pi-studio repo: install the folder as a personal package.
 # Then Customize → Plugins → expand it → Desktop → turn it on.
 ```
 

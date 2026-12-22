@@ -11,7 +11,7 @@ export const sidebar = defineMessages({
   'sidebar.newSession': { en: 'New session', zh: '新建会话' },
   'sidebar.revealMac': { en: 'Reveal in Finder', zh: '在 Finder 中显示' },
   'sidebar.revealOther': { en: 'Show in File Explorer', zh: '在文件管理器中显示' },
-  'sidebar.removeProject': { en: 'Remove from Pi Desktop', zh: '从 Pi Desktop 移除' },
+  'sidebar.removeProject': { en: 'Remove from Pi-studio', zh: '从 Pi-studio 移除' },
   'sidebar.waiting': { en: 'Waiting for your approval', zh: '等待你的批准' },
   'sidebar.working': { en: 'Working…', zh: '工作中…' },
   'sidebar.prDraft': { en: 'draft', zh: '草稿' },

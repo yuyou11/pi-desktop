@@ -29,6 +29,27 @@ export const minutes = defineMessages({
   'minutes.recording': { en: 'Recording', zh: '录制中' },
   'minutes.paused': { en: 'Paused', zh: '已暂停' },
   'minutes.transcript': { en: 'Transcript', zh: '识别结果' },
+  'minutes.aiSummary': { en: 'AI summary', zh: 'AI 总结' },
+  'minutes.summaryTitle': { en: 'AI summary', zh: 'AI 总结' },
+  'minutes.summarizeAgain': { en: 'Summarize the source transcript again', zh: '由识别结果重新总结' },
+  'minutes.summaryModel': { en: 'AI summary model', zh: 'AI 总结模型' },
+  'minutes.defaultModel': { en: 'Conversation default', zh: '对话默认模型' },
+  'minutes.summarizing': { en: 'Thinking…', zh: '思考中…' },
+  'minutes.summaryNoText': { en: 'There is no transcript to summarize yet.', zh: '还没有可总结的识别结果。' },
+  'minutes.summaryNoModel': {
+    en: 'No model is available for AI summary. Configure a model in Settings → Models first.',
+    zh: '没有可用于 AI 总结的模型，请先在设置 → 模型里配置模型。',
+  },
+  'minutes.summaryNotSaved': {
+    en: 'Finish the recording before summarizing its transcript.',
+    zh: '请先结束录音再总结识别结果。',
+  },
+  'minutes.summaryModelUnavailable': {
+    en: 'The selected summary model is not available: {model}',
+    zh: '所选总结模型不可用：{model}',
+  },
+  'minutes.summaryFailed': { en: 'Could not create AI summary: {message}', zh: 'AI 总结失败：{message}' },
+  'minutes.summaryEmpty': { en: 'the model returned an empty summary', zh: '模型没有返回总结内容' },
   'minutes.saveText': { en: 'Save text', zh: '保存文字' },
   'minutes.cancelEdit': { en: 'Cancel', zh: '取消' },
   'minutes.noTranscript': {

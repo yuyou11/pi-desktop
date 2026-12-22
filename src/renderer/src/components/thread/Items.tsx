@@ -317,7 +317,7 @@ function SkillChip({ skill }: { skill: SkillMessage }) {
   );
 }
 
-/** A button of Pi Desktop's own (Commit, Create PR, ...) shown as the command it ran; click to read the instruction it expanded to. */
+/** A button of Pi-studio's own (Commit, Create PR, ...) shown as the command it ran; click to read the instruction it expanded to. */
 function CommandMessageChip({ sid, item, command }: { sid: string; item: ItemOf<'user'>; command: CommandMessage }) {
   const t = useT();
   const userCommands = useApp((st) => st.sessions[sid]?.commands);
@@ -532,7 +532,7 @@ function TaskNotificationPreview({ text }: { text: string }) {
 // ------------------------------------------------------------ PR events
 
 /**
- * A turn Pi Desktop started because something happened on the pull request. It belongs to
+ * A turn Pi-studio started because something happened on the pull request. It belongs to
  * the agent side of the conversation: no user bubble, and it says what it is doing now.
  */
 export const PrEventItem = memo(function PrEventItem({ sid, item }: { sid: string; item: ItemOf<'prEvent'> }) {
@@ -1214,7 +1214,7 @@ function CodemodeDetail({ tool, rowIds }: { tool: ToolState; rowIds?: Set<string
   );
 }
 
-/** "Ran" + "npm test": the verb stays muted, the subject is brighter (like Pi Desktop Code's tool list). */
+/** "Ran" + "npm test": the verb stays muted, the subject is brighter (like Pi-studio Code's tool list). */
 function splitLabel(tool: ToolState, rowIds?: ReadonlySet<string>): [string, string] {
   if (tool.kind === 'agent') return [tr(tool.status === 'running' ? 'tool.runningAgent' : 'tool.ranAgent'), tool.desc];
   if (bareName(tool.name) === CODEMODE_TOOL) {

@@ -82,10 +82,10 @@ describe('remote protocol', () => {
     await expect(pingRemote(older)).rejects.toThrow(/update the pi-remote plugin there/);
     const silent = await fakePing({ app: 'pi-remote', kind: 'desktop' });
     await expect(pingRemote(silent)).rejects.toThrow(
-      /an unknown protocol, older than v\d+ here: update Pi Desktop there/,
+      /an unknown protocol, older than v\d+ here: update Pi-studio there/,
     );
     const newer = await fakePing({ app: 'pi-remote', version: REMOTE_API_VERSION + 1, kind: 'desktop' });
-    await expect(pingRemote(newer)).rejects.toThrow(/update Pi Desktop here/);
+    await expect(pingRemote(newer)).rejects.toThrow(/update Pi-studio here/);
   });
 
   it('carries a call to the backend and its error back', async () => {

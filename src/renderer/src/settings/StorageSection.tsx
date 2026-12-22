@@ -1,4 +1,4 @@
-// Settings → Object storage: the user's own S3-compatible bucket. One connection for everything Pi Desktop keeps
+// Settings → Object storage: the user's own S3-compatible bucket. One connection for everything Pi-studio keeps
 // off this machine (published Artifacts today); features that use it are managed on their own pages.
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';

@@ -43,7 +43,7 @@ function headers(token?: string): Record<string, string> {
   return out;
 }
 
-const baseInfo = () => ({ channel_version: PROTOCOL_VERSION, bot_agent: 'PiDesktop/1.0' });
+const baseInfo = () => ({ channel_version: PROTOCOL_VERSION, bot_agent: 'Pi-studio/1.0' });
 
 /** iLink's encrypted upload has no separate padding message beyond AES-ECB PKCS#7. */
 const aesEcbPaddedSize = (size: number) => Math.ceil((size + 1) / 16) * 16;

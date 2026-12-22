@@ -4,8 +4,8 @@ import { configureWindowsAppId } from '../src/main/windows-app-id';
 
 describe('Windows taskbar and notification identity', () => {
   it.each([
-    [true, 'dev.pi-desktop.app'],
-    [false, 'dev.pi-desktop.app.dev'],
+    [true, 'dev.pi-studio.app'],
+    [false, 'dev.pi-studio.app.dev'],
   ] as const)('registers the correct ID when isPackaged is %s', (isPackaged, expected) => {
     const setAppUserModelId = vi.fn<App['setAppUserModelId']>();
     configureWindowsAppId({ isPackaged, setAppUserModelId }, 'win32');
