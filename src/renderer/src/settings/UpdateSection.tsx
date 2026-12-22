@@ -1,4 +1,4 @@
-// Settings → About: a manual update check and one-click install. There is no automatic check.
+// Settings → About: a manual update check and one-click install. The main window also checks on startup.
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { UpdateCheck, UpdateProgress } from '@shared/update';
@@ -25,7 +25,7 @@ export function UpdateSection() {
       setChecking(false);
     }
   };
-  // Nothing is fetched until the user asks: the app no longer checks for updates on its own.
+  // Only progress belongs to this window; this manual check and the startup check stay independent.
   useEffect(() => bridge.on('update:progress', setProgress), []);
 
   const install = async () => {

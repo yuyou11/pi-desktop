@@ -486,6 +486,8 @@ export async function bootstrap() {
     const f = st.prefs.workFolder;
     if (f === undefined || (f && !folders.some((x) => x.path === f))) st.prefs.workFolder = folders[0]?.path ?? null;
   });
+  // Not part of the critical boot: the sidebar badge appears when GitHub answers.
+  void checkForUpdates().catch(() => {});
   void loadKnowledge();
   // Reopen where the user left off instead of the new-session page.
   const last = read<string | null>('pd_last_session', null);
@@ -494,6 +496,15 @@ export async function bootstrap() {
   else showWelcome();
   // Model metadata and thinking levels refine the already-usable composer.
   void loadModels();
+}
+
+/** Startup update check; network failures stay silent and simply leave the badge hidden. */
+export async function checkForUpdates() {
+  const check = await call('update:check');
+  setApp((st) => {
+    st.update.available = check?.available ?? null;
+  });
+  return check;
 }
 
 /** After the link to a remote host came back: its sessions moved on without us, so read them again. */

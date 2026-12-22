@@ -20,6 +20,7 @@ import type { RemoteActive } from '@shared/remote';
 import type { PersonaCard, PersonaTeam } from '@shared/personas';
 import type { KnowledgeBase, KnowledgeBaseDetail, KnowledgeModelStatus, KnowledgeProgress } from '@shared/knowledge';
 import type { ScheduledTask } from '@shared/schedule';
+import type { ReleaseNote } from '@shared/update';
 import { bridge } from '@/lib/api';
 import type { ViewMode } from '@/lib/constants';
 import type { SessionSummary, SessionView } from './types';
@@ -110,6 +111,8 @@ export const viewOf = (kind: SessionKind): AppView => (kind === 'code' ? 'code' 
 
 export interface AppState {
   info: AppInfo | null;
+  /** The release the startup update check found, for the sidebar's update badge. */
+  update: { available: ReleaseNote | null };
   settings: Partial<SettingsPayload>;
   /** Which side of the app is showing. */
   view: AppView;
@@ -193,6 +196,7 @@ const initialView = (): AppView => {
 export const useApp = create<AppState>()(
   immer(() => ({
     info: null,
+    update: { available: null },
     settings: boot.settings ?? {},
     view: initialView(),
     welcomeKind: 'chat',

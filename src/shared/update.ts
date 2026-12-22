@@ -1,5 +1,5 @@
 // Update checking: the GitHub releases of the project are the source of truth. The release workflow names
-// its assets by platform; nothing is fetched until the user asks from Settings → About.
+// its assets by platform; the app checks once on startup, and Settings → About can check again and install.
 
 export const UPDATE_REPO = 'yuyou11/pi-studio';
 export const UPDATE_RELEASES_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases`;

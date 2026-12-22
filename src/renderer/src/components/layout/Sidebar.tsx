@@ -1168,7 +1168,7 @@ function BrandLabel() {
     const timer = window.setInterval(() => setShowRecording((value) => !value), 2200);
     return () => window.clearInterval(timer);
   }, [recording]);
-  if (!recording) return <span className="truncate font-medium">Pi-studio</span>;
+  if (!recording) return <span className="min-w-0 truncate font-medium">Pi-studio</span>;
   return (
     <span className="relative h-5 min-w-0 flex-1 overflow-hidden" aria-live="polite">
       <span
@@ -1184,6 +1184,20 @@ function BrandLabel() {
   );
 }
 
+function UpdateBadge() {
+  const t = useT();
+  const available = useApp((s) => s.update.available);
+  if (!available) return null;
+  return (
+    <span
+      className="shrink-0 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] leading-none font-medium text-white"
+      title={t('update.available', { version: available.version })}
+    >
+      {t('update.badge')}
+    </span>
+  );
+}
+
 function UserMenu() {
   const t = useT();
   const info = useApp((s) => s.info);
@@ -1194,6 +1208,7 @@ function UserMenu() {
       <DropdownMenuTrigger className="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent">
         <span className="spark shrink-0" />
         <BrandLabel />
+        <UpdateBadge />
         {info?.demo && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">DEMO</span>}
         <ChevronUpIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
       </DropdownMenuTrigger>

@@ -6,6 +6,7 @@ export const update = defineMessages({
   'update.checking': { en: 'Checking…', zh: '检查中…' },
   'update.upToDate': { en: 'Up to date', zh: '已是最新版本' },
   'update.available': { en: 'v{version} available', zh: '有新版本 v{version}' },
+  'update.badge': { en: 'Update', zh: '可更新' },
   'update.noInstaller': { en: 'No installer for this system', zh: '该系统暂无安装包' },
   'update.install': { en: 'Update now', zh: '立即更新' },
   'update.downloading': { en: 'Downloading {percent}%', zh: '下载中 {percent}%' },

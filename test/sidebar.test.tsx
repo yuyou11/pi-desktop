@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { invoke } from './renderer-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { getApp, setApp } from '@/store/app';
@@ -184,4 +184,32 @@ it('slides an archived row out before the host archives it', async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('puts the update pill inside the app menu button', () => {
+  setApp((state) => {
+    state.view = 'work';
+    state.current = null;
+    state.sessions = {};
+    state.update.available = {
+      version: '9.9.9',
+      name: 'v9.9.9',
+      notes: '',
+      url: 'https://github.com/yuyou11/pi-studio/releases/tag/v9.9.9',
+      publishedAt: '',
+      asset: null,
+    };
+  });
+  onTestFinished(() => setApp((state) => void (state.update.available = null)));
+  render(
+    <TooltipProvider delayDuration={0}>
+      <Sidebar />
+    </TooltipProvider>,
+  );
+
+  const trigger = screen.getByRole('button', { name: /Pi-studio/ });
+  const badge = within(trigger).getByText('Update');
+  expect(trigger.contains(badge)).toBe(true);
+  expect(badge.className).toContain('bg-destructive');
+  expect(badge.getAttribute('title')).toBe('v9.9.9 available');
 });
