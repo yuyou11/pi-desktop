@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import {
   ArchiveIcon,
   BoxIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   ClockIcon,
   EllipsisIcon,
   FolderIcon,
@@ -1195,7 +1195,7 @@ function UserMenu() {
         <span className="spark shrink-0" />
         <BrandLabel />
         {info?.demo && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">DEMO</span>}
-        <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+        <ChevronUpIcon className="ml-auto size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-60">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
