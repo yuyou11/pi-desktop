@@ -177,9 +177,9 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | 流式回复、思考 | `message_update`（`text_delta`、`thinking_delta`），以 `message_end` 为准 |
 | 工具组 “Ran…, read…, edited…” | `tool_execution_start` / `_end` |
 | 待办卡片 | `todo_write` 工具结果里的 `details.todos` |
-| 运行结束 | `agent_settled`（`agent_end` 之后 pi 可能还会重试或压缩，不能当作结束） |
+| 运行结束 | `agent_settled`（`agent_end` 之后 pi 还可能自动重试，不能当作结束） |
 | 模型 / 思考强度 / 上下文圆环 | `ModelRuntime.getAvailable`、`setModel`、`setThinkingLevel`、`getSessionStats` |
-| `/compact` `/context` `/clear` `/export` | `compact`、`getSessionStats`、`runtime.newSession()`、`exportToHtml` |
+| `/compact` `/context` `/clear` `/export` | 请求时上下文压缩、`getSessionStats`、`runtime.newSession()`、`exportToHtml` |
 | `/reload` | `session.reload()`：保留对话，重载技能、提示模板、扩展与 MCP |
 | 终端面板里输入的命令 | `executeBash`（输出会进入下一轮上下文） |
 | Transcript view（Normal / Thinking / Verbose） | 纯前端：思考始终单独一行（折叠时取思考内容自己的最后三个词），按模式决定是否展开思考与工具步骤 |
@@ -195,6 +195,8 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 | **Thinking** | 思考默认展开（流式可见），工具调用仍折叠成摘要 |
 | **Verbose** | 展开工具组，显示每次命令、读文件和思考内容 |
 
+助手每次输出正文前，会把它之前紧邻的思考块和工具组再收成一条收纳行，例如 `思考 2 轮 · 运行 1 条命令 · 读取 3 个文件`；没有内容的类别不显示。点击这一行展开原来的工具组，再点收起。Normal 默认折叠，Thinking / Verbose 默认展开，手动点击后的选择优先。
+
 `Output style` 在同一菜单里，和权限模式一样即时生效（直接改 desktop-kit 的会话状态）；它改变的是 Pi-studio 的回答方式，不是界面，也不是权限。Normal 模式是默认值，选择保存在 localStorage；`Output style` 同时写入当前会话元数据，恢复会话后继续生效。
 
 > 提示：Claude desktop 里 `Thinking` 只在会话已经产生过思考后出现；这里也做了同样的处理。`Ctrl+O` 只在可用的模式之间循环。
@@ -205,14 +207,16 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 
 ### 上下文压缩
 
-执行 `/compact`、上下文弹窗里的「立即压缩」或 pi 自动触发压缩时，会话页底部显示「正在压缩上下文…」，侧边栏同步转圈；压缩期间输入框只保留停止按钮，`Esc` 也能取消。结束后摘要作为一张「上下文已压缩 · 120.0k → ~12.0k tokens」卡片进入 transcript，卡片默认展开摘要，被摘要替代的历史默认收起；点「显示之前的 N 条消息」展开。重开会话时摘要仍在，历史消息在点击时才从会话文件读回，不会一次性加载。
+`/compact`、上下文弹窗里的「立即压缩」以及自动触发（达到阈值、溢出、轮数间隔、模型切换）都只改变**下一次请求发给模型的消息**，不会改写会话文件，也不会删除或隐藏 transcript 里的任何消息，更不会插入摘要卡片。确定性检查点（不调用模型）替换较早的历史，最近的消息按比例原样保留；会话、工具调用和附件保持原样，重开会话看到的仍是完整对话。手动压缩完成后会在消息区外给出提示。
+
+压缩前可以先从请求中剪掉旧的重复工具输出和陈旧报错；如果压力已回到阈值以下，就跳过摘要。检查点在两次压缩之间保持不变，后续请求只在其后追加新消息，因此提供方的前缀缓存可以继续命中；只有真正触发新压缩时才会重写一次前缀。pi 自己的会话压缩会保持关闭，避免它改写会话投影。
 
 ### 空闲会话重建上下文
 
 隔了很久再对一个会话说话时，提供方那边的 prompt cache 早就过期，整段历史只能按全价重发。所以在下一次真实消息之前，如果会话空闲超过了阈值、上下文又足够大（`IDLE_RESET_MIN_TOKENS`），就先把上下文重建：
 
-- 旧消息用 `SessionManager.appendContextEdit(id, null)` 从模型上下文里移除。这是 append-only 的投影编辑，**不删会话文件、不调用模型、不花钱**，所以不像 `/compact` 那样还要为摘要再付一次请求。
-- 留下一张交接卡（`custom_message`，`customType` 为 `pi-desktop-handoff`）：最近的请求、最后停在哪儿、改过和看过的文件，以及「需要更早的决定时用 `pidesk_search_session` 查，不要猜」。transcript 里这张卡是一行「上下文已重建 · 空闲 5m · 丢弃 64.2k tokens」，被它替掉的历史默认收起，点「显示之前的 N 条消息」再从会话文件读回，和压缩卡片同一套机制（`sessions:handoffHistory`）。
+- 旧消息用 `SessionManager.appendContextEdit(id, null)` 从模型上下文里移除。这是 append-only 的投影编辑，**不删会话文件、不调用模型、不花钱**；和 `/compact` 的请求时替换不同，它会留下可见的交接卡，并从会话投影里移除旧消息。
+- 留下一张交接卡（`custom_message`，`customType` 为 `pi-desktop-handoff`）：最近的请求、最后停在哪儿、改过和看过的文件，以及「需要更早的决定时用 `pidesk_search_session` 查，不要猜」。transcript 里这张卡是一行「上下文已重建 · 空闲 5m · 丢弃 64.2k tokens」，被它替掉的历史默认收起，点「显示之前的 N 条消息」再从会话文件读回（`sessions:handoffHistory`）。
 - `pidesk_search_session` 检索的是本会话自己的 JSONL，包含 tool call 的参数和命令输出，所以文件路径和报错都能搜到；返回最新几条摘录。
 
 阈值按 `模型自己的设置 → 模型声明的缓存寿命 → 全局值` 解析：pi-ai 的模型目录里 Anthropic 等提供方已经声明了 `promptCache`（如 `short: 300` / `long: 3600` 秒），所以 Claude 默认 5 分钟就重建；没有声明的模型走全局值（默认 60 分钟，0 表示关闭）。设置 → 通用 → 空闲上下文里可以改全局值，也可以给单个模型覆盖（0 = 只关这个模型）。`PI_CACHE_RETENTION=long` 时按长档解析，和 pi 判断缓存是否还热的规则一致。
@@ -264,7 +268,7 @@ Renderer (src/renderer)            Main (src/main)                  Agent host (
 - **草稿与取消**：会话间草稿互相隔离；导入失败或发送失败不会清空附件。停止运行时，已取消的排队消息可恢复为草稿；有新草稿时显示 Restore / Discard，避免覆盖。未发送草稿仅在本次应用运行期间保留。
 - **默认限制**：每条消息最多 10 个附件，单个源文件最多 500 MiB、源文件合计最多 500 MiB。图片会缩放至最长边 2000 px，单张输出 base64 最多 4.5 MiB、图片 base64 合计最多 20 MiB。不支持图片的模型会明确报错；应用自己处理的 slash command（`/compact`、`/clear` 等）带附件会被拒绝，不会静默执行后丢掉附件，`/skill` 之类的技能消息可以带 `@` 引用。
 
-历史恢复沿用 pi 会话里的 `session.messages`：可恢复当前会话上下文中的附件。压缩过的会话保留一张摘要卡片，被摘要替代的消息默认收起，点击时再从会话文件读回；不提供历史分支浏览器。文件正文预览限于当前会话工作目录内、最多 1 MiB 的文本文件；历史内联工具片段不受文件后来移动或删除影响。
+历史恢复沿用 pi 会话里的 `session.messages`：可恢复当前会话上下文中的附件。上下文压缩不再改变这些消息；空闲重建的会话仍保留一张交接卡，被它替掉的历史默认收起，点击时再从会话文件读回；不提供历史分支浏览器。文件正文预览限于当前会话工作目录内、最多 1 MiB 的文本文件；历史内联工具片段不受文件后来移动或删除影响。
 
 ### 会话目标 `/goal`
 
@@ -518,7 +522,7 @@ make release DRY_RUN=1         # 只打印要打的 tag，不真的打、不 pus
 
 README 里的界面图由 `npm run build && node scripts/screenshots.mjs` 用离线演示模型重新生成到 `docs/screenshots/`。
 
-图标是 `scripts/make-icon.mjs` 用纯 Node（SDF 画形状 + 手写 PNG 编码，无依赖）生成的，改完跑 `make icon` 会一起更新 `build/icon.png`、`build/icon-win.png` 和 `build/icons/`。
+图标是 `scripts/make-icon.mjs` 用 `@napi-rs/canvas` 生成的：把 `build/icon-bg.jpg` 裁成圆角背景，叠加居中的白色 `Pi` 字标。换背景或改字标后跑 `make icon`，会一起更新 `build/icon.png`、`build/icon-win.png` 和 `build/icons/`。
 
 ## 开源声明与致谢
 

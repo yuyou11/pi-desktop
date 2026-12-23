@@ -3,7 +3,18 @@ import { IM_COMMAND_HELP } from '@shared/channels';
 import { tr } from '@shared/i18n/runtime';
 import type { MessageKey } from '@shared/i18n';
 import { projectPathKey } from '@shared/project-path';
-import { PERMISSION_MODES, type PermissionMode, type SessionKind, type UiRequest } from '@shared/protocol';
+import {
+  PERMISSION_CHOICES,
+  PERMISSION_MODES,
+  PLAN_CHOICES,
+  type PermissionMode,
+  type Question,
+  type QuestionAnswer,
+  type QuestionOption,
+  type SessionKind,
+  type UiRequest,
+  type UiResponse,
+} from '@shared/protocol';
 
 export interface SessionListOptions {
   all: boolean;
@@ -104,6 +115,238 @@ function answerWord(raw: string): boolean | undefined {
   if (AFFIRM_WORDS.has(word)) return true;
   if (DENY_WORDS.has(word)) return false;
   return undefined;
+}
+
+/** One option offered by a request that is not a `questions` request. */
+interface Choice {
+  label: string;
+  value: string;
+}
+
+const PLAN_LABEL: Record<(typeof PLAN_CHOICES)[number], MessageKey> = {
+  'Approve & edit workspace': 'plan.approveAuto',
+  'Approve, ask for edits': 'plan.approveAsk',
+  'Keep planning': 'plan.keep',
+};
+
+const PERMISSION_LABEL: Record<(typeof PERMISSION_CHOICES)[number], MessageKey> = {
+  Allow: 'perm.allow',
+  'Always allow': 'perm.alwaysAllow',
+  Deny: 'perm.deny',
+};
+
+function permissionChoices(request: Extract<UiRequest, { kind: 'permission' }>): Choice[] {
+  const choices = PERMISSION_CHOICES.map((value) => ({ label: tr(PERMISSION_LABEL[value]), value }));
+  return request.allowAlways === false ? choices.filter((choice) => choice.value !== PERMISSION_CHOICES[1]) : choices;
+}
+
+function planChoices(): Choice[] {
+  return PLAN_CHOICES.map((value) => ({ value, label: tr(PLAN_LABEL[value]) }));
+}
+
+function confirmChoices(): Choice[] {
+  return [
+    { label: tr('dialog.yes'), value: 'true' },
+    { label: tr('dialog.no'), value: 'false' },
+  ];
+}
+
+/** A reply compared as an option: no edge punctuation, no "(Recommended)" suffix, collapsed case. */
+const RECOMMENDED_SUFFIX = /\s*[（(]\s*(?:推荐|recommended)\s*[)）]\s*$/iu;
+
+function optionKey(value: string): string {
+  return value.replace(EDGE_PUNCTUATION, '').replace(RECOMMENDED_SUFFIX, '').replace(/\s+/gu, ' ').trim().toLowerCase();
+}
+
+/** The 1-based option a reply names, when the whole reply is one number. */
+function optionNumber(raw: string, count: number): number | undefined {
+  const match = /^\s*(?:选项|option)?\s*(\d+)\s*(?:[.、:：)）])?\s*$/iu.exec(raw);
+  if (!match) return undefined;
+  const number = Number(match[1]);
+  return number >= 1 && number <= count ? number : undefined;
+}
+
+/** The option a reply names by number or label. */
+function findChoice(choices: readonly Choice[], raw: string): Choice | undefined {
+  const index = optionNumber(raw, choices.length);
+  if (index !== undefined) return choices[index - 1];
+  const key = optionKey(raw);
+  if (!key) return undefined;
+  return choices.find((choice) => optionKey(choice.value) === key || optionKey(choice.label) === key);
+}
+
+/** What a chat reply means for one pending request, plus a short label for the acknowledgement. */
+export interface PendingReply {
+  response: UiResponse;
+  /** The option label or typed text, for the chat confirmation. */
+  label: string;
+  /** Set when the request is an approve/deny dialog and the reply decided it. */
+  verdict?: 'yes' | 'no';
+}
+
+function permissionReply(request: Extract<UiRequest, { kind: 'permission' }>, raw: string): PendingReply | undefined {
+  const matched = findChoice(permissionChoices(request), raw);
+  if (matched) {
+    return {
+      response: { value: matched.value },
+      label: matched.label,
+      verdict: matched.value === PERMISSION_CHOICES[2] ? 'no' : 'yes',
+    };
+  }
+  const word = answerWord(raw);
+  if (word === undefined) return undefined;
+  return word
+    ? { response: { value: PERMISSION_CHOICES[0] }, label: tr('perm.allow'), verdict: 'yes' }
+    : { response: { value: PERMISSION_CHOICES[2] }, label: tr('perm.deny'), verdict: 'no' };
+}
+
+function planReply(raw: string): PendingReply | undefined {
+  const matched = findChoice(planChoices(), raw);
+  if (matched) return { response: { value: matched.value }, label: matched.label };
+  const word = answerWord(raw);
+  if (word === true) return { response: { value: PLAN_CHOICES[1] }, label: tr(PLAN_LABEL[PLAN_CHOICES[1]]) };
+  if (word === false) return { response: { value: PLAN_CHOICES[2] }, label: tr(PLAN_LABEL[PLAN_CHOICES[2]]) };
+  return undefined;
+}
+
+function confirmReply(raw: string): PendingReply | undefined {
+  const matched = findChoice(confirmChoices(), raw);
+  if (matched) {
+    const confirmed = matched.value === 'true';
+    return { response: { confirmed }, label: matched.label, verdict: confirmed ? 'yes' : 'no' };
+  }
+  const word = answerWord(raw);
+  if (word === undefined) return undefined;
+  return {
+    response: { confirmed: word },
+    label: tr(word ? 'dialog.yes' : 'dialog.no'),
+    verdict: word ? 'yes' : 'no',
+  };
+}
+
+function questionOption(question: Question, raw: string): QuestionOption | undefined {
+  const index = optionNumber(raw, question.options.length);
+  if (index !== undefined) return question.options[index - 1];
+  const key = optionKey(raw);
+  if (!key) return undefined;
+  return question.options.find((option) => optionKey(option.label) === key);
+}
+
+function parseQuestionAnswer(question: Question, raw: string): QuestionAnswer {
+  const text = raw.trim();
+  if (!text) return { selected: [] };
+  const one = questionOption(question, text);
+  if (!question.multiSelect) return one ? { selected: [one.label] } : { selected: [], other: text };
+  if (one) return { selected: [one.label] };
+  const numeric = text.split(/[\s,，、;；|]+/u).filter(Boolean);
+  if (numeric.length > 0 && numeric.every((token) => optionNumber(token, question.options.length) !== undefined)) {
+    const selected = numeric.map((token) => {
+      const index = optionNumber(token, question.options.length) as number;
+      return question.options[index - 1].label;
+    });
+    return { selected: [...new Set(selected)] };
+  }
+  const separated = text
+    .split(/[,，、;；|]+/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (separated.length > 1) {
+    const selected: string[] = [];
+    for (const part of separated) {
+      const option = questionOption(question, part);
+      if (!option) {
+        selected.length = 0;
+        break;
+      }
+      selected.push(option.label);
+    }
+    if (selected.length) return { selected: [...new Set(selected)] };
+  }
+  return { selected: [], other: text };
+}
+
+function questionsResponse(request: Extract<UiRequest, { kind: 'questions' }>, raw: string): UiResponse | undefined {
+  const text = raw.trim();
+  if (!text || !request.questions.length) return undefined;
+  const { questions } = request;
+  const parseParts = (parts: readonly string[]): UiResponse => ({
+    answers: questions.map((question, index) => {
+      const answer = parseQuestionAnswer(question, parts[index]);
+      const other = answer.other?.trim();
+      return { selected: answer.selected, ...(other ? { other } : {}) };
+    }),
+  });
+  const lines = text
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === questions.length) return parseParts(lines);
+  const separated = text
+    .split(/\s*[;；|]\s*/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (separated.length === questions.length) return parseParts(separated);
+  if (questions.length > 1 && questions.every((question) => !question.multiSelect)) {
+    const tokens = text.split(/[\s,，、]+/u).filter(Boolean);
+    if (tokens.length === questions.length) {
+      const choices = tokens.map((token, index) => questionOption(questions[index], token));
+      if (choices.every(Boolean))
+        return {
+          answers: choices.map((option) => ({ selected: [option!.label] })),
+        };
+    }
+  }
+  if (questions.length === 1) return parseParts([text]);
+  return undefined;
+}
+
+function questionAnswerSummary(response: UiResponse): string {
+  return (response.answers ?? [])
+    .map((answer) => [...answer.selected, ...(answer.other?.trim() ? [answer.other.trim()] : [])].join(', '))
+    .filter(Boolean)
+    .join(' / ');
+}
+
+/** A chat reply that can answer the request, or undefined when the reply is not an answer. */
+export function interpretPendingReply(request: UiRequest, raw: string): PendingReply | undefined {
+  const text = raw.trim();
+  if (!text) return undefined;
+  switch (request.kind) {
+    case 'permission':
+      return permissionReply(request, text);
+    case 'plan':
+      return planReply(text);
+    case 'confirm':
+      return confirmReply(text);
+    case 'questions': {
+      const response = questionsResponse(request, text);
+      if (!response) return undefined;
+      return { response, label: questionAnswerSummary(response) || displayText(text) };
+    }
+    case 'select': {
+      const index = optionNumber(text, request.options.length);
+      if (index !== undefined) {
+        const option = request.options[index - 1];
+        return { response: { value: option }, label: displayText(option) };
+      }
+      const key = optionKey(text);
+      const matched = request.options.find((item) => {
+        const label = item.split(' — ')[0] ?? item;
+        return optionKey(item) === key || optionKey(label) === key;
+      });
+      return { response: { value: matched ?? text }, label: displayText(matched ?? text) };
+    }
+    case 'input':
+    case 'editor':
+      return { response: { value: text }, label: displayText(text) };
+  }
+}
+
+/** Requests whose answer can be free text, so a plain chat message should be tried as an answer first. */
+export function acceptsFreeAnswer(request: UiRequest): boolean {
+  return (
+    request.kind === 'questions' || request.kind === 'select' || request.kind === 'input' || request.kind === 'editor'
+  );
 }
 
 /** `--all` lifts the default limit; `--limit N` sets it. Anything else is a usage error. */
@@ -376,14 +619,17 @@ export function formatPendingRequest(request: UiRequest, index?: number): string
       lines.push(`${prefix}${tr('im.request.permission')}: ${displayText(request.title)}`);
       if (request.commandSummary)
         lines.push(`${tr('im.request.reason', { reason: displayText(request.commandSummary) })}`);
+      permissionChoices(request).forEach((choice, choiceIndex) => lines.push(`   ${choiceIndex + 1}. ${choice.label}`));
       break;
     }
     case 'plan':
       lines.push(`${prefix}${tr('im.request.plan')}: ${displayText(request.title)}`);
+      planChoices().forEach((choice, choiceIndex) => lines.push(`   ${choiceIndex + 1}. ${choice.label}`));
       break;
     case 'confirm':
       lines.push(`${prefix}${tr('im.request.confirm')}: ${displayText(request.title)}`);
       if (request.message) lines.push(displayText(request.message));
+      confirmChoices().forEach((choice, choiceIndex) => lines.push(`   ${choiceIndex + 1}. ${choice.label}`));
       break;
     case 'questions':
       lines.push(`${prefix}${tr('im.request.questions')}:`);
@@ -394,6 +640,7 @@ export function formatPendingRequest(request: UiRequest, index?: number): string
           lines.push(`   ${oi + 1}. ${displayText(option.label)}${description}`);
         });
       });
+      if (request.questions.length > 1) lines.push(`   ${tr('im.request.questions.multi')}`);
       break;
     case 'select':
       lines.push(`${prefix}${tr('im.request.select')}: ${displayText(request.title)}`);

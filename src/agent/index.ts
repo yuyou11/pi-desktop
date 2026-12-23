@@ -75,6 +75,7 @@ const withHub =
 const handlers: Record<HostMethod, Handler> = {
   'host:locale': (locale) => setActiveLocale(locale),
   'host:prBarChanged': withHub((h) => h.refreshPrBarSettings()),
+  'host:compactionSettingsChanged': withHub((h) => h.refreshCompactionSettings()),
   'host:init': async (options) => {
     const { agentDir, demo, locale } = options;
     dataDir = options.dataDir;

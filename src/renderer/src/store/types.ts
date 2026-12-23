@@ -39,6 +39,31 @@ export interface ThinkStep {
   elapsedMs?: number;
 }
 
+/** A run of thinking and tool calls between two assistant text blocks. */
+export interface ToolGroupItem {
+  kind: 'group';
+  key: string;
+  thoughts: ThinkStep[];
+  tools: ToolState[];
+  open: boolean;
+  userToggled?: boolean;
+  /** Explicit fold choice for all thoughts in this group; otherwise follow the transcript view. */
+  thoughtsOpen?: boolean;
+}
+
+/** A display-only summary that hides the tool groups which preceded one assistant text block. */
+export interface WorkFoldItem {
+  kind: 'workFold';
+  key: string;
+  /** The following text item; its `workOpen` stores the user's explicit choice. */
+  textKey: string;
+  groups: ToolGroupItem[];
+  open: boolean;
+  thoughts: number;
+  commands: number;
+  readFiles: number;
+}
+
 export type Item =
   | {
       kind: 'user';
@@ -60,7 +85,15 @@ export type Item =
       submission?: DraftSubmission;
       wire?: string;
     }
-  | { kind: 'text'; key: string; text: string; live: boolean; msgTs?: number }
+  | {
+      kind: 'text';
+      key: string;
+      text: string;
+      live: boolean;
+      msgTs?: number;
+      /** Explicit fold choice for the tool groups before this text; otherwise follow the transcript view. */
+      workOpen?: boolean;
+    }
   /**
    * A command the user ran with `!` in the session's own shell. pi keeps it in the conversation, so it
    * arrives from `bashExecution` messages on reload and from `bash_execution_update` events while it runs.
@@ -92,16 +125,8 @@ export type Item =
       error?: string;
     }
   | { kind: 'note'; key: string; text: string; level?: 'error' }
-  | {
-      kind: 'group';
-      key: string;
-      thoughts: ThinkStep[];
-      tools: ToolState[];
-      open: boolean;
-      userToggled?: boolean;
-      /** Explicit fold choice for all thoughts in this group; otherwise follow the transcript view. */
-      thoughtsOpen?: boolean;
-    }
+  | ToolGroupItem
+  | WorkFoldItem
   | { kind: 'todos'; key: string; items: Todo[] }
   | {
       kind: 'perm';

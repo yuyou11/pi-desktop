@@ -1034,6 +1034,12 @@ function setThoughtsOpen(sid: string, key: string, open: boolean) {
     if (g?.kind === 'group') g.thoughtsOpen = open;
   });
 }
+function setWorkFoldOpen(sid: string, textKey: string, open: boolean) {
+  updateSession(sid, (v) => {
+    const text = findByKey(v, textKey);
+    if (text?.kind === 'text') text.workOpen = open;
+  });
+}
 
 const Stat = ({ add, del }: { add?: number; del?: number }) => (
   <>
@@ -1590,6 +1596,78 @@ export const GroupItem = memo(function GroupItem({
         </TraceCollapsible>
       )}
     </Trace>
+  );
+});
+
+/**
+ * The outer layer above a stretch of work: thinking, commands and reads collapse behind a summary,
+ * while the assistant text that follows stays visible. Its open choice lives on that text item.
+ */
+export const WorkFoldItem = memo(function WorkFoldItem({
+  sid,
+  item,
+  view,
+}: {
+  sid: string;
+  item: ItemOf<'workFold'>;
+  view: string;
+}) {
+  const t = useT();
+  const parts: string[] = [];
+  if (item.thoughts) {
+    parts.push(
+      t(item.thoughts === 1 ? 'work.thoughts.one' : 'work.thoughts.other', {
+        n: item.thoughts,
+      }),
+    );
+  }
+  if (item.commands) {
+    parts.push(
+      t(item.commands === 1 ? 'work.commands.one' : 'work.commands.other', {
+        n: item.commands,
+      }),
+    );
+  }
+  if (item.readFiles) {
+    parts.push(
+      t(item.readFiles === 1 ? 'work.reads.one' : 'work.reads.other', {
+        n: item.readFiles,
+      }),
+    );
+  }
+  const label = parts.length ? parts.join(t('work.separator')) : groupSummary(item.groups.flatMap((g) => g.tools));
+
+  return (
+    <Collapsible
+      open={item.open}
+      onOpenChange={(open) => setWorkFoldOpen(sid, item.textKey, open)}
+      className="min-w-0 duration-200 fade-in-0 slide-in-from-top-1 motion-safe:animate-in"
+    >
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          title={label}
+          data-work-fold={item.key}
+          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
+        >
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              'size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
+              item.open && 'rotate-180',
+            )}
+          />
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="overflow-hidden motion-safe:data-[state=closed]:animate-collapsible-up motion-safe:data-[state=open]:animate-collapsible-down">
+        <div className="mt-2 mb-1 ml-[calc(--spacing(2)-1px)] flex min-w-0 flex-col gap-2 border-l pr-1 pl-4">
+          {item.groups.map((group) => (
+            <GroupItem key={group.key} sid={sid} item={group} view={view} />
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 });
 

@@ -46,6 +46,10 @@ export const composer = defineMessages({
     zh: '按各次请求的 token 用量和模型定价估算',
   },
   'menu.compactNow': { en: 'Compact now', zh: '立即压缩' },
+  'menu.compactNow.tip': {
+    en: 'Compress the context sent to the model. The transcript and session history stay unchanged.',
+    zh: '压缩发送给模型的上下文；对话记录和会话历史保持不变。',
+  },
   'menu.allEstimated': { en: 'All figures are estimated', zh: '所有数字均为估算' },
   'menu.partlyEstimated': { en: 'Tools, skills and prompt are estimated', zh: '工具、技能和提示词为估算值' },
 

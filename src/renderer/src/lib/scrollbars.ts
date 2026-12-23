@@ -18,7 +18,8 @@ export const hasUserScrollIntent = (el: Element) => {
   return until !== undefined && until >= performance.now();
 };
 
-const markUserScrollIntent = (target: EventTarget | null) => {
+/** Mark a scroll surface as responding to a recent input; also used for input on its rendered scrollbar. */
+export const markUserScrollIntent = (target: EventTarget | null) => {
   const start = target instanceof Element ? target : document.scrollingElement;
   if (!start) return;
   const until = performance.now() + USER_SCROLL_INTENT_MS;

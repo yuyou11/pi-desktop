@@ -17,6 +17,7 @@ import {
   formatSessions,
   formatWorkplaces,
   helpText,
+  interpretPendingReply,
   parseCommand,
   parseSessionList,
   resolvePermissionMode,
@@ -24,7 +25,13 @@ import {
 } from '../src/agent/channels/commands';
 import { Store } from '../src/agent/store';
 import { chatAllowed } from '../src/shared/channels';
-import type { AgentMessage, HostEvent, UiRequest, UiResponse } from '../src/shared/protocol';
+import {
+  PLAN_CHOICES,
+  type AgentMessage,
+  type HostEvent,
+  type UiRequest,
+  type UiResponse,
+} from '../src/shared/protocol';
 
 describe('parseCommand', () => {
   it('treats plain text as a prompt and a slash as a command', () => {
@@ -91,6 +98,137 @@ describe('parseCommand', () => {
       expect(parseCommand(word)).toEqual({ kind: 'answer', approve: false });
     // A sentence that merely starts with one is still a prompt.
     expect(parseCommand('yes please explain')).toEqual({ kind: 'prompt', text: 'yes please explain' });
+  });
+});
+
+describe('interpretPendingReply', () => {
+  const question: UiRequest = {
+    id: 'q1',
+    kind: 'questions',
+    toolCallId: 'call-q',
+    title: '重画范围？',
+    questions: [
+      {
+        question: '要重画的范围是哪种？',
+        header: '范围',
+        multiSelect: false,
+        options: [{ label: '主箭头光标（推荐）' }, { label: '主箭头 + 手型指针' }, { label: '整套 Sweet-cursors' }],
+      },
+    ],
+  };
+
+  it('answers a multiple-choice question by option number or label, and keeps anything else as free text', () => {
+    expect(interpretPendingReply(question, '1')).toEqual({
+      response: { answers: [{ selected: ['主箭头光标（推荐）'] }] },
+      label: '主箭头光标（推荐）',
+    });
+    expect(interpretPendingReply(question, '主箭头光标')?.response).toEqual({
+      answers: [{ selected: ['主箭头光标（推荐）'] }],
+    });
+    expect(interpretPendingReply(question, '2')?.response).toEqual({
+      answers: [{ selected: ['主箭头 + 手型指针'] }],
+    });
+    expect(interpretPendingReply(question, '先只画箭头，其余以后再说')).toEqual({
+      response: { answers: [{ selected: [], other: '先只画箭头，其余以后再说' }] },
+      label: '先只画箭头，其余以后再说',
+    });
+  });
+
+  it('accepts several numbers for a multi-select question', () => {
+    const multi: UiRequest = {
+      id: 'q2',
+      kind: 'questions',
+      toolCallId: 'call-q2',
+      title: '要哪些形状？',
+      questions: [
+        {
+          question: '要哪些形状？',
+          header: '形状',
+          multiSelect: true,
+          options: [{ label: '箭头' }, { label: '手型' }, { label: '等待' }],
+        },
+      ],
+    };
+    expect(interpretPendingReply(multi, '1,3')?.response).toEqual({
+      answers: [{ selected: ['箭头', '等待'] }],
+    });
+    expect(interpretPendingReply(multi, '1 2')?.response).toEqual({
+      answers: [{ selected: ['箭头', '手型'] }],
+    });
+    expect(interpretPendingReply(multi, '箭头、等待')?.response).toEqual({
+      answers: [{ selected: ['箭头', '等待'] }],
+    });
+    expect(interpretPendingReply(multi, '随便')?.response).toEqual({
+      answers: [{ selected: [], other: '随便' }],
+    });
+  });
+
+  it('takes one line (or one number) per question when several are asked', () => {
+    const asked: UiRequest = {
+      id: 'q3',
+      kind: 'questions',
+      toolCallId: 'call-q3',
+      title: 'Two questions',
+      questions: [
+        {
+          question: 'First?',
+          header: 'One',
+          multiSelect: false,
+          options: [{ label: 'A' }, { label: 'B' }],
+        },
+        {
+          question: 'Second?',
+          header: 'Two',
+          multiSelect: false,
+          options: [{ label: 'C' }, { label: 'D' }],
+        },
+      ],
+    };
+    expect(interpretPendingReply(asked, '1\n2')?.response).toEqual({
+      answers: [{ selected: ['A'] }, { selected: ['D'] }],
+    });
+    expect(interpretPendingReply(asked, '2 1')?.response).toEqual({
+      answers: [{ selected: ['B'] }, { selected: ['C'] }],
+    });
+    expect(interpretPendingReply(asked, '1')).toBeUndefined();
+  });
+
+  it('answers select, input and editor requests with their option number or the typed text', () => {
+    const select: UiRequest = {
+      id: 's1',
+      kind: 'select',
+      title: 'Pick one',
+      options: ['Alpha — first', 'Beta — second'],
+    };
+    expect(interpretPendingReply(select, '2')?.response).toEqual({ value: 'Beta — second' });
+    expect(interpretPendingReply(select, 'Alpha')?.response).toEqual({ value: 'Alpha — first' });
+    expect(interpretPendingReply(select, 'something else')?.response).toEqual({ value: 'something else' });
+    const input: UiRequest = { id: 'i1', kind: 'input', title: 'Name?', placeholder: 'Ada' };
+    expect(interpretPendingReply(input, 'no')?.response).toEqual({ value: 'no' });
+    const editor: UiRequest = { id: 'e1', kind: 'editor', title: 'Edit' };
+    expect(interpretPendingReply(editor, 'line one\nline two')?.response).toEqual({ value: 'line one\nline two' });
+  });
+
+  it('numbers permission, plan and confirm choices, including Always allow when available', () => {
+    const permission: UiRequest = {
+      id: 'p1',
+      kind: 'permission',
+      toolCallId: 'call-p',
+      title: 'Run tests',
+    };
+    expect(interpretPendingReply(permission, '1')?.response).toEqual({ value: 'Allow' });
+    expect(interpretPendingReply(permission, '2')?.response).toEqual({ value: 'Always allow' });
+    expect(interpretPendingReply(permission, '3')?.response).toEqual({ value: 'Deny' });
+    expect(interpretPendingReply({ ...permission, allowAlways: false }, '2')?.response).toEqual({ value: 'Deny' });
+    expect(interpretPendingReply({ ...permission, allowAlways: false }, '随便')?.response).toBeUndefined();
+    const plan: UiRequest = { id: 'pl1', kind: 'plan', toolCallId: 'call-plan', title: 'Plan' };
+    expect(interpretPendingReply(plan, '1')?.response).toEqual({ value: PLAN_CHOICES[0] });
+    expect(interpretPendingReply(plan, '2')?.response).toEqual({ value: PLAN_CHOICES[1] });
+    expect(interpretPendingReply(plan, '3')?.response).toEqual({ value: PLAN_CHOICES[2] });
+    expect(interpretPendingReply(plan, 'yes')?.response).toEqual({ value: PLAN_CHOICES[1] });
+    const confirm: UiRequest = { id: 'c1', kind: 'confirm', title: 'Restart?', message: 'Unsaved work is lost.' };
+    expect(interpretPendingReply(confirm, '1')?.response).toEqual({ confirmed: true });
+    expect(interpretPendingReply(confirm, '2')?.response).toEqual({ confirmed: false });
   });
 });
 
@@ -230,6 +368,10 @@ describe('replies', () => {
     const text = formatPending([request]);
     expect(text).toContain('运行 npm test');
     expect(text).toContain('会删除项目之外的文件');
+    expect(text).toContain('1. Allow');
+    expect(text).toContain('2. Always allow');
+    expect(text).toContain('3. Deny');
+    expect(text).toContain('option number');
     expect(text).not.toContain('/yes');
   });
 });
@@ -506,6 +648,83 @@ describe('ChannelService', () => {
     pending.push({ id: 'req-2', kind: 'confirm', title: '重启服务？', message: '未保存的工作会丢失。' });
     await svc.deliver({ chatId: '42', text: '确认' });
     expect(responses.at(-1)).toEqual({ id: 'session-a', requestId: 'req-2', response: { confirmed: true } });
+  });
+
+  it('answers a multiple-choice question by option number and by free text', async () => {
+    const request: UiRequest = {
+      id: 'req-q',
+      kind: 'questions',
+      toolCallId: 'call-q',
+      title: '重画范围？',
+      questions: [
+        {
+          question: '要重画的范围是哪种？',
+          header: '范围',
+          multiSelect: false,
+          options: [{ label: '主箭头光标' }, { label: '整套' }],
+        },
+      ],
+    };
+    pending.push(request);
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '1' });
+    expect(responses.at(-1)).toEqual({
+      id: 'session-a',
+      requestId: 'req-q',
+      response: { answers: [{ selected: ['主箭头光标'] }] },
+    });
+    pending.push({ ...request, id: 'req-q2' });
+    await svc.deliver({ chatId: '42', text: '都要，你看着办' });
+    expect(responses.at(-1)?.response).toEqual({
+      answers: [{ selected: [], other: '都要，你看着办' }],
+    });
+  });
+
+  it('answers an option question while its turn is still running instead of queueing it', async () => {
+    simulateRunning = true;
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    const turn = svc.deliver({ chatId: '42', text: '开始' });
+    await expect.poll(() => prompts.length).toBe(1);
+    pending.push({
+      id: 'req-q',
+      kind: 'questions',
+      toolCallId: 'call-q',
+      title: '继续吗？',
+      questions: [
+        { question: '继续吗？', header: '继续', multiSelect: false, options: [{ label: '继续' }, { label: '停' }] },
+      ],
+    });
+    const answered = svc.deliver({ chatId: '42', text: '1' });
+    await expect.poll(() => responses.length).toBe(1);
+    expect(responses[0].response).toEqual({ answers: [{ selected: ['继续'] }] });
+    expect(replies).not.toContain('Still thinking — this message is queued.');
+    simulateRunning = false;
+    running = false;
+    await turn;
+    await answered;
+  });
+
+  it('takes an option number for Always allow, and keeps a plain no as input text', async () => {
+    pending.push({
+      id: 'req-p',
+      kind: 'permission',
+      toolCallId: 'call-p',
+      title: 'Run tests',
+    });
+    const svc = service(['42']);
+    svc['bind']('42', 'session-a');
+    await svc.deliver({ chatId: '42', text: '2' });
+    expect(responses.at(-1)?.response).toEqual({ value: 'Always allow' });
+    pending.push({
+      id: 'req-i',
+      kind: 'input',
+      title: '为什么？',
+      placeholder: '说明原因',
+    });
+    await svc.deliver({ chatId: '42', text: 'no' });
+    expect(responses.at(-1)?.response).toEqual({ value: 'no' });
   });
 
   it('sends an answer from a turn woken by a background task back to the bound chat', async () => {

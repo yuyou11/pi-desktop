@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { ScrollArea as ScrollAreaPrimitive } from 'radix-ui';
 import { CheckIcon, ChevronDownIcon, CircleAlertIcon, FilePenIcon, FilePlus2Icon, PinIcon } from 'lucide-react';
 import { changedFileSummaries } from '@/lib/changed-files';
 import {
@@ -14,6 +15,7 @@ import {
   type QuotePin,
 } from '@/lib/quote-links';
 import { prefersReducedMotion } from '@/lib/motion';
+import { foldWorkItems, type WorkFoldCache } from '@/lib/work-fold';
 import type { SetupStep } from '@shared/protocol';
 import { fmtDur, fmtTok } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -25,7 +27,7 @@ import { copyText } from '@/components/common/Copy';
 import { workspaceHttpUrl } from '@shared/workspace-web';
 import { toast } from 'sonner';
 import { useApp } from '@/store/app';
-import { hasUserScrollIntent } from '@/lib/scrollbars';
+import { hasUserScrollIntent, markUserScrollIntent } from '@/lib/scrollbars';
 import { collapsedItems } from '@/store/transcript';
 import {
   TRANSCRIPT_ROW_GAP_PX,
@@ -67,6 +69,7 @@ import {
   TaskEventItem,
   TextItem,
   UserItem,
+  WorkFoldItem,
 } from './Items';
 import { footCopyTexts } from './foot-copy';
 
@@ -309,6 +312,8 @@ function renderItem(
       return <NoteItem item={item} />;
     case 'group':
       return <GroupItem sid={sid} item={item} view={view} />;
+    case 'workFold':
+      return <WorkFoldItem sid={sid} item={item} view={view} />;
     case 'perm':
       return <PermItem sid={sid} item={item} />;
     case 'ask':
@@ -556,8 +561,17 @@ export function Transcript({ s }: { s: SessionView }) {
   const handledScrollRequest = useRef<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const sid = s.meta.id;
+  const workFoldCache = useRef<WorkFoldCache>(new Map());
   // The composer owns the live checklist. Historical updates are not transcript rows.
-  const items = useMemo(() => s.items.filter((item) => item.kind !== 'todos'), [s.items]);
+  const items = useMemo(
+    () =>
+      foldWorkItems(
+        s.items.filter((item) => item.kind !== 'todos'),
+        view !== 'normal',
+        workFoldCache.current,
+      ),
+    [s.items, view],
+  );
   const showChangedFiles = !s.running && items.at(-1)?.kind === 'foot';
   const quoted = useRef<{ range: Range; userKey: string }[]>([]);
 
@@ -1149,6 +1163,7 @@ export function Transcript({ s }: { s: SessionView }) {
     handledScrollRequest.current = request;
     cancelJump();
     endRestore();
+    stoppedAnswer.current = liveAnswerKey(itemsRef.current);
     stick.current = true;
     setAtBottom(true);
     const el = scroller.current;
@@ -1181,6 +1196,9 @@ export function Transcript({ s }: { s: SessionView }) {
       pendingMeasure.current.clear();
       if (!el || !body || !currentLayout || !currentStructure) return;
       const viewTop = el.getBoundingClientRect().top;
+      // While following the newest message the bottom is the anchor. A height correction for a row
+      // above the viewport must not move the reader away from it; pin the bottom after measuring.
+      const pinBottom = stick.current && !jumping.current;
       let heightChanged = false;
       for (const key of keys) {
         const rowIndex = currentStructure.rowByKey.get(key);
@@ -1205,11 +1223,12 @@ export function Transcript({ s }: { s: SessionView }) {
         // Only a row entirely above the viewport shifts the content below it. A row pinned at the
         // top edge (a streaming answer) or straddling it grows in place: compensating there would
         // drag the view along with every new line instead of keeping the row's top steady.
-        if (rect.bottom <= viewTop) el.scrollTop += measured - previous;
+        if (!pinBottom && !jumping.current && rect.bottom <= viewTop) el.scrollTop += measured - previous;
       }
       if (heightChanged) {
+        if (pinBottom) scrollToBottom(el);
         // A measurement can move the scroll position under a reader who is not following the bottom.
-        if (!restoring.current && !jumping.current && !stick.current) rememberScroll(sid, spotAt(el));
+        else if (!restoring.current && !jumping.current && !stick.current) rememberScroll(sid, spotAt(el));
         scheduleRangeUpdate();
         scheduleTurnNavSync();
       }
@@ -1250,14 +1269,18 @@ export function Transcript({ s }: { s: SessionView }) {
     const movedUp = el.scrollTop < last.current.top && el.scrollHeight >= last.current.height;
     const userScroll = hasUserScrollIntent(el);
     const gap = gapToBottom(el);
-    const stoppedAtTop =
-      !userScroll && stoppedAnswer.current !== null && stoppedAnswer.current === liveAnswerKey(itemsRef.current);
+    const currentAnswer = liveAnswerKey(itemsRef.current);
+    const stoppedAtTop = !userScroll && stoppedAnswer.current !== null && stoppedAnswer.current === currentAnswer;
     last.current = { top: el.scrollTop, height: el.scrollHeight };
     if (jumping.current || restoring.current) return;
     // Going up lets go of the bottom at once; only coming back down to it follows again.
     if (movedUp && userScroll) stick.current = false;
-    else if (gap < FOLLOW_PX && !stoppedAtTop) stick.current = true;
-    else if (stick.current && !userScroll) followBottom(el);
+    else if (gap < FOLLOW_PX && !stoppedAtTop) {
+      stick.current = true;
+      // The reader came back to the newest message: follow this streaming answer to the end rather
+      // than pinning its top later, even when it had grown while the reader was away.
+      if (userScroll && currentAnswer) stoppedAnswer.current = currentAnswer;
+    } else if (stick.current && !userScroll) followBottom(el);
     const showLatest = stick.current || (!stoppedAtTop && nearBottom(el));
     setAtBottom((was) => (was === showLatest ? was : showLatest));
     rememberScroll(sid, spotAt(el));
@@ -1266,7 +1289,11 @@ export function Transcript({ s }: { s: SessionView }) {
   const onWheel = (e: React.WheelEvent) => {
     cancelJump();
     endRestore();
-    const el = e.currentTarget;
+    const el = scroller.current;
+    if (!el) return;
+    // The overlay scrollbar is a sibling of the viewport, so a wheel over it does not pass through
+    // the viewport's own wheel handler. Mark the viewport explicitly or its follow state snaps back.
+    markUserScrollIntent(el);
     if (e.deltaY < 0 && el.scrollHeight > el.clientHeight) stick.current = false; // before the next chunk of text can scroll the view back down
   };
 
@@ -1275,6 +1302,7 @@ export function Transcript({ s }: { s: SessionView }) {
     if (!el) return;
     if (prefersReducedMotion()) {
       cancelJump();
+      stoppedAnswer.current = liveAnswerKey(itemsRef.current);
       stick.current = true;
       setAtBottom(true);
       scrollToBottom(el);
@@ -1282,6 +1310,7 @@ export function Transcript({ s }: { s: SessionView }) {
       return;
     }
     startJump(true);
+    stoppedAnswer.current = liveAnswerKey(itemsRef.current);
     stick.current = true;
     setAtBottom(true);
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
@@ -1299,49 +1328,85 @@ export function Transcript({ s }: { s: SessionView }) {
       <TurnNavigator items={turnNavItems} activeKey={activeTurnKey} onJump={jumpToTurn} />
       {/* A scroll surface: wheel, scroll and pointer events are not keyboard controls. */}
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div
-        ref={scroller}
-        onScroll={onScroll}
-        onWheel={onWheel}
-        onPointerDown={() => {
-          cancelJump();
-          endRestore();
-        }}
-        onTouchStart={() => {
-          cancelJump();
-          endRestore();
-        }}
-        onClick={(event) => {
-          if (!onCachedClick(event)) onQuoteClick(event);
-        }}
-        onMouseMove={onQuoteHover}
-        className="h-full [scrollbar-gutter:stable_both-edges] overflow-y-auto"
-        data-transcript-windowed={windowing.current ? '' : undefined}
-        style={windowing.current ? { overflowAnchor: 'none' } : undefined}
-      >
-        <div
-          ref={content}
-          className="transcript-content mx-auto flex w-full max-w-[786px] flex-col gap-4 px-6 pt-6 pb-4"
+      {/* Native thumb dragging re-derives its position from the current total scroll height on
+          every move. Even with the model idle, this long transcript's windowed rows mount and
+          settle while the reader drags, so that height changes and the native thumb slips behind
+          the pointer. This overlay maps the absolute pointer position to an offset on every move. */}
+      <ScrollAreaPrimitive.Root type="always" className="transcript-scrollarea h-full" onWheel={onWheel}>
+        <ScrollAreaPrimitive.Viewport
+          ref={scroller}
+          onScroll={onScroll}
+          onPointerDown={() => {
+            cancelJump();
+            endRestore();
+          }}
+          onTouchStart={() => {
+            cancelJump();
+            endRestore();
+          }}
+          onClick={(event) => {
+            if (!onCachedClick(event)) onQuoteClick(event);
+          }}
+          onMouseMove={onQuoteHover}
+          className="transcript-scroller h-full overflow-y-auto"
+          data-transcript-windowed={windowing.current ? '' : undefined}
+          style={windowing.current ? { overflowAnchor: 'none' } : undefined}
         >
-          {windowing.current && activeRange ? (
-            <>
-              {activeRange.start > 0 &&
-                (() => {
-                  const current = layoutRef.current;
-                  if (!current) return null;
-                  ensureOffsets(current);
-                  const last = current.heights.length - 1;
-                  const totalBottom = current.offsets[last] + current.heights[last];
-                  const offset = current.offsets[activeRange.start];
-                  const height = Math.max(
-                    0,
-                    (offset ?? totalBottom) - TRANSCRIPT_TOP_PADDING_PX - TRANSCRIPT_ROW_GAP_PX,
+          <div
+            ref={content}
+            className="transcript-content mx-auto flex w-full max-w-[786px] flex-col gap-4 px-6 pt-6 pb-4"
+          >
+            {windowing.current && activeRange ? (
+              <>
+                {activeRange.start > 0 &&
+                  (() => {
+                    const current = layoutRef.current;
+                    if (!current) return null;
+                    ensureOffsets(current);
+                    const last = current.heights.length - 1;
+                    const totalBottom = current.offsets[last] + current.heights[last];
+                    const offset = current.offsets[activeRange.start];
+                    const height = Math.max(
+                      0,
+                      (offset ?? totalBottom) - TRANSCRIPT_TOP_PADDING_PX - TRANSCRIPT_ROW_GAP_PX,
+                    );
+                    return height > 0 ? (
+                      <div key="spacer-top" data-row-spacer="top" aria-hidden style={{ height }} />
+                    ) : null;
+                  })()}
+                {rows.slice(activeRange.start, activeRange.end).map((row) => {
+                  const item = items[row.index];
+                  return (
+                    <div key={item.key} data-item-key={item.key} className="transcript-item">
+                      {renderItem(
+                        s.meta.id,
+                        item,
+                        view,
+                        links.targets.get(item.key),
+                        collapse.before,
+                        feet.get(item.key),
+                      )}
+                      <QuotePins pins={links.pins.get(item.key)} />
+                    </div>
                   );
-                  return height > 0 ? (
-                    <div key="spacer-top" data-row-spacer="top" aria-hidden style={{ height }} />
-                  ) : null;
-                })()}
-              {rows.slice(activeRange.start, activeRange.end).map((row) => {
+                })}
+                {activeRange.end > 0 &&
+                  activeRange.end < rows.length &&
+                  (() => {
+                    const current = layoutRef.current;
+                    if (!current) return null;
+                    ensureOffsets(current);
+                    const last = current.heights.length - 1;
+                    const totalBottom = current.offsets[last] + current.heights[last];
+                    const end = activeRange.end - 1;
+                    const height = totalBottom - (current.offsets[end] + current.heights[end]) - TRANSCRIPT_ROW_GAP_PX;
+                    return height > 0 ? (
+                      <div key="spacer-bottom" data-row-spacer="bottom" aria-hidden style={{ height }} />
+                    ) : null;
+                  })()}
+              </>
+            ) : (
+              rows.slice(shownFrom).map((row) => {
                 const item = items[row.index];
                 return (
                   <div key={item.key} data-item-key={item.key} className="transcript-item">
@@ -1356,48 +1421,30 @@ export function Transcript({ s }: { s: SessionView }) {
                     <QuotePins pins={links.pins.get(item.key)} />
                   </div>
                 );
-              })}
-              {activeRange.end > 0 &&
-                activeRange.end < rows.length &&
-                (() => {
-                  const current = layoutRef.current;
-                  if (!current) return null;
-                  ensureOffsets(current);
-                  const last = current.heights.length - 1;
-                  const totalBottom = current.offsets[last] + current.heights[last];
-                  const end = activeRange.end - 1;
-                  const height = totalBottom - (current.offsets[end] + current.heights[end]) - TRANSCRIPT_ROW_GAP_PX;
-                  return height > 0 ? (
-                    <div key="spacer-bottom" data-row-spacer="bottom" aria-hidden style={{ height }} />
-                  ) : null;
-                })()}
-            </>
-          ) : (
-            rows.slice(shownFrom).map((row) => {
-              const item = items[row.index];
-              return (
-                <div key={item.key} data-item-key={item.key} className="transcript-item">
-                  {renderItem(s.meta.id, item, view, links.targets.get(item.key), collapse.before, feet.get(item.key))}
-                  <QuotePins pins={links.pins.get(item.key)} />
-                </div>
-              );
-            })
-          )}
-          {s.queuedPeers.map((peer, i) => (
-            <PeerMessageCard
-              key={`${peer.fromId}:${i}`}
-              sessionId={peer.fromId}
-              title={peer.fromTitle}
-              text={peer.text}
-              queued
-            />
-          ))}
-          {showChangedFiles && <ChangedFiles s={s} />}
-          {showChangedFiles && <Deliverables s={s} />}
-          {s.setup && <SetupCard steps={s.setup} />}
-          <StatusLine s={s} />
-        </div>
-      </div>
+              })
+            )}
+            {s.queuedPeers.map((peer, i) => (
+              <PeerMessageCard
+                key={`${peer.fromId}:${i}`}
+                sessionId={peer.fromId}
+                title={peer.fromTitle}
+                text={peer.text}
+                queued
+              />
+            ))}
+            {showChangedFiles && <ChangedFiles s={s} />}
+            {showChangedFiles && <Deliverables s={s} />}
+            {s.setup && <SetupCard steps={s.setup} />}
+            <StatusLine s={s} />
+          </div>
+        </ScrollAreaPrimitive.Viewport>
+        <ScrollAreaPrimitive.ScrollAreaScrollbar
+          orientation="vertical"
+          className="transcript-scrollbar absolute top-0 bottom-0 z-20 flex w-3 touch-none p-0.5 select-none"
+        >
+          <ScrollAreaPrimitive.ScrollAreaThumb className="flex-1 rounded-full bg-muted-foreground/45 transition-colors hover:bg-muted-foreground/65" />
+        </ScrollAreaPrimitive.ScrollAreaScrollbar>
+      </ScrollAreaPrimitive.Root>
       {!atBottom && (
         <button
           type="button"

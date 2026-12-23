@@ -603,6 +603,7 @@ export function ContextRing({
                 variant="secondary"
                 className="h-7 text-xs"
                 disabled={busy}
+                title={t('menu.compactNow.tip')}
                 onClick={() => {
                   menu.onOpenChange(false);
                   void compactSession(sid).catch(fail);

@@ -1,4 +1,5 @@
 import { DEFAULT_PR_BAR } from './pr-bar-settings';
+import { DEFAULT_CONTEXT_COMPRESSION, normalizeContextCompression } from './context-compression';
 import { DEFAULT_PET_ID } from './pets';
 import {
   DEFAULT_CUSTOM_SPEECH,
@@ -10,6 +11,7 @@ import { IDLE_RESET_DEFAULT_MINUTES } from './idle-reset';
 import {
   AUTO_REVIEW_DEFAULT_TIMEOUT,
   CONTENT_FONT_SIZE_DEFAULT,
+  DEFAULT_PALETTE,
   SUGGESTION_DEFAULT_CONTEXT,
   TERMINAL_DEFAULT_LINES,
   type Settings,
@@ -20,7 +22,7 @@ import {
 export const DEFAULT_SETTINGS: Settings = {
   shortcuts: {},
   theme: null,
-  palette: 'default',
+  palette: DEFAULT_PALETTE,
   density: 'compact',
   fontSize: UI_FONT_SIZE_DEFAULT,
   contentFontSize: CONTENT_FONT_SIZE_DEFAULT,
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customSpeech: DEFAULT_CUSTOM_SPEECH,
   aiSettings: true,
   aiProject: true,
+  contextCompression: DEFAULT_CONTEXT_COMPRESSION,
 };
 
 /**
@@ -72,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 export function normalizeSettings(raw: Partial<Settings> & Record<string, unknown>): Settings {
   const next: Settings = { ...DEFAULT_SETTINGS, ...raw };
+  next.contextCompression = normalizeContextCompression(raw.contextCompression);
   if (!(SPEECH_MODEL_IDS as readonly string[]).includes(next.speechModel)) {
     next.speechModel = DEFAULT_SPEECH_MODEL;
   }

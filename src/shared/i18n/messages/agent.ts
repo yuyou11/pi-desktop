@@ -326,4 +326,20 @@ export const agent = defineMessages({
     en: 'Use {merge} to turn on auto-merge (merge directly if the repo does not allow auto-merge). Do not delete the branch, and tell me the result afterwards.',
     zh: '用 {merge} 开启自动合并（仓库不允许自动合并就直接合并），不要删除分支，合并后把结果告诉我。',
   },
+  'ag.contextCompression.modelSwitchNotice': {
+    en: 'Model switched {from} → {to}. Compact the context to drop the old model’s history.',
+    zh: '模型已从 {from} 切换到 {to}。压缩上下文可移除旧模型的历史。',
+  },
+  'ag.contextCompression.unavailable': {
+    en: 'Context compression is not ready for this session yet.',
+    zh: '此会话的上下文压缩尚未就绪。',
+  },
+  'ag.contextCompression.compacted': {
+    en: 'Model context compressed for the next request. The transcript is unchanged.',
+    zh: '已压缩下次请求使用的模型上下文，对话记录保持不变。',
+  },
+  'ag.contextCompression.nothing': {
+    en: 'Nothing new to compress in the model context.',
+    zh: '模型上下文中没有新的可压缩内容。',
+  },
 });

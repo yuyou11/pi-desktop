@@ -179,6 +179,14 @@ export const thread = defineMessages({
   'group.showFullThought': { en: 'Show more', zh: '显示更多' },
   'group.showLess': { en: 'Show less', zh: '收起' },
 
+  'work.thoughts.one': { en: '1 thinking round', zh: '思考 1 轮' },
+  'work.thoughts.other': { en: '{n} thinking rounds', zh: '思考 {n} 轮' },
+  'work.commands.one': { en: '1 command', zh: '运行 1 条命令' },
+  'work.commands.other': { en: '{n} commands', zh: '运行 {n} 条命令' },
+  'work.reads.one': { en: '1 file read', zh: '读取 1 个文件' },
+  'work.reads.other': { en: '{n} files read', zh: '读取 {n} 个文件' },
+  'work.separator': { en: ' · ', zh: ' · ' },
+
   'perm.allowed': { en: 'Allowed', zh: '已允许' },
   'perm.alwaysAllowed': { en: 'Always allowed', zh: '已始终允许' },
   'perm.denied': { en: 'Denied', zh: '已拒绝' },

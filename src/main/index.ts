@@ -41,6 +41,7 @@ import {
   type WindowControlAction,
   type WindowTarget,
   type WorktreeInfo,
+  DEFAULT_PALETTE,
   PALETTE_BG,
   PALETTE_THEME,
   CONTENT_FONT_SIZE_DEFAULT,
@@ -54,6 +55,7 @@ import { DEFAULT_PET_ID } from '@shared/pets';
 import { normalizeHiddenModels } from '@shared/model-visibility';
 import { normalizeSettings } from '@shared/settings';
 import { normalizePrBar } from '@shared/pr-bar-settings';
+import { normalizeContextCompression } from '@shared/context-compression';
 import { normalizeShortcuts } from '@shared/shortcuts';
 import {
   ARTIFACT_PREVIEW_PARTITION,
@@ -137,6 +139,12 @@ const WINDOW_ICON = !app.isPackaged
     : undefined;
 
 app.setName('Pi-studio');
+// Source runs launched by scripts/isolated-app.mjs get their own desktop entry, so the
+// Wayland taskbar resolves the icon in this checkout instead of the installed package's.
+const DEV_DESKTOP_NAME = process.env.PI_DEV_DESKTOP_NAME;
+if (DEV_DESKTOP_NAME && process.platform === 'linux' && !app.isPackaged) {
+  app.setDesktopName(DEV_DESKTOP_NAME);
+}
 configureWindowsAppId(app, process.platform);
 // The offline demo (scripted model + sample workspaces) is a dev / test aid: packaged builds never enable it.
 const DEMO_ALLOWED = !app.isPackaged;
@@ -286,11 +294,16 @@ function watchPets() {
 }
 function saveSettings(patch: ApiArgs<'settings:set'>[0]) {
   const current = settingsValue();
-  const { prBar, ...clean } = patch;
+  const { prBar, contextCompression, ...clean } = patch;
   if ('worktreeDir' in patch) clean.worktreeDir = normalizeWorktreeDir(patch.worktreeDir);
   if ('shortcuts' in patch) clean.shortcuts = normalizeShortcuts(patch.shortcuts);
   if ('hiddenModels' in patch) clean.hiddenModels = normalizeHiddenModels(patch.hiddenModels);
-  store.set('settings', { ...current, ...clean, prBar: normalizePrBar({ ...current.prBar, ...prBar }) });
+  store.set('settings', {
+    ...current,
+    ...clean,
+    prBar: normalizePrBar({ ...current.prBar, ...prBar }),
+    contextCompression: normalizeContextCompression({ ...current.contextCompression, ...contextCompression }),
+  });
   return applySettings();
 }
 /** Make the stored settings take effect and tell every window; also runs when the agent host edits them for the model. */
@@ -303,6 +316,7 @@ function applySettings() {
   if (agent) {
     void agent.call('host:locale', locale).catch(() => {});
     void agent.call('host:prBarChanged').catch(() => {});
+    void agent.call('host:compactionSettingsChanged').catch(() => {});
   }
   // Native chrome (title bar, menus, dialogs) follows the app's appearance.
   nativeTheme.themeSource = next.theme === 'light' || next.theme === 'dark' ? next.theme : 'system';
@@ -1316,7 +1330,7 @@ function registerIpc() {
   // sidebar state and default mode instead of flashing a fallback first.
   ipcMain.on('app:boot', (e) => {
     const settings = settingsPayload();
-    const palette = settings.palette ?? 'default';
+    const palette = settings.palette ?? DEFAULT_PALETTE;
     const dark = settings.resolvedTheme === 'dark';
     e.returnValue = {
       settings,

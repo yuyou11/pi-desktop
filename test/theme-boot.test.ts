@@ -28,6 +28,14 @@ it('applies the boot theme before the stylesheet exists', () => {
   expect(document.documentElement.style.getPropertyValue('--background')).toBe('#161c26');
 });
 
+it('starts with the blue palette', async () => {
+  const { DEFAULT_SETTINGS } = await import('@shared/settings');
+  const { applyTheme } = await import('@/lib/theme');
+  expect(DEFAULT_SETTINGS.palette).toBe('blue');
+  applyTheme({ resolvedTheme: 'light' });
+  expect(document.documentElement.dataset.palette).toBe('blue');
+});
+
 it('leaves the document alone when the host sent no theme', () => {
   run();
   expect(document.documentElement.classList.contains('dark')).toBe(false);

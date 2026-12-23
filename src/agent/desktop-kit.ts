@@ -26,6 +26,7 @@ import {
 import { BrowserTaskCommand, type BrowserTaskReply } from '@shared/browser-task';
 import { READ_SESSION_TOOL, RENAME_SESSION_TOOL } from '@shared/desktop-activity';
 import { SEND_MESSAGE_TOOL } from '@shared/peer-message';
+import { PEER_HINTS_CUSTOM_TYPE } from '@shared/peer-hints';
 import { MAX_PRESENTED_FILES, type PresentedFile } from '@shared/presented';
 import { TODO_ENTRY_TYPE, TODO_STATUSES, TODO_TOOL } from '@shared/todo-message';
 import { KB_DELETE_TOOL, KB_LIST_TOOL, KB_SEARCH_TOOL, KB_WRITE_TOOL } from '@shared/knowledge';
@@ -1031,7 +1032,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             ...messages.slice(0, index),
             {
               role: 'custom',
-              customType: 'pi-desktop-peer-hints',
+              customType: PEER_HINTS_CUSTOM_TYPE,
               display: false,
               content: hints,
               timestamp: message.timestamp,

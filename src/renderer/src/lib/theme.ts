@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { SettingsPayload } from '@shared/protocol';
 import {
   CONTENT_FONT_SIZE_DEFAULT,
+  DEFAULT_PALETTE,
   UI_DENSITY_LINE_SCALE,
   UI_DENSITY_SCALE,
   UI_FONT_SIZE_DEFAULT,
@@ -32,7 +33,7 @@ export function applyTheme(settings: Partial<SettingsPayload> | undefined) {
   const dark = (settings?.resolvedTheme ?? 'light') === 'dark';
   const density: UiDensity = settings?.density === 'comfortable' ? 'comfortable' : 'compact';
   document.documentElement.classList.toggle('dark', dark);
-  document.documentElement.dataset.palette = settings?.palette ?? 'default';
+  document.documentElement.dataset.palette = settings?.palette ?? DEFAULT_PALETTE;
   document.documentElement.dataset.density = density;
   const fontSize =
     typeof settings?.fontSize === 'number' && Number.isFinite(settings.fontSize)

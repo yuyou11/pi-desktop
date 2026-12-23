@@ -14,6 +14,7 @@ import {
   KeyboardIcon,
   MessageCircleIcon,
   CpuIcon,
+  Minimize2Icon,
   MoonIcon,
   PlusIcon,
   SettingsIcon,
@@ -38,6 +39,7 @@ import type {
 import { LOCALES, LOCALE_NAMES, type LanguageSetting, type MessageKey } from '@shared/i18n';
 import {
   CODE_PROJECT_POLICIES,
+  DEFAULT_PALETTE,
   PALETTE_BG,
   UI_DENSITIES,
   AUTO_REVIEW_DEFAULT_TIMEOUT,
@@ -82,6 +84,7 @@ import { cn } from '@/lib/utils';
 import { PetSprite } from '@/components/composer/Clawd';
 import { petDisplayScale } from '@/pets/packs';
 import { ContextSection } from './ContextSection';
+import { CompactionSection } from './CompactionSection';
 import {
   normalizePrBar,
   PR_BAR_CAPABILITIES,
@@ -108,6 +111,7 @@ import { Group, Heading, Panel, Row, groupDomId } from './ui';
 type Section =
   | 'appearance'
   | 'general'
+  | 'compaction'
   | 'profile'
   | 'shortcuts'
   | 'work'
@@ -144,6 +148,7 @@ const SECTIONS: { id: Section; label: MessageKey | null; icon: ReactNode; groups
       { id: 'webSearch', label: 'web.title' },
     ],
   },
+  { id: 'compaction', label: 'settings.section.compaction', icon: <Minimize2Icon className="size-4" /> },
   { id: 'shortcuts', label: 'shortcuts.title', icon: <KeyboardIcon className="size-4" /> },
   { id: 'work', label: null, icon: <BriefcaseIcon className="size-4" /> },
   {
@@ -252,7 +257,7 @@ function SwatchGroup<T extends string>({
 }
 
 const PALETTE_SWATCHES: readonly { id: Palette; label: MessageKey; dot: string }[] = [
-  { id: 'default', label: 'settings.paletteDefault', dot: '#c96442' },
+  { id: 'default', label: 'settings.paletteWarm', dot: '#c96442' },
   { id: 'blue', label: 'settings.paletteBlue', dot: '#2563eb' },
   { id: 'green', label: 'settings.paletteGreen', dot: '#2f7d4f' },
   { id: 'vscode', label: 'settings.paletteVscode', dot: '#007acc' },
@@ -660,12 +665,12 @@ export function SettingsApp() {
             <SwatchGroup
               value={theme}
               onChange={(id) => void patch({ theme: id })}
-              options={themeSwatches(settings.palette ?? 'default').map((o) => ({ ...o, label: t(o.label) }))}
+              options={themeSwatches(settings.palette ?? DEFAULT_PALETTE).map((o) => ({ ...o, label: t(o.label) }))}
             />
           </Row>
           <Row title={t('settings.palette')} col>
             <SwatchGroup
-              value={settings.palette ?? 'default'}
+              value={settings.palette ?? DEFAULT_PALETTE}
               onChange={(id) => void patch({ palette: id })}
               options={PALETTE_SWATCHES.map((p) => ({
                 ...p,
@@ -1016,6 +1021,13 @@ export function SettingsApp() {
           <ContextSection settings={settings} patch={(v) => void patch(v)} />
           <WebSearchSection />
         </div>
+      </>
+    );
+  } else if (section === 'compaction') {
+    body = (
+      <>
+        <Heading title={t('settings.section.compaction')} sub={t('settings.compaction.sub')} />
+        <CompactionSection settings={settings} patch={(v) => void patch(v)} />
       </>
     );
   } else if (section === 'shortcuts') {

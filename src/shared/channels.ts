@@ -93,7 +93,7 @@ export const IM_COMMAND_HELP = [
   { syntax: '/mcp [number]', description: 'im.cmd.mcp' },
   { syntax: '/status', description: 'im.cmd.status' },
   { syntax: '/pending', description: 'im.cmd.pending' },
-  { syntax: 'yes | no (or /yes | /no)', description: 'im.cmd.answer' },
+  { syntax: 'yes | no | <answer> (or /yes | /no)', description: 'im.cmd.answer' },
   { syntax: '/stop', description: 'im.cmd.stop' },
   { syntax: '/force <message>', description: 'im.cmd.force' },
   { syntax: '/help', description: 'im.cmd.help' },

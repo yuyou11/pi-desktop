@@ -68,6 +68,7 @@ import type {
   SpeechModelId,
 } from './local-models';
 import type { MinutesRecording } from './minutes';
+import type { ContextCompressionSettings } from './context-compression';
 
 export type SessionKind = 'code' | 'work' | 'chat';
 export type PermissionMode = 'auto' | 'default' | 'workspace' | 'plan' | 'bypass';
@@ -1196,6 +1197,8 @@ export type ThemeSetting = 'light' | 'dark' | 'system';
 /** The colour scheme; light/dark is `theme`'s job, so each palette carries both. */
 export const PALETTES = ['default', 'blue', 'green', 'vscode'] as const;
 export type Palette = (typeof PALETTES)[number];
+/** The palette a new install starts with. */
+export const DEFAULT_PALETTE: Palette = 'blue';
 /** Page background per palette: the window paints before the renderer does, and the theme preview tiles use it. */
 export const PALETTE_BG: Record<Palette, { light: string; dark: string }> = {
   default: { light: '#faf9f5', dark: '#262624' },
@@ -1355,6 +1358,8 @@ export interface Settings {
   aiCustomize: boolean;
   aiSettings: boolean;
   aiProject: boolean;
+  /** Deterministic context compression: automatic triggers, checkpoint density and pruning. */
+  contextCompression: ContextCompressionSettings;
 }
 export interface SettingsPayload extends Settings {
   resolvedTheme: 'light' | 'dark';
@@ -1465,7 +1470,12 @@ export interface Api {
 
   'settings:open'(section?: string): void;
   'settings:get'(): SettingsPayload;
-  'settings:set'(patch: Partial<Omit<Settings, 'prBar'>> & { prBar?: Partial<PrBarSettings> }): SettingsPayload;
+  'settings:set'(
+    patch: Partial<Omit<Settings, 'prBar' | 'contextCompression'>> & {
+      prBar?: Partial<PrBarSettings>;
+      contextCompression?: Partial<ContextCompressionSettings>;
+    },
+  ): SettingsPayload;
   /** Add or replace a custom pet skin; throws a readable message when the definition is invalid. */
   'pets:save'(pet: unknown): SettingsPayload;
   'pets:remove'(id: string): SettingsPayload;
@@ -2157,6 +2167,7 @@ export interface HostInternal {
   /** The UI language changed: texts the host writes (errors, prompts) follow it. */
   'host:locale'(locale: Locale): void;
   'host:prBarChanged'(): void;
+  'host:compactionSettingsChanged'(): void;
   'host:cancelLogins'(): void;
   'host:meta'(id: string): SessionMeta;
   /** Resolve a session file for main-process opening, including an exact session output path. */

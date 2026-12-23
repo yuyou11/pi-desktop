@@ -24,7 +24,7 @@ import {
 // Vite's `?worker` module has no default-export type for TypeScript to see.
 // oxlint-disable-next-line import/default
 import DiffsWorker from '@pierre/diffs/worker/worker.js?worker';
-import type { PrThread } from '@shared/protocol';
+import { DEFAULT_PALETTE, type PrThread } from '@shared/protocol';
 import { fingerprint } from '@/lib/diff';
 import { fileDiffOf } from '@/lib/file-diff';
 import { flashElement } from '@/lib/flash';
@@ -115,7 +115,7 @@ const ReviewCodeViewImpl = forwardRef<ReviewHandle, ReviewProps>(function Review
   const view = useRef<CodeViewHandle<Note, undefined>>(null);
   const root = useRef<HTMLDivElement>(null);
   const theme = useApp((s) => s.settings.resolvedTheme) === 'dark' ? 'dark' : 'light';
-  const themes = THEMES[useApp((s) => s.settings.palette) ?? 'default'];
+  const themes = THEMES[useApp((s) => s.settings.palette) ?? DEFAULT_PALETTE];
   const [selection, setSelection] = useState<Selection | null>(null);
   // Only a selection the user made opens the composer; a jump's highlight does not.
   const [composing, setComposing] = useState(false);

@@ -2,7 +2,7 @@
 // A streaming answer follows the bottom only until its top reaches the viewport top; after that
 // new chunks must not drag the reader down, until the reader asks for the newest message again.
 import './renderer-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SessionMeta } from '../src/shared/protocol';
 import { TooltipProvider } from '../src/renderer/src/components/ui/tooltip';
@@ -115,4 +115,31 @@ it('stops following a streaming answer when its top reaches the viewport top', (
   contentHeight = 700;
   rerender(conversation(session('much longer')));
   expect(scroller.scrollTop).toBe(answerTop);
+});
+
+it('follows to the bottom again after the reader returns to it', () => {
+  const { container, rerender } = render(conversation(session('short')));
+  const scroller = container.querySelector('.overflow-y-auto') as HTMLDivElement;
+  // End the restore window as a pointer press on the scroll surface does.
+  fireEvent.pointerDown(scroller);
+  expect(scroller.scrollTop).toBe(contentHeight - viewport);
+
+  // The reader scrolls up while the answer keeps growing: no follow, and no top-pin yet.
+  contentHeight = 700;
+  scrollTopValue = 0;
+  fireEvent.wheel(scroller, { deltaY: -100 });
+  scroller.dispatchEvent(new Event('scroll'));
+  rerender(conversation(session('long answer')));
+  expect(scroller.scrollTop).toBe(0);
+
+  // Back at the bottom: the answer must now be followed as it grows, not pinned to its top.
+  scrollTopValue = contentHeight - viewport;
+  fireEvent.wheel(scroller, { deltaY: 100 });
+  scroller.dispatchEvent(new Event('scroll'));
+  expect(scroller.scrollTop).toBe(contentHeight - viewport);
+
+  contentHeight = 800;
+  rerender(conversation(session('even longer answer')));
+  expect(scroller.scrollTop).toBe(contentHeight - viewport);
+  expect(screen.queryByRole('button', { name: 'Jump to the newest message' })).toBeNull();
 });

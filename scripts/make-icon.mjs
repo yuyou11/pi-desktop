@@ -1,47 +1,17 @@
 #!/usr/bin/env node
 // Generates build/icon.png (1024×1024, padded), build/icon-win.png (same mark, nearly full-bleed:
 // Windows does not crop a margin) and build/icons/ (the Linux hicolor sizes).
-// Dependency-free on purpose: the shape is drawn with signed distance fields
-// and encoded as PNG by hand, so `make icon` works before `npm install`.
+// The background is build/icon-bg.jpg, clipped to a rounded square, with the white "Pi" wordmark
+// over it. Drawing uses @napi-rs/canvas from the app's dependencies.
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = path.join(ROOT, 'build');
+const BACKGROUND_FILE = path.join(OUT_DIR, 'icon-bg.jpg');
 const SIZE = 1024;
-
-// ---------------------------------------------------------------- drawing
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const mix = (a, b, t) => a + (b - a) * t;
-
-// Distance from (x,y) to a rounded rectangle: negative inside.
-function sdRoundRect(x, y, cx, cy, hw, hh, r) {
-  const qx = Math.abs(x - cx) - (hw - r);
-  const qy = Math.abs(y - cy) - (hh - r);
-  const ax = Math.max(qx, 0);
-  const ay = Math.max(qy, 0);
-  return Math.hypot(ax, ay) + Math.min(Math.max(qx, qy), 0) - r;
-}
-
-// Distance from (x,y) to a thick line segment (a capsule), negative inside.
-function sdCapsule(x, y, ax, ay, bx, by, r) {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const px = x - ax;
-  const py = y - ay;
-  const t = clamp((px * abx + py * aby) / (abx * abx + aby * aby), 0, 1);
-  return Math.hypot(px - abx * t, py - aby * t) - r;
-}
-
-// 1px-wide analytic antialiasing: a half-pixel band around the edge.
-const cover = (d) => clamp(0.5 - d, 0, 1);
-
-const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const TOP = hex('#dd8a68'); // app accent, light end
-const BOTTOM = hex('#b0553a'); // app accent, dark end
-const INK = hex('#fffdf9');
 
 const PADDED_INSET = 100; // transparent margin around the mark
 const WIN_INSET = 24; // taskbar and title bar draw the icon edge to edge
@@ -49,111 +19,90 @@ const RADIUS = 185;
 /** The sizes Linux icon themes index; 1024 is not in hicolor's index.theme, so it alone is invisible. */
 const LINUX_ICONS = [16, 24, 32, 48, 64, 128, 256, 512];
 
-// The π mark, in icon coordinates.
-const GLYPH = [
-  [335, 388, 689, 388, 25], // crossbar
-  [416, 388, 416, 648, 25], // left leg
-  [608, 388, 608, 648, 25], // right leg
-  [372, 655, 460, 655, 18], // left foot
-  [564, 655, 652, 655, 18], // right foot
-];
+const BACKGROUND_SHADE = 'rgba(2, 40, 80, 0.16)';
+const WORDMARK = 'Pi';
+const WORDMARK_INK = '#ffffff';
+// The glyphs are authored at padded-inset size and scale with the body.
+const WORDMARK_SIZE = 400;
+const WORDMARK_FONT = '"Open Sans", "Noto Sans", "Segoe UI", "Helvetica Neue", "DejaVu Sans", sans-serif';
+const WORDMARK_SHADOW = 'rgba(1, 28, 58, 0.55)';
+const WORDMARK_SHADOW_BLUR = 30;
+const WORDMARK_SHADOW_OFFSET_Y = 6;
 
-function render(inset, size = SIZE) {
-  const C = size / 2;
-  const HALF = (size - inset * 2) / 2;
-  // The glyph and corner radius are authored for PADDED_INSET; scale them with the body.
-  const k = HALF / ((SIZE - PADDED_INSET * 2) / 2);
-  const rad = (v) => v * k;
-  const at = (v) => C + (v - SIZE / 2) * k;
-  const rgba = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    // Gradient + highlight are constant per row, so they are computed once.
-    const t = clamp((y - inset) / (HALF * 2), 0, 1);
-    const base = TOP.map((v, i) => mix(v, BOTTOM[i], t));
-    const gloss = 0.16 * Math.max(0, 1 - t * 2.6); // soft light from the top
-    const shade = 0.06 * Math.max(0, (t - 0.72) / 0.28); // slight foot shading
-    for (let x = 0; x < size; x++) {
-      const body = cover(sdRoundRect(x, y, C, C, HALF, HALF, rad(RADIUS)));
-      if (body <= 0) continue;
-      let r = mix(base[0], 255, gloss);
-      let g = mix(base[1], 255, gloss);
-      let b = mix(base[2], 255, gloss);
-      r = mix(r, 0, shade);
-      g = mix(g, 0, shade);
-      b = mix(b, 0, shade);
-
-      // Composite the glyph over the squircle, clipped to the body alpha.
-      let glyph = 0;
-      for (const [ax, ay, bx, by, r2] of GLYPH) {
-        glyph = Math.max(glyph, cover(sdCapsule(x, y, at(ax), at(ay), at(bx), at(by), rad(r2))));
-        if (glyph >= 1) break;
-      }
-      glyph *= body;
-      r = mix(r, INK[0], glyph);
-      g = mix(g, INK[1], glyph);
-      b = mix(b, INK[2], glyph);
-
-      const i = (y * size + x) * 4;
-      rgba[i] = Math.round(r);
-      rgba[i + 1] = Math.round(g);
-      rgba[i + 2] = Math.round(b);
-      rgba[i + 3] = Math.round(body * 255);
-    }
-  }
-  return rgba;
+function roundedRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
 }
 
-// ---------------------------------------------------------------- PNG writer
-const CRC_TABLE = (() => {
-  const table = new Int32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c;
-  }
-  return table;
-})();
-
-function crc32(buf) {
-  let c = -1;
-  for (const byte of buf) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ -1) >>> 0;
+/** Fill a square with the image without stretching it; anything off-side is centre-cropped. */
+function drawCover(ctx, image, x, y, width, height) {
+  const scale = Math.max(width / image.width, height / image.height);
+  const sourceWidth = width / scale;
+  const sourceHeight = height / scale;
+  ctx.drawImage(
+    image,
+    (image.width - sourceWidth) / 2,
+    (image.height - sourceHeight) / 2,
+    sourceWidth,
+    sourceHeight,
+    x,
+    y,
+    width,
+    height,
+  );
 }
 
-function chunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
-}
+function render(background, inset, size = SIZE) {
+  const canvas = createCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  const center = size / 2;
+  const half = (size - inset * 2) / 2;
+  // The body, text and shadow are authored at PADDED_INSET on a 1024 canvas.
+  const k = half / ((SIZE - PADDED_INSET * 2) / 2);
+  const radius = RADIUS * k;
 
-function png(rgba, width, height) {
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  // filter byte 0 in front of every scanline, then deflate the lot
-  const raw = Buffer.alloc((width * 4 + 1) * height);
-  for (let y = 0; y < height; y++) {
-    raw[y * (width * 4 + 1)] = 0;
-    rgba.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
-  }
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  roundedRect(ctx, inset, inset, size - inset * 2, size - inset * 2, radius);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  drawCover(ctx, background, inset, inset, size - inset * 2, size - inset * 2);
+  ctx.fillStyle = BACKGROUND_SHADE;
+  ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2);
+
+  ctx.font = `700 ${WORDMARK_SIZE * k}px ${WORDMARK_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const metrics = ctx.measureText(WORDMARK);
+  const baseline = center + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+
+  ctx.save();
+  ctx.shadowColor = WORDMARK_SHADOW;
+  ctx.shadowBlur = WORDMARK_SHADOW_BLUR * k;
+  ctx.shadowOffsetY = WORDMARK_SHADOW_OFFSET_Y * k;
+  ctx.fillStyle = WORDMARK_INK;
+  ctx.fillText(WORDMARK, center, baseline);
+  ctx.restore();
+  ctx.fillStyle = WORDMARK_INK;
+  ctx.fillText(WORDMARK, center, baseline);
+
+  return canvas;
 }
 
 // ---------------------------------------------------------------- main
+if (!fs.existsSync(BACKGROUND_FILE)) {
+  throw new Error(`missing ${path.relative(ROOT, BACKGROUND_FILE)}`);
+}
+const background = await loadImage(BACKGROUND_FILE);
 fs.mkdirSync(OUT_DIR, { recursive: true });
-fs.writeFileSync(path.join(OUT_DIR, 'icon.png'), png(render(PADDED_INSET), SIZE, SIZE));
+
+fs.writeFileSync(path.join(OUT_DIR, 'icon.png'), render(background, PADDED_INSET).toBuffer('image/png'));
 console.log(`build/icon.png written (${SIZE}×${SIZE})`);
-fs.writeFileSync(path.join(OUT_DIR, 'icon-win.png'), png(render(WIN_INSET), SIZE, SIZE));
+fs.writeFileSync(path.join(OUT_DIR, 'icon-win.png'), render(background, WIN_INSET).toBuffer('image/png'));
 console.log('build/icon-win.png written');
 
 // Linux launchers look the icon up by size; hicolor does not declare 1024x1024, so ship the sizes
@@ -163,6 +112,6 @@ fs.rmSync(iconsDir, { recursive: true, force: true });
 fs.mkdirSync(iconsDir, { recursive: true });
 for (const size of LINUX_ICONS) {
   const inset = Math.round((PADDED_INSET * size) / SIZE);
-  fs.writeFileSync(path.join(iconsDir, `${size}x${size}.png`), png(render(inset, size), size, size));
+  fs.writeFileSync(path.join(iconsDir, `${size}x${size}.png`), render(background, inset, size).toBuffer('image/png'));
 }
 console.log(`build/icons/ written (${LINUX_ICONS.join(', ')})`);

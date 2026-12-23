@@ -461,6 +461,28 @@
   [data-scrolling] {
     scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
   }
+  /*
+   * The transcript draws its own overlay scrollbar so thumb dragging stays anchored to the pointer
+   * while virtualized rows correct their heights. Keep the native show-on-scroll behavior, and
+   * reveal it when the pointer reaches the right edge so it remains draggable without scrolling.
+   */
+  .transcript-scrollbar {
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+  /* No thumb means there is nothing to grab; don't intercept clicks in the right-edge strip. */
+  .transcript-scrollbar:not(:has([data-state='visible'])) {
+    pointer-events: none;
+  }
+  .transcript-scrollbar:hover,
+  .transcript-scrollarea:has(.transcript-scroller[data-scrolling]) .transcript-scrollbar {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .transcript-scrollbar {
+      transition: none;
+    }
+  }
   html,
   body,
   #root {

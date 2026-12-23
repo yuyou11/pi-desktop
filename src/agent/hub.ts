@@ -164,6 +164,9 @@ import {
   type SubagentRun,
 } from './desktop-kit';
 import { sessionGoal } from './session-goal';
+import { createContextCompressionExtension } from './context-compression/extension';
+import type { ContextCompressionHandle } from './context-compression/controller';
+import { applyCompactionSettings } from './context-compression/settings';
 import type { ShellCommands } from './shell-session';
 import { CODEMODE_TOOL, hasScriptToolRow } from '@shared/script-tools';
 import { SCRIPT_TOOL_ENTRY, scriptToolResult, withScriptTools } from './script-tool-history';
@@ -264,6 +267,10 @@ interface PendingUi {
 interface Live {
   id: string;
   runtime: AgentSessionRuntime;
+  /** Manual entry point into this runtime's outbound context compression. */
+  compression?: ContextCompressionHandle;
+  /** Estimated usage after an idle manual compression, until the next measured response. */
+  estimatedContext?: { tokens: number; contextWindow: number };
   kit: KitState;
   /** New Session choices from the window asking for the handoff, not the parent's own checkout. */
   workspaceDefaults?: WorkspaceDefaults;
@@ -1106,6 +1113,13 @@ export class SessionHub {
           extensionFactories: [
             createDesktopKit(this.kitHost(live, chatMcp?.allowsTool)),
             sessionGoal,
+            createContextCompressionExtension({
+              getConfig: () => this.storedSettings().contextCompression,
+              settingsManager,
+              onReady: (handle) => {
+                live.compression = handle;
+              },
+            }),
             desktopCodemode,
             createToolSearchExtension(),
             ...(m.kind === 'chat' ? [] : [createComputerUseMcpExtension({ enabled: () => this.computerUseEnabled() })]),
@@ -1371,6 +1385,7 @@ export class SessionHub {
 
   /** Subscribe to the current AgentSession and attach the desktop UI to its extensions. */
   private async bind(live: Live) {
+    live.estimatedContext = undefined;
     const session = live.runtime.session;
     live.unsubscribe?.();
     live.unsubscribe = session.subscribe((event) => this.onEvent(live, event));
@@ -1482,6 +1497,9 @@ export class SessionHub {
       this.emitMeta(m);
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
+      if (event.message.stopReason !== 'error' && event.message.stopReason !== 'aborted') {
+        live.estimatedContext = undefined;
+      }
       const turn = live.metadataTurn;
       const { stopReason, content } = event.message;
       const text = stopReason === 'error' || stopReason === 'aborted' ? '' : prediction.contentText(content);
@@ -1862,6 +1880,10 @@ export class SessionHub {
           }),
           createToolSearchExtension(),
           createMcpExtension({ loadConfig: () => mcpConfig }),
+          createContextCompressionExtension({
+            getConfig: () => this.storedSettings().contextCompression,
+            settingsManager,
+          }),
         ],
         appendSystemPrompt: [agentPrompt(agent)],
       });
@@ -1954,7 +1976,7 @@ export class SessionHub {
       meta: { ...this.meta(id) },
       messages: this.messagesWithIds(session, this.meta(id)),
       queuedPeers: queuedPeerMessages(session.getFollowUpMessages()),
-      ...this.stateOf(session),
+      ...this.stateOf(live),
       isStreaming: session.isStreaming,
       isCompacting: session.isCompacting,
       hiddenMessages: this.compactedMessages(session).length,
@@ -1969,15 +1991,16 @@ export class SessionHub {
    */
   sessionState(id: string): SessionState | null {
     const live = this.live.get(id);
-    return live && !live.disposed ? this.stateOf(live.runtime.session) : null;
+    return live && !live.disposed ? this.stateOf(live) : null;
   }
 
-  private stateOf(session: AgentSession): SessionState {
+  private stateOf(live: Live): SessionState {
+    const session = live.runtime.session;
     return {
       model: session.model ? `${session.model.provider}/${session.model.id}` : null,
       thinking: session.thinkingLevel as ThinkingLevel,
       levels: session.getAvailableThinkingLevels() as ThinkingLevel[],
-      stats: this.statsOf(session),
+      stats: this.statsOf(session, live.estimatedContext),
     };
   }
 
@@ -3218,8 +3241,27 @@ export class SessionHub {
   async compact(id: string, instructions?: string) {
     const live = await this.ensure(id);
     if (live.historyBusy) throw new Error(tr('ag.historyBusy'));
-    const r = await live.runtime.session.compact(instructions);
-    return { tokensBefore: r.tokensBefore, estimatedTokensAfter: r.estimatedTokensAfter };
+    const compression = live.compression;
+    if (!compression) throw new Error(tr('ag.contextCompression.unavailable'));
+    const result = compression.compactNow(instructions);
+    if (result.changed) {
+      if (result.contextWindow > 0) {
+        let tokens = result.estimatedTokensAfter;
+        try {
+          const fixed = this.contextFixed(live.runtime.session).fixed;
+          tokens = Math.max(tokens, fixed);
+        } catch {
+          // Keep the controller's estimate if the fixed-part inspection is unavailable.
+        }
+        live.estimatedContext = { tokens, contextWindow: result.contextWindow };
+      } else {
+        live.estimatedContext = undefined;
+      }
+      this.emit({ type: 'notify', sessionId: id, message: tr('ag.contextCompression.compacted'), level: 'info' });
+      return { tokensBefore: result.tokensBefore, estimatedTokensAfter: result.estimatedTokensAfter };
+    }
+    this.emit({ type: 'notify', sessionId: id, message: tr('ag.contextCompression.nothing'), level: 'info' });
+    return { tokensBefore: result.tokensBefore, estimatedTokensAfter: result.tokensBefore };
   }
   /** Messages the latest compaction left out of the context, for showing them again on demand. */
   async compactedHistory(id: string): Promise<AgentMessage[]> {
@@ -3238,14 +3280,22 @@ export class SessionHub {
   private omittedMessages(session: AgentSession): AgentMessage[] {
     return omittedMessages(session.sessionManager);
   }
-  private statsOf(session: AgentSession): SessionStats | null {
+  private statsOf(session: AgentSession, estimated?: Live['estimatedContext']): SessionStats | null {
     try {
       const s = session.getSessionStats();
       const usage = s.contextUsage as SessionStats['contextUsage'];
-      const contextWindow = usage?.contextWindow || session.model?.contextWindow || 0;
+      const contextWindow = estimated?.contextWindow || usage?.contextWindow || session.model?.contextWindow || 0;
       // pi reports no usage right after a compaction (the last response predates it); estimate it so the ring is not stale.
       const contextUsage =
-        usage?.percent == null && contextWindow > 0 ? this.estimatedContextUsage(session, contextWindow) : usage;
+        estimated && contextWindow > 0
+          ? {
+              tokens: estimated.tokens,
+              contextWindow,
+              percent: (estimated.tokens / contextWindow) * 100,
+            }
+          : usage?.percent == null && contextWindow > 0
+            ? this.estimatedContextUsage(session, contextWindow)
+            : usage;
       return {
         userMessages: s.userMessages,
         assistantMessages: s.assistantMessages,
@@ -3260,7 +3310,7 @@ export class SessionHub {
   }
   async stats(id: string) {
     const live = this.live.get(id);
-    return live ? this.statsOf(live.runtime.session) : null;
+    return live ? this.statsOf(live.runtime.session, live.estimatedContext) : null;
   }
 
   /** Where the context window goes. Fixed parts are estimated from their text; messages fill the rest of the last measured total. */
@@ -3269,21 +3319,24 @@ export class SessionHub {
     if (!live) return null;
     const session = live.runtime.session;
     const usage = session.getContextUsage();
-    const contextWindow = usage?.contextWindow || session.model?.contextWindow || 0;
+    const estimate = live.estimatedContext;
+    const contextWindow = estimate?.contextWindow || usage?.contextWindow || session.model?.contextWindow || 0;
     if (!contextWindow) return null;
     const { items, sum, prompt, fixed } = this.contextFixed(session);
-    const measured = usage?.tokens ?? null;
+    const measured = estimate?.tokens ?? usage?.tokens ?? null;
     const used =
       measured != null
         ? Math.max(measured, fixed)
         : fixed + session.messages.reduce((n, m) => n + estimateTokens(m), 0);
     const stats = session.getSessionStats();
-    const compaction = session.settingsManager.getCompactionSettings(session.model ?? undefined);
-    const buffer = compaction.enabled ? Math.min(compaction.reserveTokens, Math.max(0, contextWindow - used)) : 0;
+    const compression = this.storedSettings().contextCompression;
+    const buffer = compression.auto
+      ? Math.max(0, contextWindow - Math.floor(contextWindow * compression.thresholdRatio))
+      : 0;
     return {
       contextWindow,
       used,
-      estimated: measured == null,
+      estimated: measured == null || estimate != null,
       cache: { input: stats.tokens.input, cacheRead: stats.tokens.cacheRead, cacheWrite: stats.tokens.cacheWrite },
       cost: stats.cost,
       categories: [
@@ -3361,6 +3414,7 @@ export class SessionHub {
     if (!model) throw new Error(`Model not found: ${modelId}`);
     const session = live.runtime.session;
     await session.setModel(model);
+    live.estimatedContext = undefined;
     const m = this.meta(id);
     m.model = modelId;
     m.thinking = session.thinkingLevel as ThinkingLevel;
@@ -3566,6 +3620,13 @@ export class SessionHub {
       if (next.enabled) this.pr.start(live.id);
     }
     this.pr.scheduleIdle(next.enabled && !previousWatch.enabled ? IDLE_FIRST_MS : next.idleSeconds * 1000);
+  }
+
+  /** The app compresses at request time; pi's own session compaction stays disabled. */
+  refreshCompactionSettings() {
+    for (const live of this.live.values()) {
+      applyCompactionSettings(live.runtime.session.settingsManager);
+    }
   }
 
   /** Keep the session's PR summary and the bar in step; the summary also survives a restart. */

@@ -55,7 +55,7 @@ export const common = defineMessages({
   'style.learning.desc': { en: 'Learn by completing small pieces yourself', zh: '自己动手完成小片段来学习' },
 
   'cmd.clear': { en: 'Start a fresh context (keeps the session)', zh: '开始新的上下文（保留会话）' },
-  'cmd.compact': { en: 'Compact the conversation history', zh: '压缩对话历史' },
+  'cmd.compact': { en: 'Compress the context sent to the model', zh: '压缩发送给模型的上下文' },
   'cmd.reload': { en: 'Reload skills, commands, extensions and MCP', zh: '重新加载技能、命令、扩展和 MCP' },
   'cmd.btw': {
     en: 'Side question: chat about the current session without adding to its context',

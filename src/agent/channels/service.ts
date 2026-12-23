@@ -17,6 +17,7 @@ import { tr } from '@shared/i18n/runtime';
 import type { PresentedFile } from '@shared/presented';
 import { projectPathKey } from '@shared/project-path';
 import {
+  PERMISSION_CHOICES,
   PLAN_CHOICES,
   type AgentMessage,
   type HostEvent,
@@ -29,6 +30,7 @@ import {
 import type { SessionHub } from '../hub';
 import type { Store } from '../store';
 import {
+  acceptsFreeAnswer,
   clip,
   DEFAULT_SESSION_LIST_LIMIT,
   displayText,
@@ -39,6 +41,7 @@ import {
   formatSessions,
   formatWorkplaces,
   helpText,
+  interpretPendingReply,
   modeLabel,
   parseCommand,
   resolvePermissionMode,
@@ -187,7 +190,7 @@ export class ChannelService {
       }
       return;
     }
-    // A turn parked on an approval keeps running: the chat is told and can answer with yes or no.
+    // A turn parked on a request keeps running: the chat is told and can answer with a number or text.
     if (event.type === 'ui_request') {
       const list = this.waiting.get(event.sessionId) ?? [];
       list.push(event.request);
@@ -606,10 +609,18 @@ export class ChannelService {
       this.handle({ ...message, channel }).catch(async (error) => {
         await this.reply(message.chatId, tr('im.error.generic', { error: String(error?.message ?? error) }));
       });
-    const kind = parseCommand(message.text).kind;
+    const command = parseCommand(message.text);
     // Confirmation answers, stop, force and status have to get through while a prompt is still waiting.
-    if (IMMEDIATE_COMMANDS.has(kind)) return run();
-    return this.enqueue(message.chatId, run, kind === 'prompt');
+    if (IMMEDIATE_COMMANDS.has(command.kind)) return run();
+    // A plain message may answer an option question waiting on the bound session. It has to pass
+    // straight through: queueing it behind the very turn waiting for the answer would deadlock the chat.
+    if (command.kind === 'prompt' && !/^\s*\//u.test(message.text)) {
+      return this.canAnswerInChat(message.chatId, message.text).then(
+        (answerable) => (answerable ? run() : this.enqueue(message.chatId, run, true)),
+        () => this.enqueue(message.chatId, run, true),
+      );
+    }
+    return this.enqueue(message.chatId, run, command.kind === 'prompt');
   }
 
   private enqueue(chatId: string, run: () => Promise<void>, acknowledge: boolean): Promise<void> {
@@ -711,6 +722,7 @@ export class ChannelService {
       return;
     }
     const command = parseCommand(message.text);
+    const explicit = /^\s*\//u.test(message.text);
     switch (command.kind) {
       case 'help':
         return this.reply(chatId, helpText());
@@ -817,12 +829,20 @@ export class ChannelService {
         return this.reply(chatId, await this.pendingText(id));
       }
       case 'answer': {
+        if (!explicit) {
+          const answered = await this.answerFromText(chatId, message.text);
+          if (answered !== undefined) return this.reply(chatId, answered);
+        }
         const id = this.boundSession(chatId);
         if (!id) return this.reply(chatId, tr('im.noSession'));
         return this.reply(chatId, await this.answerFirst(id, command.approve));
       }
       case 'prompt': {
         if (!command.text) return this.reply(chatId, tr('im.emptyPrompt'));
+        if (!explicit) {
+          const answered = await this.answerFromText(chatId, command.text);
+          if (answered !== undefined) return this.reply(chatId, answered);
+        }
         return this.promptOrCreate(chatId, command.text);
       }
       case 'unknown':
@@ -895,6 +915,35 @@ export class ChannelService {
     return formatPending(pending);
   }
 
+  /** Whether a plain message can be consumed as the answer to the bound session's pending request. */
+  private async canAnswerInChat(chatId: string, text: string): Promise<boolean> {
+    const id = this.liveBinding(chatId);
+    if (!id) return false;
+    const { pending } = await this.hub.open(id);
+    const first = pending[0];
+    if (!first) return false;
+    return acceptsFreeAnswer(first) || interpretPendingReply(first, text) !== undefined;
+  }
+
+  /** Answer the first pending request from plain chat text: option numbers, yes/no, or free text. */
+  private async answerFromText(chatId: string, text: string): Promise<string | undefined> {
+    const id = this.liveBinding(chatId);
+    if (!id) return undefined;
+    const { pending } = await this.hub.open(id);
+    const first = pending[0];
+    if (!first) return undefined;
+    const reply = interpretPendingReply(first, text);
+    if (!reply) {
+      return first.kind === 'questions' ? tr('im.answer.format', { count: first.questions.length }) : undefined;
+    }
+    this.hub.respond(id, first.id, reply.response);
+    const title = displayText(first.title.split('\n')[0]);
+    if (reply.verdict === 'yes') return tr('im.answer.yes', { title });
+    if (reply.verdict === 'no') return tr('im.answer.no', { title });
+    const label = reply.label.length > 80 ? `${reply.label.slice(0, 80)}…` : reply.label;
+    return tr('im.answer.done', { title, answer: label });
+  }
+
   private async answerFirst(id: string, approve: boolean): Promise<string> {
     const { pending } = await this.hub.open(id);
     const first = pending[0];
@@ -906,11 +955,11 @@ export class ChannelService {
     return approve ? tr('im.answer.yes', { title }) : tr('im.answer.no', { title });
   }
 
-  /** What yes/no means for each kind of request; undefined when only the window can answer it. */
+  /** What an explicit `/yes` or `/no` means for each kind of request; undefined when only the window can answer it. */
   private answerResponse(request: UiRequest, approve: boolean): UiResponse | undefined {
     switch (request.kind) {
       case 'permission':
-        return { value: approve ? 'Allow' : 'Deny' };
+        return { value: approve ? PERMISSION_CHOICES[0] : PERMISSION_CHOICES[2] };
       case 'confirm':
         return { confirmed: approve };
       case 'plan':

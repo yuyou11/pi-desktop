@@ -1322,7 +1322,7 @@ export async function runBash(id: string, command: string, excludeFromContext: b
   }
 }
 
-/** Summarise older messages to free context (/compact, or the context popover). */
+/** Compress the context sent to the model (/compact, or the context popover); the transcript is untouched. */
 export async function compactSession(id: string, instructions?: string) {
   updateSession(id, (x) => {
     x.compacting = true;
