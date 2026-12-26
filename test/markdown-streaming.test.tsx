@@ -59,15 +59,16 @@ describe('MarkdownBlocks', () => {
     r.unmount();
   });
 
-  it('animates Latin text by word while still splitting Chinese characters', () => {
+  it('animates Latin and Chinese text by character', () => {
     vi.useFakeTimers();
     const r = render(<MarkdownBlocks text="alpha beta 中文" sessionId="s" animate />);
     const tokens = [...r.container.querySelectorAll<HTMLElement>('[data-sd-animate]')].map((el) =>
       el.textContent?.trim(),
     );
-    expect(tokens).toContain('alpha');
+    expect(tokens).toContain('a');
+    expect(tokens).toContain('l');
     expect(tokens).toContain('中');
-    expect(tokens).not.toContain('a');
+    expect(tokens).not.toContain('alpha');
     r.unmount();
   });
 

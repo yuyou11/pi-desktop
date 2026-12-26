@@ -1131,42 +1131,17 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
     }
 
     // ---------------------------------------------------------------- background tasks
-    /** A background task's required wait time is in seconds; keep the timer inside setTimeout's range. */
-    const MAX_WAIT_SECONDS = 7 * 24 * 60 * 60;
-    const waitSeconds = (raw: unknown, tool: string): number => {
-      const value = typeof raw === 'number' ? raw : Number.NaN;
-      if (!Number.isFinite(value) || value <= 0)
-        throw new Error(`${tool} requires wait_seconds: a positive number of seconds.`);
-      return Math.min(value, MAX_WAIT_SECONDS);
-    };
-    /** Record the result even when it shouldn't wake the session. */
-    const notify = (id: string, task: TaskNotification, summary: string, body: string, resume: boolean) => {
-      const resumesAgent = resume && task.state !== 'stopped';
+    /** Record the result without starting another model turn; the session sees it on its next turn. */
+    const notify = (id: string, task: TaskNotification, summary: string, body: string) => {
       try {
         pi.sendMessage(
           {
             customType: TASK_NOTIFICATION_TYPE,
-            details: { ...task, id, resumesAgent },
+            details: { ...task, id },
             display: true,
             content: `<task-notification id="${id}" status="${task.state}">\n${summary}\n${body}\n</task-notification>`,
           },
-          { triggerTurn: resumesAgent, deliverAs: 'followUp' },
-        );
-      } catch {
-        // The session this task belonged to is gone (/clear, fork); nobody is left to tell.
-      }
-    };
-    /** Remind the model that a task reached its wait time; the task itself keeps running. */
-    const remind = (id: string, task: TaskNotification, summary: string, body: string) => {
-      try {
-        pi.sendMessage(
-          {
-            customType: TASK_NOTIFICATION_TYPE,
-            details: { ...task, id, resumesAgent: true },
-            display: true,
-            content: `<task-notification id="${id}" status="${task.state}">\n${summary}\n${body}\n</task-notification>`,
-          },
-          { triggerTurn: true, deliverAs: 'followUp' },
+          { triggerTurn: false },
         );
       } catch {
         // The session this task belonged to is gone (/clear, fork); nobody is left to tell.
@@ -1191,7 +1166,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         description:
           "Delegate a focused investigation or task to a subagent with a fresh context; it inherits this session's permissions. " +
           'Use it for broad searches, tracing code paths or parallel work; it returns a written report. ' +
-          'Set run_in_background to return at once and get the report later; it then requires wait_seconds, after which a still-running task wakes a reminder turn without being stopped. Use resume_on_completion to choose whether the finished report starts another model turn.',
+          'Set run_in_background to return at once; the report is recorded when it finishes without starting a new model turn. Check it in the Background tasks panel or on the next message. Use a foreground call when you need the report in this turn.',
         promptSnippet: 'Delegate a task to a subagent',
         parameters: Type.Object({
           description: Type.String({ description: '3-6 word summary shown to the user' }),
@@ -1202,19 +1177,7 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             }),
           ),
           run_in_background: Type.Optional(
-            Type.Boolean({ description: 'Return immediately and get the report in a later message' }),
-          ),
-          resume_on_completion: Type.Optional(
-            Type.Boolean({
-              description:
-                'For background runs: resume the model when the report arrives (default true); false only records the report',
-            }),
-          ),
-          wait_seconds: Type.Optional(
-            Type.Number({
-              description:
-                'Required with run_in_background: seconds before a reminder turn if the task is still running; the task keeps running on timeout',
-            }),
+            Type.Boolean({ description: 'Return immediately; the report is recorded without starting a new turn' }),
           ),
           mcp: Type.Optional(
             Type.Array(Type.String(), {
@@ -1228,15 +1191,9 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         async execute(id, params, signal, onUpdate, ctx) {
           let stats: SubagentStats = { commands: 0, reads: 0, searches: 0, failed: 0 };
           let progress: SubagentProgress | undefined;
-          const {
-            run_in_background: background,
-            resume_on_completion: resume = true,
-            wait_seconds: waitRaw,
-            ...shown
-          } = params;
+          const { run_in_background: background, ...shown } = params;
 
           if (background) {
-            const wait = waitSeconds(waitRaw, 'pidesk_task');
             const run = runSubagent({
               id,
               prompt: params.prompt,
@@ -1250,24 +1207,8 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                 host.taskUpdate?.({ toolCallId: id, state: 'running', progress: live, summary: subagentSummary(next) });
               },
             });
-            let settled = false;
-            const reminder = setTimeout(() => {
-              if (settled) return;
-              remind(
-                id,
-                { title: params.description, state: 'running' },
-                `Background task "${params.description}" is still running after ${wait}s.`,
-                `It was not stopped. Decide whether to keep waiting or do something else; the report will still arrive when it finishes.`,
-              );
-            }, wait * 1000);
-            reminder.unref?.();
-            const finish = () => {
-              settled = true;
-              clearTimeout(reminder);
-            };
             void run.then(
               (text) => {
-                finish();
                 const report = text || 'The subagent produced no report.';
                 const state = text ? 'done' : 'err';
                 const done = ended(
@@ -1286,11 +1227,9 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                   { title: params.description, state },
                   `Background task "${params.description}" finished.`,
                   clip(report, 20000),
-                  resume,
                 );
               },
               (err: Error) => {
-                finish();
                 const stopped = /stopped this subagent/.test(err.message);
                 const state = stopped ? 'stopped' : 'err';
                 const end = ended(
@@ -1309,7 +1248,6 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                   { title: params.description, state },
                   `Background task "${params.description}" ${stopped ? 'was stopped by the user' : 'failed'}.`,
                   err.message,
-                  resume,
                 );
               },
             );
@@ -1319,8 +1257,8 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
                   type: 'text',
                   text:
                     `Started "${params.description}" in the background (task ${id}). ` +
-                    `If it is still running after ${wait}s, a reminder will wake the session without stopping it. ` +
-                    `${resume ? 'The report will wake the session.' : 'The report will be recorded without waking the session.'} Do not poll or wait for it.`,
+                    'Its report will be recorded when it finishes and will not start a new model turn; ' +
+                    'you can inspect it in the Background tasks panel. Do not poll or wait for it.',
                 },
               ],
               details: { ...shown, background: true },
@@ -1429,9 +1367,10 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
       label: 'Shell',
       description:
         'Start a long-running shell command (dev server, watcher, slow build or test run) in the background. ' +
-        'It returns at once with a task id and requires wait_seconds: if still running then, a reminder turn wakes the model without stopping it. ' +
+        'It returns at once with a task id; its output and exit are recorded without starting a new model turn. ' +
         'Read output with pidesk_bg_output, stop it with pidesk_bg_kill. ' +
-        'Use resume_on_completion to choose whether the exit notification starts another model turn. Inspect the output before reporting success: ' +
+        'Before giving your final answer, stop any background shell you no longer need with pidesk_bg_kill. ' +
+        'Inspect the output before reporting success: ' +
         `${BACKGROUND_SHELL_GUIDANCE} ` +
         'If the output is truncated or ambiguous, call pidesk_bg_output; never `sleep`, poll or re-run the command to wait. Use the normal shell tool for short commands.',
       promptSnippet: 'Run long-lived shell commands in the background',
@@ -1441,19 +1380,8 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
         workdir: Type.Optional(
           Type.String({ description: 'Folder to run in: relative to the session folder, or absolute' }),
         ),
-        resume_on_completion: Type.Optional(
-          Type.Boolean({
-            description: 'Resume the model when the command exits (default true); false only records the result',
-          }),
-        ),
-        wait_seconds: Type.Number({
-          description:
-            'Required: seconds before a reminder turn if the command is still running; the command keeps running on timeout',
-        }),
       }),
       async execute(id, params, _signal, _onUpdate, ctx) {
-        const wait = waitSeconds(params.wait_seconds, 'pidesk_bg_shell');
-        const resume = params.resume_on_completion ?? true;
         const folder = workdirOf(ctx.cwd, params.workdir);
         const task: ShellTask = {
           command: params.command,
@@ -1470,16 +1398,6 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
           host.taskUpdate?.(shellUpdate(id, task));
         };
         const title = params.description || params.command;
-        const reminder = setTimeout(() => {
-          if (task.state !== 'running' || task.stop.signal.aborted) return;
-          remind(
-            id,
-            { title, state: 'running' },
-            `Background command "${title}" is still running after ${wait}s.`,
-            `It was not stopped. Inspect it with pidesk_bg_output (id "${id}"), stop it with pidesk_bg_kill if needed, or let it keep running. Decide what to do next.`,
-          );
-        }, wait * 1000);
-        reminder.unref?.();
         shellOps
           .exec(params.command, folder ?? ctx.cwd, {
             signal: task.stop.signal,
@@ -1499,7 +1417,6 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
             },
           )
           .then((state) => {
-            clearTimeout(reminder);
             untrack?.();
             if (timer) clearTimeout(timer);
             push();
@@ -1510,7 +1427,6 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
               { title, state },
               `Background command "${title}" ${how}.`,
               `${BACKGROUND_SHELL_GUIDANCE}\n\nLast output:\n${task.output.slice(-4000) || '(no output)'}`,
-              resume,
             );
           });
         return {
@@ -1519,12 +1435,9 @@ export function createDesktopKit(host: KitHost): ExtensionFactory {
               type: 'text',
               text:
                 `Started \`${params.command}\` in the background (task ${id}). ` +
-                `If it is still running after ${wait}s, a reminder will wake the session without stopping it. ` +
-                (resume
-                  ? 'The exit notification will wake the session. '
-                  : 'The result will be recorded without waking the session. ') +
+                'Its output and exit will be recorded without starting a new model turn. ' +
                 `Before reporting success, inspect the output: ${BACKGROUND_SHELL_GUIDANCE} ` +
-                'Use pidesk_bg_output for more output and pidesk_bg_kill to stop it; end the turn instead of sleeping or polling.',
+                'Use pidesk_bg_output for more output and pidesk_bg_kill to stop it; stop shells you no longer need before your final answer, and end the turn instead of sleeping or polling.',
             },
           ],
           details: { description: title, command: params.command, background: true },

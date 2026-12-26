@@ -493,9 +493,48 @@ describe('code sessions', { timeout: 120_000 }, () => {
     // A level picked elsewhere (another window, the terminal) is what a view coming back must show.
     // pi clamps a level the provider does not really run at, so pick one that survives: the lowest it offers.
     const picked = state.levels.includes('medium') ? 'medium' : state.levels[0];
+    const from = driver.events.length;
     await driver.hub.setThinking(meta.id, picked);
     expect(driver.hub.sessionState(meta.id)!.thinking).toBe(picked);
     expect(driver.hub.meta(meta.id).thinking).toBe(picked);
+    expect(
+      driver.events.slice(from).some((e) => e.type === 'meta' && e.sessionId === meta.id && e.meta.thinking === picked),
+    ).toBe(true);
+  });
+
+  it('emits agent_settled before the idle status so an aborted turn keeps its flag', async () => {
+    const { meta } = await codeSession();
+    const from = driver.events.length;
+    await driver.run(meta.id, '你好');
+    const sessionEvents = driver.events
+      .slice(from)
+      .filter((e): e is Extract<HostEvent, { sessionId: string }> => 'sessionId' in e && e.sessionId === meta.id);
+    const settled = sessionEvents.findIndex(
+      (e) => e.type === 'pi' && (e as Extract<HostEvent, { type: 'pi' }>).event.type === 'agent_settled',
+    );
+    const idle = sessionEvents.findIndex((e) => e.type === 'status' && e.status === 'idle');
+    expect(settled).toBeGreaterThanOrEqual(0);
+    expect(idle).toBeGreaterThan(settled);
+  });
+
+  it('publishes a new top-level session before its setup progress', async () => {
+    const project = makeProject('create-meta-order');
+    const from = driver.events.length;
+    const meta = await driver.hub.create({
+      kind: 'code',
+      projectPath: project,
+      worktree: false,
+      model: 'demo/demo-coder',
+      title: 'meta order',
+      autoName: false,
+    });
+    const sessionEvents = driver.events
+      .slice(from)
+      .filter((e): e is Extract<HostEvent, { sessionId: string }> => 'sessionId' in e && e.sessionId === meta.id);
+    const metaEvent = sessionEvents.findIndex((e) => e.type === 'meta');
+    const setupEvent = sessionEvents.findIndex((e) => e.type === 'setup');
+    expect(metaEvent).toBeGreaterThanOrEqual(0);
+    expect(setupEvent === -1 || metaEvent < setupEvent).toBe(true);
   });
 
   it('reloads skills, prompts and extensions without replacing the conversation', async () => {
@@ -1097,12 +1136,10 @@ describe('code sessions', { timeout: 120_000 }, () => {
           prompt: 'Return a plan for the date helper change.',
           subagent_type: 'test-planner',
           run_in_background: true,
-          wait_seconds: 30,
         }),
         { stopReason: 'toolUse' },
       ),
       fauxAssistantMessage('Delegated.'),
-      fauxAssistantMessage('Received the report.'),
     ]);
     let childTools: string[] = [];
     let childSawApprovalPrompt = false;

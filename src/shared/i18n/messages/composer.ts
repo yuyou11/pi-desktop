@@ -141,11 +141,31 @@ export const composer = defineMessages({
   'composer.unsent': { en: 'Unsent message', zh: '未发送的消息' },
   'composer.restore': { en: 'Restore', zh: '恢复' },
   'composer.discard': { en: 'Discard', zh: '丢弃' },
+  'composer.pastedText': { en: 'Pasted text', zh: '粘贴的文本' },
+  'composer.clipboardEmpty': {
+    en: 'No supported image, file or text found in the clipboard',
+    zh: '剪贴板里没有可用的图片、文件或文本',
+  },
+  'composer.attachLimit': { en: 'Choose at most {n} attachments', zh: '最多选择 {n} 个附件' },
+  'composer.attachTotalLimit': {
+    en: 'Attachments exceed the total size limit ({size})',
+    zh: '附件总大小超过上限（{size}）',
+  },
+  'composer.fileNoPath': {
+    en: '{name}: this clipboard file has no local path; save it and select it instead',
+    zh: '{name}：这个剪贴板文件没有本地路径，请先保存再选择',
+  },
+  'composer.imageTooBig': { en: '{name}: image exceeds {size}', zh: '{name}：图片超过 {size}' },
+  'composer.fileReadFailed': { en: 'Cannot read {name}', zh: '无法读取 {name}' },
 
   'mention.diff': { en: 'Working tree changes', zh: '工作区变更' },
   'mention.diffHint': { en: '{files} files · +{add} −{del}', zh: '{files} 个文件 · +{add} −{del}' },
   'mention.diffNone': { en: 'No changes', zh: '没有变更' },
   'mention.empty': { en: 'Nothing captured', zh: '没有抓到内容' },
+  'mention.changed': {
+    en: 'The message changed before the reference was ready; type @ again to attach it',
+    zh: '消息已变化，引用未附加；请重新输入 @ 选择',
+  },
 
   'ref.diff': { en: 'Changes since the session base', zh: '会话基准以来的变更' },
   'ref.terminal': { en: 'Terminal output', zh: '终端输出' },

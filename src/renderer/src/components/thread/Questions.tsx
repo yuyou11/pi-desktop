@@ -273,7 +273,7 @@ export const QuestionsItem = memo(function QuestionsItem({ sid, item }: { sid: s
             >
               <span className="font-medium">{questions[idx]?.question}</span>
               <span className="ml-2 text-xs text-muted-foreground">
-                {answered}/{questions.length} answered
+                {t('q.answeredCount', { n: answered, total: questions.length })}
               </span>
             </button>
           ) : questions.length > 1 ? (

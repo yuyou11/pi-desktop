@@ -334,10 +334,6 @@ export const agent = defineMessages({
     en: 'Context compression is not ready for this session yet.',
     zh: '此会话的上下文压缩尚未就绪。',
   },
-  'ag.contextCompression.compacted': {
-    en: 'Model context compressed for the next request. The transcript is unchanged.',
-    zh: '已压缩下次请求使用的模型上下文，对话记录保持不变。',
-  },
   'ag.contextCompression.nothing': {
     en: 'Nothing new to compress in the model context.',
     zh: '模型上下文中没有新的可压缩内容。',

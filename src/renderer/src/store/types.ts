@@ -174,6 +174,20 @@ export type Item =
       /** The summary body is expanded. */ openSummary: boolean;
     }
   /**
+   * One deterministic context compression. The transcript itself keeps every message: this is
+   * only the marker where the next request started using a checkpoint instead of older history.
+   */
+  | {
+      kind: 'compression';
+      key: string;
+      summary: string;
+      /** History records this pass removed from the model context. */
+      messages: number;
+      /** Estimated tokens those records cost in the previous request. */
+      tokens: number;
+      at: number;
+    }
+  /**
    * An idle rebuild: the card the model was handed, and the messages that left its context. Those sit
    * above the card and stay hidden until asked for, exactly like a compaction's history.
    */
@@ -204,7 +218,11 @@ export interface FileDetail {
   media?: { kind: 'audio' | 'video'; src: string } | null;
 }
 
-export type Detail = { type: 'plan'; key: string } | { type: 'agent'; toolCallId: string } | FileDetail;
+export type Detail =
+  | { type: 'plan'; key: string }
+  | { type: 'compression'; key: string }
+  | { type: 'agent'; toolCallId: string }
+  | FileDetail;
 
 /** A file open in the Files card. A tab nobody double-clicked is a preview: the next single click replaces it. */
 export interface FileTab {

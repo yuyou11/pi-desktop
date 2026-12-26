@@ -28,6 +28,8 @@ export interface Draft {
   sending: boolean;
   errors: string[];
   recoveries: { text: string; attachments: Attachment[]; references?: ContextReference[]; label?: string }[];
+  /** Bumped when a recovery fills an empty draft: the editor focuses and puts the caret at the end. */
+  focusVersion: number;
 }
 
 interface DraftState {
@@ -49,6 +51,7 @@ const blank = (key: string): Draft => ({
   sending: false,
   errors: [],
   recoveries: [],
+  focusVersion: 0,
 });
 
 /** Composer drafts are keyed per session (and per welcome screen). */
@@ -212,6 +215,7 @@ export const drafts = {
         d.references = s.references?.slice() ?? [];
         d.suggestion = null;
         d.revision++;
+        d.focusVersion++;
       } else
         d.recoveries.push({
           text: s.text,
@@ -231,9 +235,17 @@ export const drafts = {
       d.references = s.references?.slice() ?? [];
       d.suggestion = null;
       d.revision++;
+      d.focusVersion++;
     });
   },
   discard(key: string, index: number) {
     edit(key, (d) => void d.recoveries.splice(index, 1));
+  },
+  /** The session is gone: drop its draft (and any large attachments) from memory. */
+  forget(key: string) {
+    useDrafts.setState((st) => {
+      delete st.drafts[key];
+      if (st.active === key) st.active = null;
+    });
   },
 };

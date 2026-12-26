@@ -288,7 +288,13 @@ export function Workspace({ s, tabs }: { s: SessionView; tabs: WorkspaceTab[] })
               label = t('panel.newTab');
             } else {
               Icon = TABS[tab].icon;
-              label = t(tab === 'detail' && s.detail?.type === 'plan' ? 'plan.title' : TABS[tab].label);
+              label = t(
+                tab === 'detail' && s.detail?.type === 'plan'
+                  ? 'plan.title'
+                  : tab === 'detail' && s.detail?.type === 'compression'
+                    ? 'compact.summaryTitle'
+                    : TABS[tab].label,
+              );
             }
             const id = `${prefix}-${tab}`;
             return (

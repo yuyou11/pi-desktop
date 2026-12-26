@@ -221,6 +221,7 @@ export const thread = defineMessages({
   'q.preview': { en: 'Preview', zh: '预览' },
   'q.noPreview': { en: 'No preview for this option.', zh: '这个选项没有预览。' },
   'q.answered': { en: 'Answered', zh: '已回答' },
+  'q.answeredCount': { en: '{n}/{total} answered', zh: '{n}/{total} 已回答' },
   'q.dismissed': { en: 'Dismissed', zh: '已忽略' },
   'q.expandQuestions': { en: 'Expand questions', zh: '展开问题' },
   'q.collapseQuestions': { en: 'Collapse questions', zh: '收起问题' },
@@ -249,6 +250,7 @@ export const thread = defineMessages({
   'transcript.rate': { en: '{rate} token/s', zh: '{rate} token/s' },
   'transcript.waitingYou': { en: 'Waiting for you…', zh: '等你处理…' },
   'transcript.jump': { en: 'Jump to the newest message', zh: '跳到最新消息' },
+  'transcript.latest': { en: 'Latest', zh: '最新' },
   'transcript.turnNav.label': { en: 'Conversation turns', zh: '对话轮次' },
   'transcript.turnNav.jump': { en: 'Jump to turn {index}', zh: '跳到第 {index} 轮' },
   'transcript.turnNav.emptyAssistant': { en: 'No reply yet', zh: '还没有回复' },
@@ -288,6 +290,22 @@ export const thread = defineMessages({
   'compact.hideEarlier': { en: 'Hide earlier messages', zh: '收起之前的消息' },
   'compact.loadingEarlier': { en: 'Loading earlier messages…', zh: '正在加载之前的消息…' },
   'compact.summaryTip': { en: 'Show or hide the summary', zh: '展开或收起摘要' },
+  'compact.line': {
+    en: 'Context compacted · {n} history records compacted (~{tokens} tokens)',
+    zh: '上下文已压缩 · 已压缩 {n} 条历史记录（约 {tokens} 词元）',
+  },
+  'compact.summaryTitle': { en: 'Context summary', zh: '上下文摘要' },
+  'compact.summaryNote': {
+    en: 'Compressed {n} history records (~{tokens} tokens)',
+    zh: '已压缩 {n} 条历史记录（约 {tokens} 词元）',
+  },
+  'compact.openSummary': { en: 'Open the context summary', zh: '查看上下文摘要' },
+  'compact.copySummary': { en: 'Copy summary', zh: '复制摘要' },
+  'compact.copied': { en: 'Copied', zh: '已复制' },
+  'compact.noSummary': {
+    en: 'This compression only pruned old tool output; no summary was generated.',
+    zh: '本次压缩只裁剪了旧的工具输出，没有生成摘要。',
+  },
   'handoff.title': { en: 'Context rebuilt', zh: '上下文已重建' },
   'handoff.card': { en: 'Idle {idle} · {tokens} tokens dropped', zh: '空闲 {idle} · 丢弃 {tokens} tokens' },
   'handoff.tip': {
@@ -299,6 +317,7 @@ export const thread = defineMessages({
     zh: '已中断 · 告诉 Pi-studio 接下来该怎么做',
   },
   'status.retrying': { en: 'Retrying ({attempt}/{max}) — {error}', zh: '重试中（{attempt}/{max}）— {error}' },
+  'status.error': { en: 'Error: {message}', zh: '错误：{message}' },
   'status.tokens': { en: '{dur} · {tokens} tokens', zh: '{dur} · {tokens} tokens' },
   'transcript.rateTip': {
     en: 'Session average from API request start to response',

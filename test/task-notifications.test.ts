@@ -18,7 +18,6 @@ function notification(
     details: {
       title: 'Build',
       state,
-      resumesAgent: state !== 'running',
       ...(idInDetails ? { id } : {}),
     },
   } as unknown as AgentMessage;

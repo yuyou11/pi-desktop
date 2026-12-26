@@ -34,9 +34,8 @@ import { useT } from '@/lib/i18n';
 import { useShallow } from 'zustand/react/shallow';
 import { ago, fname } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { openDiffPanel, openPrComments, send, sessionDraftKey, setPrAuto } from '@/store/actions';
+import { openDiffPanel, openPrComments, sendAction, setPrAuto } from '@/store/actions';
 import { setPref, updateSession, useApp } from '@/store/app';
-import { drafts } from '@/store/drafts';
 import type { SessionView } from '@/store/types';
 
 /** The parts of a session the branch bar shows; streaming transcript fields are deliberately absent. */
@@ -140,8 +139,7 @@ export function PrBar({
   const current = available.find((a) => a.act === primary) ?? available.find((a) => a.act === 'sync');
   const ask = (command: BuiltinCommand, text: string) => {
     onNavigate?.();
-    drafts.setText(sessionDraftKey(id), encodeCommandMessage(command, text));
-    void send(false, 'action');
+    void sendAction(id, encodeCommandMessage(command, text));
   };
   // Files already dirty before this session are not in `changes`; count those instead.
   const dirtySet = new Set(st?.dirty ?? []);

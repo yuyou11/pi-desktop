@@ -114,10 +114,23 @@ export class AgentClient {
   }
 
   async call<T = unknown>(method: HostMethod, ...args: unknown[]): Promise<T> {
-    if (!this.child) this.spawn();
-    if (this.spawnError) throw this.spawnError;
-    await this.ready;
-    return (await this.send(method, args)) as T;
+    for (let attempt = 0; ; attempt++) {
+      if (!this.child) this.spawn();
+      if (this.spawnError) throw this.spawnError;
+      await this.ready;
+      // The host may exit between ready resolving and send reading the child. Nothing was sent,
+      // so start a fresh host and try once more instead of failing the user's action.
+      if (!this.child) {
+        if (attempt === 0) continue;
+        throw new Error('The agent host is not running');
+      }
+      try {
+        return (await this.send(method, args)) as T;
+      } catch (err) {
+        if (attempt === 0 && !this.child && (err as Error).message === 'The agent host is not running') continue;
+        throw err;
+      }
+    }
   }
 
   /** Orderly shutdown: dispose sessions, then end the process. */

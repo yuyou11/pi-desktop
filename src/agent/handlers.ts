@@ -9,7 +9,7 @@ import {
   isSpeechModelId,
   normalizeCustomSpeechConfig,
 } from '@shared/local-models';
-import type { HOST_CHANNELS } from '@shared/protocol';
+import type { HOST_CHANNELS, HostResource } from '@shared/protocol';
 import * as git from './git';
 import { readCustomizeFile } from './customize';
 import type { SessionHub } from './hub';
@@ -30,6 +30,15 @@ export function sessionHandlers(
     (fn: (hub: SessionHub, ...args: any[]) => unknown): Handler =>
     async (...args) =>
       fn(await ready, ...args);
+  /** Run a host-owned mutation, then tell every view of that resource to read it again. */
+  const changed =
+    (resource: HostResource, fn: (hub: SessionHub, ...args: any[]) => unknown): Handler =>
+    async (...args) => {
+      const h = await ready;
+      const result = await fn(h, ...args);
+      h.resourceChanged(resource);
+      return result;
+    };
   const speechModelArg = (value: unknown) => (isSpeechModelId(value) ? value : DEFAULT_SPEECH_MODEL);
   const scheduler = () => {
     const s = getScheduler();
@@ -160,7 +169,7 @@ export function sessionHandlers(
     'sessions:setKnowledge': withHub((h, id, ids) =>
       h.setKnowledge(String(id), Array.isArray(ids) ? ids.map(String) : []),
     ),
-    'personas:cover': withHub((h, id) => h.personas.cover(String(id))),
+    'personas:cover': changed('personas', (h, id) => h.personas.cover(String(id))),
     'sessions:fromPr': withHub((h, url, projects, parent, prefs, requestId) =>
       h.fromPr(url, projects, parent, prefs, requestId),
     ),
@@ -230,6 +239,7 @@ export function sessionHandlers(
     'sessions:readMedia': withHub((h, id, rel) => h.readMedia(id, rel)),
     'sessions:context': withHub((h, id) => h.context(id)),
     'sessions:stopTask': withHub((h, id, toolCallId) => h.stopTask(id, toolCallId)),
+    'sessions:stopTasks': withHub((h, id) => h.stopAllTasks(id)),
     'sessions:importable': withHub((h, dir) => h.importable(dir)),
     'sessions:import': withHub((h, file) => h.importSession(file)),
     'deepseek:scan': withHub((h, zip) => h.scanChatExport(zip)),
@@ -248,38 +258,42 @@ export function sessionHandlers(
     'customize:list': withHub((h, project) => h.customize.list(project)),
     'customize:connectors': withHub((h, project) => h.customize.connectors(project)),
     'customize:readFile': (file) => readCustomizeFile(file),
-    'customize:skillSetDisabled': withHub((h, file, disabled, project) =>
+    'customize:skillSetDisabled': changed('customize', (h, file, disabled, project) =>
       h.customize.setSkillDisabled(file, disabled, project),
     ),
-    'customize:skillCreate': withHub((h, draft, project) => h.customize.createSkill(draft, project)),
-    'customize:promptCreate': withHub((h, draft, project) => h.customize.createPrompt(draft, project)),
-    'customize:promptDelete': withHub((h, file, project) => h.customize.deletePrompt(file, project)),
-    'customize:claudeImport': withHub((h, project) => h.customize.importClaudeSkills(project)),
-    'customize:claudeDismiss': withHub((h, project) => h.customize.dismissClaudeSkills(project)),
-    'customize:connectorSave': withHub((h, draft, project) => h.customize.saveConnector(draft, project)),
-    'customize:connectorSetEnabled': withHub((h, name, scope, enabled, project) =>
+    'customize:skillCreate': changed('customize', (h, draft, project) => h.customize.createSkill(draft, project)),
+    'customize:promptCreate': changed('customize', (h, draft, project) => h.customize.createPrompt(draft, project)),
+    'customize:promptDelete': changed('customize', (h, file, project) => h.customize.deletePrompt(file, project)),
+    'customize:claudeImport': changed('customize', (h, project) => h.customize.importClaudeSkills(project)),
+    'customize:claudeDismiss': changed('customize', (h, project) => h.customize.dismissClaudeSkills(project)),
+    'customize:connectorSave': changed('customize', (h, draft, project) => h.customize.saveConnector(draft, project)),
+    'customize:connectorSetEnabled': changed('customize', (h, name, scope, enabled, project) =>
       h.customize.setConnectorEnabled(name, scope, enabled, project),
     ),
-    'customize:connectorRemove': withHub((h, name, scope, project) =>
+    'customize:connectorRemove': changed('customize', (h, name, scope, project) =>
       h.customize.removeConnector(name, scope, project),
     ),
-    'customize:connectorClearOverride': withHub((h, name, project) =>
+    'customize:connectorClearOverride': changed('customize', (h, name, project) =>
       h.customize.clearConnectorOverride(name, project),
     ),
-    'customize:skillDelete': withHub((h, file, project) => h.customize.deleteSkill(file, project)),
-    'customize:skillsFromGitRemove': withHub((h, repo, project) => h.customize.removeSkillRepo(repo, project)),
-    'customize:skillsFromGit': withHub((h, repo, subdir, project) =>
+    'customize:skillDelete': changed('customize', (h, file, project) => h.customize.deleteSkill(file, project)),
+    'customize:skillsFromGitRemove': changed('customize', (h, repo, project) =>
+      h.customize.removeSkillRepo(repo, project),
+    ),
+    'customize:skillsFromGit': changed('customize', (h, repo, subdir, project) =>
       h.customize.installSkillRepo(repo, subdir, project),
     ),
-    'customize:pluginInstall': withHub((h, source, scope, project) =>
+    'customize:pluginInstall': changed('customize', (h, source, scope, project) =>
       h.customize.installPlugin(source, scope, project),
     ),
-    'customize:pluginRemove': withHub((h, source, scope, project) => h.customize.removePlugin(source, scope, project)),
-    'customize:pluginUpdate': withHub((h, source, project) => h.customize.updatePlugins(source, project)),
+    'customize:pluginRemove': changed('customize', (h, source, scope, project) =>
+      h.customize.removePlugin(source, scope, project),
+    ),
+    'customize:pluginUpdate': changed('customize', (h, source, project) => h.customize.updatePlugins(source, project)),
     'customize:pluginResources': withHub((h, source, scope, project) =>
       h.customize.pluginResources(source, scope, project),
     ),
-    'customize:pluginSetResource': withHub((h, source, scope, resource, enabled, project) =>
+    'customize:pluginSetResource': changed('customize', (h, source, scope, resource, enabled, project) =>
       h.customize.setPluginResource(source, scope, resource, enabled, project),
     ),
     'plugins:list': withHub((h, project) => h.plugins.list(project)),
@@ -307,12 +321,12 @@ export function sessionHandlers(
       h.resourceChanged('artifacts');
       return saved;
     }),
-    'artifacts:remove': withHub(async (h, id, unpublish) => {
+    'artifacts:remove': changed('artifacts', async (h, id, unpublish) => {
       await h.artifacts.remove(id, unpublish);
       return h.artifacts.list();
     }),
-    'artifacts:publish': withHub((h, id) => h.artifacts.publish(id)),
-    'artifacts:unpublish': withHub((h, id) => h.artifacts.unpublish(id)),
+    'artifacts:publish': changed('artifacts', (h, id) => h.artifacts.publish(id)),
+    'artifacts:unpublish': changed('artifacts', (h, id) => h.artifacts.unpublish(id)),
     'storage:get': withHub((h) => h.storage.info()),
     'storage:save': withHub((h, draft) => h.storage.save(draft)),
     'storage:test': withHub((h, draft) => h.storage.test(draft)),

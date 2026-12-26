@@ -27,6 +27,7 @@ import { decodePrEvent } from '@shared/pr-event';
 import { isPresentedFile, type PresentedFile } from '@shared/presented';
 import { typedText } from '@shared/skill-message';
 import { CODEMODE_TOOL, hasScriptToolRow } from '@shared/script-tools';
+import { CONTEXT_COMPRESSION_MARKER_TYPE, normalizeContextCompressionMarker } from '@shared/context-compression';
 import { desktopActivityDetails } from '@shared/desktop-activity';
 import * as previews from '@shared/tool-previews';
 import { fmtDur, fmtTok, relPath } from '@/lib/format';
@@ -131,6 +132,13 @@ export const find = <K extends Item['kind']>(s: SessionView, kind: K, pred: (ite
 export const findByKey = (s: SessionView, key: string | null | undefined) =>
   key ? s.items.find((i) => i.key === key) : undefined;
 
+/** A prompt still waiting for host confirmation; a failed/exited one keeps its key for late dedupe but no longer blocks history actions. */
+export const hasPendingUser = (s: SessionView | undefined) =>
+  !!s?.pendingUser.some((key) => {
+    const item = findByKey(s, key);
+    return item?.kind === 'user' && !item.failed && !item.exited && !item.delivered;
+  });
+
 /** The group and tool for a tool call id, newest first. */
 export function findTool(s: SessionView, id: string) {
   for (let i = s.items.length - 1; i >= 0; i--) {
@@ -179,7 +187,7 @@ function currentGroup(s: SessionView, view: ViewMode) {
 function thinkingGroup(s: SessionView, view: ViewMode) {
   const last = s.items.at(-1);
   if (last?.kind !== 'group' || !last.tools.length) return currentGroup(s, view);
-  if (!verbose(view) && !last.tools.some((tool) => tool.status === 'running')) last.open = false;
+  if (!verbose(view) && !last.userToggled && !last.tools.some((tool) => tool.status === 'running')) last.open = false;
   return push<ItemOf<'group'>>(s, { kind: 'group', key: newKey(), thoughts: [], tools: [], open: verbose(view) }, view);
 }
 
@@ -317,7 +325,7 @@ export function toolStart(
       {
         kind: 'plan',
         key: newKey(),
-        title: ev.args?.title || 'Plan',
+        title: ev.args?.title || t('plan.title'),
         md: ev.args?.plan || '',
         toolCallId: ev.toolCallId,
         requestId: null,
@@ -730,13 +738,15 @@ export function applyPiEvent(s: SessionView, ev: PiEvent, view: ViewMode): Effec
       else if (m.role === 'assistant') {
         const c = s.cur;
         // message_end is authoritative: reconcile streamed text/thinking with the final content.
-        const finalText = (Array.isArray(m.content) ? m.content : [])
-          .filter((b) => b.type === 'text')
-          .map((b) => b.text)
-          .join('');
+        const textBlocks = (Array.isArray(m.content) ? m.content : []).filter((b) => b.type === 'text');
+        const finalText = textBlocks.map((b) => b.text).join('');
+        // Streaming creates one item per text block (a message can hold text, thinking, more text).
+        // Reconcile only the block `c.text` points at; assigning the joined text to it would repeat
+        // every earlier block inside the last one.
+        const lastText = textBlocks.at(-1)?.text ?? finalText;
         const live = findByKey(s, c?.text);
         if (live?.kind === 'text') {
-          live.text = finalText || live.text;
+          live.text = lastText || live.text;
           live.live = false;
           live.msgTs = m.timestamp;
         } else if (finalText && !s.items.some((i) => i.kind === 'text' && i.msgTs === m.timestamp)) {
@@ -772,11 +782,14 @@ export function applyPiEvent(s: SessionView, ev: PiEvent, view: ViewMode): Effec
         }
         if (m.stopReason === 'error' || m.stopReason === 'aborted') s.suggestionEligible = false;
         if (m.stopReason === 'error' && m.errorMessage)
-          push(s, { kind: 'note', key: newKey(), level: 'error', text: `Error: ${m.errorMessage}` }, view);
+          push(
+            s,
+            { kind: 'note', key: newKey(), level: 'error', text: t('status.error', { message: m.errorMessage }) },
+            view,
+          );
         if (m.stopReason === 'aborted') push(s, { kind: 'note', key: newKey(), text: t('status.interrupted') }, view);
         s.cur = null;
       } else if (m.role === 'custom') {
-        if (m.customType === TASK_NOTIFICATION_TYPE && m.details?.resumesAgent) s.suggestionEligible = false;
         appendCustomMessage(s, m, view);
       }
       // The context grows after every persisted message of a turn, not only when the whole turn settles:
@@ -993,7 +1006,7 @@ export function resolveUi(s: SessionView, requestId: string, label: string) {
 // ------------------------------------------------------------ history
 
 /** Rebuild the transcript from pi's message list (session resume). */
-export function replay(s: SessionView, messages: AgentMessage[], view: ViewMode) {
+export function replay(s: SessionView, messages: AgentMessage[], view: ViewMode, streaming = false) {
   s.items = [];
   s.queuedPeers = [];
   s.lastTodos = [];
@@ -1011,7 +1024,7 @@ export function replay(s: SessionView, messages: AgentMessage[], view: ViewMode)
   s.pendingUser = [];
   s.suggestionEligible = false;
   s.compacting = false;
-  appendMessages(s, messages, view);
+  appendMessages(s, messages, view, streaming);
   for (const i of s.items) if (i.kind === 'group') i.open = verbose(view);
 }
 
@@ -1050,6 +1063,18 @@ function appendCustomMessage(s: SessionView, m: AgentMessage, view: ViewMode) {
 
 /** A handoff shows a single line; its full text is for the model, not the reader. */
 function customItem(m: AgentMessage): Item | null {
+  if (m.customType === CONTEXT_COMPRESSION_MARKER_TYPE) {
+    const marker = normalizeContextCompressionMarker(m.details);
+    if (!marker) return null;
+    return {
+      kind: 'compression',
+      key: newKey(),
+      summary: marker.summary,
+      messages: marker.messages,
+      tokens: marker.tokens,
+      at: marker.at,
+    };
+  }
   if (m.customType === TASK_NOTIFICATION_TYPE) {
     const content = textOf(m.content);
     const task = taskNotification(m.details);
@@ -1092,7 +1117,7 @@ function bashExecutionItem(m: AgentMessage): ItemOf<'bash'> {
   };
 }
 
-function appendMessages(s: SessionView, messages: AgentMessage[], view: ViewMode) {
+function appendMessages(s: SessionView, messages: AgentMessage[], view: ViewMode, streaming = false) {
   let sawAssistant = false;
   for (const m of messages) {
     if (m.role === 'user') {
@@ -1135,7 +1160,12 @@ function appendMessages(s: SessionView, messages: AgentMessage[], view: ViewMode
         }
       }
       if (m.stopReason === 'error' && m.errorMessage)
-        s.items.push({ kind: 'note', key: newKey(), level: 'error', text: `Error: ${m.errorMessage}` });
+        s.items.push({
+          kind: 'note',
+          key: newKey(),
+          level: 'error',
+          text: t('status.error', { message: m.errorMessage }),
+        });
     } else if (m.role === 'toolResult') {
       // Nested sends have execution events live, but only the parent result is in history.
       for (const call of m.nestedCalls?.calls ?? []) {
@@ -1173,7 +1203,36 @@ function appendMessages(s: SessionView, messages: AgentMessage[], view: ViewMode
       });
     }
   }
-  if (sawAssistant) s.items.push({ kind: 'foot', key: newKey(), t: s.meta.updatedAt });
+  if (sawAssistant && !streaming) s.items.push({ kind: 'foot', key: newKey(), t: s.meta.updatedAt });
+}
+
+/**
+ * Rebuild the live tail of a reply that is still streaming when the session is opened. The message
+ * is not in `messages` yet (pi appends it at message_end), so without this the text already on
+ * screen is lost and the next delta starts a new reply. Completed blocks are closed; the last one
+ * stays live for the events that follow.
+ */
+export function resumeStream(s: SessionView, message: AgentMessage, view: ViewMode) {
+  const blocks = Array.isArray(message.content) ? message.content : [];
+  if (!blocks.length) return;
+  applyPiEvent(s, { type: 'message_start', message: { role: 'assistant', content: [] } }, view);
+  const last = blocks.length - 1;
+  blocks.forEach((block, index) => {
+    const live = index === last;
+    const update = (assistantMessageEvent: Record<string, unknown>) =>
+      applyPiEvent(s, { type: 'message_update', assistantMessageEvent }, view);
+    if (block.type === 'thinking' && typeof block.thinking === 'string') {
+      update({ type: 'thinking_start' });
+      if (block.thinking) update({ type: 'thinking_delta', delta: block.thinking });
+      if (!live) update({ type: 'thinking_end', content: block.thinking });
+    } else if (block.type === 'text' && typeof block.text === 'string') {
+      update({ type: 'text_start' });
+      if (block.text) update({ type: 'text_delta', delta: block.text });
+      if (!live) update({ type: 'text_end', content: block.text });
+    } else if (block.type === 'toolCall' && live) {
+      update({ type: 'toolcall_start', toolName: block.name ?? 'tool' });
+    }
+  });
 }
 
 /**

@@ -187,3 +187,29 @@ export function normalizeContextCompression(raw: unknown): ContextCompressionSet
 export function resolveCompressionLanguage(language: ContextCompressionLanguage, locale: 'en' | 'zh'): 'en' | 'zh' {
   return language === 'auto' ? locale : language;
 }
+
+/** Custom session entry for one compression checkpoint: display-only, never part of the model context. */
+export const CONTEXT_COMPRESSION_MARKER_TYPE = 'pi-studio-context-compression-marker';
+
+/** What the transcript shows for a compression that changed the next request. */
+export interface ContextCompressionMarker {
+  /** The checkpoint summary the next request uses; empty for a pass that only pruned tool output. */
+  summary: string;
+  /** History records this pass removed from the model context. */
+  messages: number;
+  /** Estimated tokens those records cost in the previous request. */
+  tokens: number;
+  /** When the checkpoint was created. */
+  at: number;
+}
+
+/** Defensive read for a marker written by this or an older build. */
+export function normalizeContextCompressionMarker(raw: unknown): ContextCompressionMarker | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const input = raw as Partial<ContextCompressionMarker>;
+  if (typeof input.summary !== 'string') return undefined;
+  if (typeof input.messages !== 'number' || !Number.isInteger(input.messages) || input.messages < 0) return undefined;
+  if (typeof input.tokens !== 'number' || !Number.isFinite(input.tokens) || input.tokens < 0) return undefined;
+  if (typeof input.at !== 'number' || !Number.isFinite(input.at) || input.at < 0) return undefined;
+  return { summary: input.summary, messages: input.messages, tokens: input.tokens, at: input.at };
+}

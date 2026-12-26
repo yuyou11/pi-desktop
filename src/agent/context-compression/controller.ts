@@ -16,8 +16,8 @@ import type {
   SessionEntry,
   TurnEndEvent,
 } from '@earendil-works/pi-coding-agent';
-import type { ContextCompressionSettings } from '@shared/context-compression';
-import { resolveCompressionLanguage } from '@shared/context-compression';
+import type { ContextCompressionMarker, ContextCompressionSettings } from '@shared/context-compression';
+import { CONTEXT_COMPRESSION_MARKER_TYPE, resolveCompressionLanguage } from '@shared/context-compression';
 import { activeLocale, tr } from '@shared/i18n/runtime';
 import { PEER_HINTS_CUSTOM_TYPE } from '@shared/peer-hints';
 import { collectPruneReplacements, type StoredPrune } from './pruner';
@@ -50,6 +50,8 @@ export interface CompactNowResult {
   estimatedTokensAfter: number;
   contextWindow: number;
   changed: boolean;
+  /** The transcript line this pass produced, when the context actually changed. */
+  marker?: ContextCompressionMarker;
 }
 
 export interface ContextCompressionHandle {
@@ -60,6 +62,8 @@ export interface OutboundCompressionDeps {
   getConfig: () => ContextCompressionSettings;
   /** Persist extension state in the session without touching its model context. */
   appendEntry: (customType: string, data?: unknown) => void;
+  /** A compression changed the next request: show one line in the transcript. */
+  onCompressed?: (marker: ContextCompressionMarker) => void;
 }
 
 interface ResolvedBase {
@@ -72,6 +76,7 @@ interface PlanResult {
   changed: boolean;
   summaryChanged: boolean;
   pruneChanged: boolean;
+  marker?: ContextCompressionMarker;
 }
 
 function modelKey(model?: { provider?: string; id?: string }): string | undefined {
@@ -248,6 +253,7 @@ export class OutboundCompressionController implements ContextCompressionHandle {
     const contextWindow = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
     const plan = this.planCompression(filteredBase, state, 'manual', cfg, usage, contextWindow);
     if (plan.state) this.writeState(plan.state);
+    if (plan.marker) this.recordMarker(plan.marker);
     this.rounds = 0;
     this.stopWarming = this.stopWarming || plan.changed;
     const afterOutbound = renderOutboundMessages(filteredBase, this.state);
@@ -259,7 +265,18 @@ export class OutboundCompressionController implements ContextCompressionHandle {
       estimatedTokensAfter,
       contextWindow,
       changed: plan.changed,
+      ...(plan.marker ? { marker: plan.marker } : {}),
     };
+  }
+
+  /** Record a compression in the session for replay, and tell the live view right away. */
+  private recordMarker(marker: ContextCompressionMarker): void {
+    try {
+      this.deps.appendEntry(CONTEXT_COMPRESSION_MARKER_TYPE, marker);
+    } catch {
+      // Persistence is best-effort; this turn still shows and applies the checkpoint.
+    }
+    this.deps.onCompressed?.(marker);
   }
 
   onContext(event: ContextEvent, ctx: ExtensionContext): ContextEventResult {
@@ -321,6 +338,7 @@ export class OutboundCompressionController implements ContextCompressionHandle {
         usage?.contextWindow ?? ctx.model?.contextWindow ?? 0,
       );
       if (plan.changed && plan.state) this.writeState(plan.state);
+      if (plan.marker) this.recordMarker(plan.marker);
       if (reason === 'round' || reason === 'manual' || plan.changed) {
         this.rounds = 0;
       }
@@ -392,7 +410,13 @@ export class OutboundCompressionController implements ContextCompressionHandle {
           assistantCount: assistantCountOf(filteredBase),
           prunes: nextPrunes.filter((prune) => prune.index >= prefixCount),
         };
-        return { state: prunedState, changed: true, summaryChanged: false, pruneChanged: true };
+        return {
+          state: prunedState,
+          changed: true,
+          summaryChanged: false,
+          pruneChanged: true,
+          marker: this.pruneMarker(oldPrunes, nextPrunes, before - after, prunedState.summary),
+        };
       }
     }
 
@@ -413,19 +437,68 @@ export class OutboundCompressionController implements ContextCompressionHandle {
         prunes: nextPrunes.filter((prune) => prune.index >= cut),
         prefixAnchor: anchorOf(filteredBase[cut - 1]),
       };
-      return { state: nextState, changed: true, summaryChanged: true, pruneChanged: prunesChanged };
+      return {
+        state: nextState,
+        changed: true,
+        summaryChanged: true,
+        pruneChanged: prunesChanged,
+        marker: {
+          summary,
+          messages: cut - prefixCount,
+          tokens: messagesTokens(filteredBase.slice(prefixCount, cut), mode),
+          at: Date.now(),
+        },
+      };
     }
 
     if (prunesChanged) {
+      const before = this.prunedTokens(filteredBase, oldPrunes, prefixCount, mode);
+      const after = this.prunedTokens(filteredBase, nextPrunes, prefixCount, mode);
       const prunedState: StoredCompressionState = {
         ...(previous ?? { version: 1 as const, prefixCount: 0, assistantCount: 0, prunes: [], omissions: [] }),
         assistantCount: assistantCountOf(filteredBase),
         prunes: nextPrunes.filter((prune) => prune.index >= prefixCount),
       };
-      return { state: prunedState, changed: true, summaryChanged: false, pruneChanged: true };
+      return {
+        state: prunedState,
+        changed: true,
+        summaryChanged: false,
+        pruneChanged: true,
+        marker: this.pruneMarker(oldPrunes, nextPrunes, before - after, prunedState.summary),
+      };
     }
 
     return { changed: false, summaryChanged: false, pruneChanged: false };
+  }
+
+  /** Tokens of the retained suffix after applying one set of prune replacements. */
+  private prunedTokens(
+    filteredBase: CompressionMessage[],
+    prunes: StoredPrune[],
+    from: number,
+    mode: 'cjk' | 'ascii',
+  ): number {
+    return messagesTokens(
+      filteredBase.slice(from).map((message, index) => this.withPrune(message, prunes, from + index)),
+      mode,
+    );
+  }
+
+  /** The marker for a pass that only pruned old tool output. */
+  private pruneMarker(
+    oldPrunes: StoredPrune[],
+    nextPrunes: StoredPrune[],
+    tokensSaved: number,
+    summary: string | undefined,
+  ): ContextCompressionMarker {
+    const before = new Set(oldPrunes.map((prune) => prune.index));
+    const changed = new Set(nextPrunes.filter((prune) => !before.has(prune.index)).map((prune) => prune.index));
+    return {
+      summary: summary ?? '',
+      messages: changed.size,
+      tokens: Math.max(0, tokensSaved),
+      at: Date.now(),
+    };
   }
 
   /** Apply one stored prune to a message, matching the outbound renderer's semantics. */

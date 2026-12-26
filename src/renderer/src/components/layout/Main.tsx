@@ -813,9 +813,11 @@ export function Main() {
                   ? t('page.personas')
                   : knowledgePage
                     ? t('page.knowledge')
-                    : pluginPage
-                      ? pluginTitle
-                      : undefined;
+                    : minutesPage
+                      ? t('page.minutes')
+                      : pluginPage
+                        ? pluginTitle
+                        : undefined;
   const page = mcpPage ? (
     <McpPage />
   ) : customize ? (

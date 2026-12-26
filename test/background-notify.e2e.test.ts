@@ -1,6 +1,6 @@
 // End-to-end: a real pi AgentSession with desktop-kit, driven by a scripted offline model.
-// Proves the wake-up the prompt relies on: a background task that finishes while the
-// session sits idle (its turn already ended) starts a new turn by itself.
+// A background task that finishes while the session sits idle (its turn already ended)
+// is recorded in the conversation, but does not start a new turn by itself.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -110,7 +110,7 @@ const assistantTexts = (session: { messages: unknown }) =>
     );
 
 describe('background task notifications', () => {
-  it('wakes the model when a shell command exits after the turn ended', async () => {
+  it('records a shell exit after the turn without waking the model, and delivers it on the next prompt', async () => {
     const { session, tasks, custom, wire } = await makeSession((step) =>
       step === 1
         ? msg(
@@ -118,7 +118,6 @@ describe('background task notifications', () => {
               call('pidesk_bg_shell', {
                 command: 'node -e "setTimeout(() => console.log(\'bg-done\'), 800)"',
                 description: 'Slow command',
-                wait_seconds: 30,
               }),
             ],
             { stopReason: 'toolUse' },
@@ -133,40 +132,46 @@ describe('background task notifications', () => {
     expect(tasks.filter((t) => t.state !== 'running')).toEqual([]);
     expect(custom).toHaveLength(0);
 
-    // Nobody prompts: the exit notification has to start the next turn itself.
-    await until(() => assistantTexts(session).includes('answer 3'));
+    // Nobody prompts: the exit notification is recorded, not turned into a model round.
+    await until(() => tasks.at(-1)?.state === 'done');
+    await until(() => custom.length === 1);
+    await sleep(300);
+    expect(assistantTexts(session)).toEqual(['answer 2']);
     expect(custom).toHaveLength(1);
     expect(custom[0]).toMatchObject({
       customType: 'pi-desktop-task-notification',
-      details: { title: 'Slow command', state: 'done', resumesAgent: true },
+      details: { title: 'Slow command', state: 'done' },
     });
+    expect(custom[0].details).not.toHaveProperty('resumesAgent');
     expect(custom[0].content).toMatch(/exited with code 0/);
     expect(custom[0].content).toMatch(/bg-done/);
     expect(tasks.at(-1)).toMatchObject({ state: 'done', shell: { exitCode: 0 } });
 
-    // The event that woke the session belongs between the two answers, not in a user bubble.
+    // The recorded event belongs after the answer, not in a user bubble, and leaves the session idle.
     const view = emptySession({ id: 's1' } as SessionMeta);
-    const wake = wire.findIndex((e, i) => e.type === 'agent_start' && i > 0);
-    expect(wake).toBeGreaterThan(0);
-    let runningAtWake = false;
-    for (const [i, event] of wire.entries()) {
-      applyPiEvent(view, event, 'normal');
-      if (i === wake) runningAtWake = view.running;
-    }
-    expect(runningAtWake).toBe(true); // the UI shows the new turn as running
+    for (const event of wire) applyPiEvent(view, event, 'normal');
+    expect(wire.filter((e) => e.type === 'agent_start')).toHaveLength(1);
+    expect(view.running).toBe(false);
     const shown = view.items.flatMap((item) => (item.kind === 'text' ? [item.text] : []));
-    expect(shown).toContain('answer 2');
-    expect(shown).toContain('answer 3');
+    expect(shown).toEqual(['answer 2']);
     const eventAndReplies = () =>
       view.items.flatMap((item) => (item.kind === 'taskEvent' || item.kind === 'text' ? [item.text] : []));
-    expect(eventAndReplies()).toEqual(['answer 2', expect.stringContaining('bg-done'), 'answer 3']);
+    expect(eventAndReplies()).toEqual(['answer 2', expect.stringContaining('bg-done')]);
     const live = eventAndReplies();
+    expect(live[1]).toContain('Background command "Slow command" exited with code 0');
     expect(live[1]).not.toContain('<task-notification');
+    const taskEvents = view.items.filter((item) => item.kind === 'taskEvent');
+    expect(taskEvents).toHaveLength(1);
+    expect(taskEvents[0].task).toMatchObject({ title: 'Slow command', state: 'done' });
     replay(view, session.messages as unknown as AgentMessage[], 'normal');
     expect(eventAndReplies()).toEqual(live);
     // Only the prompt the test sent: the notification is a custom message and gets no bubble.
     const users = view.items.flatMap((item) => (item.kind === 'user' ? [item.text] : []));
     expect(users).toEqual(['start a slow command in the background']);
     expect(view.running).toBe(false);
+
+    // On the next user prompt the recorded notification is part of the context.
+    await session.prompt('what happened?');
+    expect(assistantTexts(session)).toEqual(['answer 2', 'answer 3']);
   }, 60_000);
 });

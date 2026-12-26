@@ -266,10 +266,21 @@ function pick(e: React.MouseEvent, id: string, visible: string[]) {
 function nest(list: SessionSummary[]) {
   const ids = new Set(list.map((s) => s.meta.id));
   const out: { s: SessionSummary; child: boolean }[] = [];
+  const children = new Map<string, SessionSummary[]>();
+  for (const s of list) {
+    const parent = s.meta.parentId;
+    if (!parent || !ids.has(parent)) continue;
+    const siblings = children.get(parent) ?? [];
+    siblings.push(s);
+    children.set(parent, siblings);
+  }
+  const visit = (s: SessionSummary, child: boolean) => {
+    out.push({ s, child });
+    for (const c of children.get(s.meta.id) ?? []) visit(c, true);
+  };
   for (const s of list) {
     if (s.meta.parentId && ids.has(s.meta.parentId)) continue;
-    out.push({ s, child: false });
-    for (const c of list.filter((x) => x.meta.parentId === s.meta.id)) out.push({ s: c, child: true });
+    visit(s, false);
   }
   return out;
 }
@@ -838,9 +849,15 @@ const usePage = () =>
                 ? 'projects'
                 : s.personasPage
                   ? 'personas'
-                  : s.pluginPage
-                    ? `plugin:${s.pluginPage}`
-                    : null,
+                  : s.knowledgePage
+                    ? 'knowledge'
+                    : s.mcpPage
+                      ? 'mcp'
+                      : s.minutesPage
+                        ? 'minutes'
+                        : s.pluginPage
+                          ? `plugin:${s.pluginPage}`
+                          : null,
   );
 
 function FolderHeader({

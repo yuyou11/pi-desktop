@@ -87,8 +87,9 @@ const isRegularTab = (tab: unknown): tab is keyof Panels => PANEL_ORDER.some((pa
 /** Stable rendering order for panel contents, independent of the order of their buttons. */
 export function workspacePanelTabs(s: WorkspaceTabsSource, canTerminal: boolean): WorkspaceTab[] {
   const kind = s.meta.kind;
-  // Chat has no workspace at all: it is a conversation, not a place to inspect files, diffs or tasks.
-  if (kind === 'chat') return [];
+  // Chat has no workspace; the one thing that still opens there is a compression summary the
+  // transcript line asks for (the same right-side detail panel the other sessions use).
+  if (kind === 'chat') return s.detail?.type === 'compression' ? ['detail'] : [];
   const work = kind === 'work';
   const tabs: WorkspaceTab[] = PANEL_ORDER.filter((tab) => {
     if (!s.panels[tab]) return false;

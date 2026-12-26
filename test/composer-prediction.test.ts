@@ -18,10 +18,10 @@ function session() {
   const start = () => event({ type: 'agent_start' });
   const launch = (toolName: string, background: boolean) =>
     event({ type: 'tool_execution_end', toolName, toolCallId: 'call', result: { details: { background } } });
-  const report = (resumesAgent: boolean) =>
+  const report = () =>
     event({
       type: 'message_end',
-      message: { role: 'custom', customType: TASK_NOTIFICATION_TYPE, content: 'Finished', details: { resumesAgent } },
+      message: { role: 'custom', customType: TASK_NOTIFICATION_TYPE, content: 'Finished', details: {} },
     });
   return { s, event, start, end, queue, deliver, launch, report };
 }
@@ -72,8 +72,10 @@ describe('Composer input prediction', () => {
     expect(chat.end()).toBe('predict'); // The previous task need not finish before this reply.
 
     chat.start();
-    chat.report(true);
-    expect(chat.end()).toBe('clear'); // The old task is now waking the agent on its own.
+    chat.queue('One more thing');
+    chat.deliver('One more thing');
+    chat.report();
+    expect(chat.end()).toBe('predict'); // A passive task report does not take over the turn.
   });
 
   it('allows a queued user follow-up once delivered, even if a prior turn launched a background task', () => {
@@ -85,7 +87,7 @@ describe('Composer input prediction', () => {
     chat.queue('Explain the next step');
     expect(chat.s.suggestionEligible).toBe(false);
     chat.deliver('Explain the next step');
-    chat.report(false); // A passive result does not start a model turn.
+    chat.report(); // A passive result does not start a model turn.
     chat.launch('pidesk_task', false);
     expect(chat.end()).toBe('predict');
   });
@@ -119,14 +121,8 @@ describe('Composer input prediction', () => {
     expect(chat.end()).toBe('predict'); // A plain-text question can still get a suggestion.
   });
 
-  it('does not predict when a completion wake-up takes over or the run is stopped', () => {
+  it('does not predict after the run is stopped', () => {
     const chat = session();
-    chat.start();
-    chat.queue('Explain the next step');
-    chat.deliver('Explain the next step');
-    chat.report(true);
-    expect(chat.end()).toBe('clear');
-
     chat.start();
     chat.queue('Try again');
     chat.deliver('Try again');

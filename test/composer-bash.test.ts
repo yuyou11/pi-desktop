@@ -11,6 +11,8 @@ const meta = { id: 's1', title: 'Main', kind: 'code', projectPath: '/p', cwd: '/
 /** What the fake host answers for `sessions:bash`; the test decides per call. */
 let answer: (command: string) => Promise<unknown>;
 const ran: { command: string; options: { excludeFromContext?: boolean; id?: string } }[] = [];
+const channels: { channel: string; args: unknown[] }[] = [];
+let clearQueue = { steering: [] as string[], followUp: [] as string[] };
 /** Frames `requestAnimationFrame` queued: host events are folded a frame at a time. */
 const frames: (() => void)[] = [];
 
@@ -30,6 +32,8 @@ Object.assign(globalThis, {
       boot: { settings: {}, info: {} },
       getPathForFile: () => '',
       invoke: (channel: string, ...args: unknown[]) => {
+        channels.push({ channel, args });
+        if (channel === 'sessions:clearQueue') return Promise.resolve(clearQueue);
         if (channel !== 'sessions:bash') return Promise.resolve(null);
         const record = {
           command: String(args[1]),
@@ -60,7 +64,7 @@ Object.assign(globalThis, {
   cancelAnimationFrame: () => {},
 });
 
-const { runBash, send, handleHostEvent } = await import('../src/renderer/src/store/actions');
+const { runBash, send, stop, handleHostEvent } = await import('../src/renderer/src/store/actions');
 const { emptySession, findByKey } = await import('../src/renderer/src/store/transcript');
 const { getApp, setApp } = await import('../src/renderer/src/store/app');
 const { activeDraft, drafts, sessionDraftKey } = await import('../src/renderer/src/store/drafts');
@@ -81,6 +85,8 @@ const update = (key: string, delta: string) =>
 
 beforeEach(() => {
   ran.length = 0;
+  channels.length = 0;
+  clearQueue = { steering: [], followUp: [] };
   frames.length = 0;
   setApp((st) => {
     st.sessions[meta.id] = emptySession(meta);
@@ -141,5 +147,55 @@ describe('runBash', () => {
     expect(activeDraft()!.text).toBe('');
     const ranItem = item()!;
     expect(ranItem).toMatchObject({ command: 'echo hi', output: 'hi\n', running: false });
+  });
+
+  it('stops a running `!command` even though the session is not running a turn', async () => {
+    let finish!: (result: unknown) => void;
+    answer = () => new Promise((resolve) => (finish = resolve));
+    const run = runBash(meta.id, 'sleep 60', false);
+    expect(item()).toMatchObject({ running: true });
+    expect(getApp().sessions[meta.id].running).toBe(false);
+
+    await stop(meta.id);
+    expect(channels.some((entry) => entry.channel === 'sessions:abort')).toBe(true);
+
+    finish({ output: '', cancelled: true, truncated: false });
+    await run;
+    expect(item()).toMatchObject({ running: false, cancelled: true });
+  });
+
+  it('recovers a queued skill message when pi expanded it before clearing the queue', async () => {
+    const draftKey = sessionDraftKey(meta.id);
+    drafts.activate(draftKey);
+    drafts.clear(draftKey);
+    clearQueue = {
+      steering: [
+        '<skill name="review" location="/skills/review/SKILL.md">\nReview the changes.\n</skill>\n\nlook here',
+      ],
+      followUp: [],
+    };
+    setApp((st) => {
+      const v = st.sessions[meta.id];
+      v.running = true;
+      v.items.push({
+        kind: 'user',
+        key: 'queued-skill',
+        text: '/skill:review look here',
+        attachments: [],
+        clientId: 'client-1',
+        queued: true,
+        wire: '/skill:review look here',
+        submission: { text: '/skill:review look here', attachments: [], clientId: 'client-1' },
+      });
+      v.pendingUser.push('queued-skill');
+    });
+
+    await stop(meta.id);
+
+    const v = getApp().sessions[meta.id];
+    expect(findByKey(v, 'queued-skill')).toBeUndefined();
+    expect(v.pendingUser).toEqual([]);
+    expect(activeDraft()!.text).toBe('/skill:review look here');
+    expect(channels.some((entry) => entry.channel === 'sessions:abort')).toBe(true);
   });
 });

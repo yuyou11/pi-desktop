@@ -55,6 +55,7 @@ import {
   AskCard,
   BashItem,
   CompactionItem,
+  CompressionItem,
   FootItem,
   GroupItem,
   HandoffItem,
@@ -324,6 +325,8 @@ function renderItem(
       return <SuggestItem sid={sid} item={item} />;
     case 'compaction':
       return <CompactionItem sid={sid} item={item} before={before?.get(item.key) ?? 0} />;
+    case 'compression':
+      return <CompressionItem sid={sid} item={item} />;
     case 'handoff':
       return <HandoffItem sid={sid} item={item} before={before?.get(item.key) ?? 0} />;
     case 'peerSend':
@@ -618,6 +621,7 @@ export function Transcript({ s }: { s: SessionView }) {
   /** Mounted rows whose content or width/theme changed since their last measurement. */
   const pendingMeasure = useRef(new Map<string, { item: Item; base: string }>());
   const measureFrame = useRef(0);
+  const remeasureFrame = useRef(0);
   const rangeFrame = useRef(0);
   /** The first row in view when a chunk was prepended, so the view can stay on it. */
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
@@ -625,6 +629,8 @@ export function Transcript({ s }: { s: SessionView }) {
   const pendingAnchor = useRef<{ key: string; offset: number } | null>(null);
   /** A row revealItem asked for, waiting for the window/hydration change that mounts it. */
   const pendingReveal = useRef<{ key: string; quote?: string; align?: RevealAlign } | null>(null);
+  /** The offset a follow scroll set, so its own scroll event is not mistaken for the user returning. */
+  const autoScrollTop = useRef<number | null>(null);
   /** Repaint after a chunk; also re-runs the quote marks once the rows they point at exist. */
   const [windowEpoch, bumpWindow] = useReducer((n: number) => n + 1, 0);
   // A width change invalidates the cached row layout; repaint so spacers use the new measurements.
@@ -663,12 +669,25 @@ export function Transcript({ s }: { s: SessionView }) {
     }
     const viewportRect = el.getBoundingClientRect();
     const positions: TurnNavQueryPosition[] = [];
-    for (const row of el.querySelectorAll<HTMLElement>('[data-item-key]')) {
-      const key = row.dataset.itemKey;
-      if (!key || !keys.has(key)) continue;
-      const rect = row.getBoundingClientRect();
-      const start = el.scrollTop + rect.top - viewportRect.top;
-      positions.push({ key, start, end: start + rect.height });
+    const layout = layoutRef.current;
+    const structure = structureRef.current;
+    if (windowing.current && layout && layout.structure === structure) {
+      // Windowed rows outside the viewport are unmounted: use the layout's full row geometry,
+      // not just the rows that happen to be in the DOM, or the active turn disappears.
+      ensureOffsets(layout);
+      structure.rows.forEach((row, index) => {
+        if (!keys.has(row.key)) return;
+        const start = layout.offsets[index];
+        positions.push({ key: row.key, start, end: start + layout.heights[index] });
+      });
+    } else {
+      for (const row of el.querySelectorAll<HTMLElement>('[data-item-key]')) {
+        const key = row.dataset.itemKey;
+        if (!key || !keys.has(key)) continue;
+        const rect = row.getBoundingClientRect();
+        const start = el.scrollTop + rect.top - viewportRect.top;
+        positions.push({ key, start, end: start + rect.height });
+      }
     }
     const next = resolveTurnNavActiveKey({
       positions,
@@ -685,6 +704,53 @@ export function Transcript({ s }: { s: SessionView }) {
     });
   }, [syncTurnNavActive]);
   useEffect(() => () => cancelAnimationFrame(turnNavSyncFrame.current), []);
+
+  // Local DOM changes (an expanded thought list, a loaded image or diagram, quote pins) change a
+  // measured row's height without changing its item. Re-measure mounted rows from the layout, not
+  // from the cached row identity, so the spacers keep matching the real content.
+  const remeasureMountedRows = useCallback(() => {
+    const el = scroller.current;
+    const body = content.current;
+    const layout = layoutRef.current;
+    const structure = structureRef.current;
+    if (!el || !body || !layout || layout.structure !== structure || !windowing.current) return;
+    const viewTop = el.getBoundingClientRect().top;
+    const pinBottom = stick.current && !jumping.current;
+    let changed = false;
+    for (const node of body.querySelectorAll<HTMLElement>('[data-item-key]')) {
+      const key = node.dataset.itemKey;
+      if (!key) continue;
+      const rowIndex = structure.rowByKey.get(key);
+      if (rowIndex === undefined) continue;
+      const row = structure.rows[rowIndex];
+      const item = itemsRef.current[row.index];
+      if (!item || (item.kind === 'text' && item.live)) continue;
+      const rect = node.getBoundingClientRect();
+      const measured = rect.height;
+      const previous = layout.heights[rowIndex];
+      if (previous === undefined || Math.abs(measured - previous) < 0.5) continue;
+      layout.heights[rowIndex] = measured;
+      layout.offsetsFrom = Math.min(layout.offsetsFrom, rowIndex + 1);
+      measuredRef.current.set(key, { item, base: rowKey(item, layout.width, layout.theme) });
+      rememberRowHeight(item, layout.width, measured, layout.theme);
+      changed = true;
+      if (!pinBottom && !restoring.current && !jumping.current && rect.bottom <= viewTop)
+        el.scrollTop += measured - previous;
+    }
+    if (changed) {
+      ensureOffsets(layout);
+      scheduleRangeUpdate();
+      scheduleTurnNavSync();
+    }
+  }, [scheduleRangeUpdate, scheduleTurnNavSync]);
+  const scheduleRemeasure = useCallback(() => {
+    if (!windowing.current || remeasureFrame.current) return;
+    remeasureFrame.current = requestAnimationFrame(() => {
+      remeasureFrame.current = 0;
+      remeasureMountedRows();
+    });
+  }, [remeasureMountedRows]);
+  useEffect(() => () => cancelAnimationFrame(remeasureFrame.current), []);
 
   // The rail is hidden by CSS below TURN_NAV_MIN_WIDTH_PX; skip its geometry reads while hidden.
   useLayoutEffect(() => {
@@ -813,6 +879,48 @@ export function Transcript({ s }: { s: SessionView }) {
     };
   }, [hasRows]);
 
+  // A session that started short and grew past the window threshold promotes to windowing too.
+  // Without this, a conversation created in this window stays fully mounted at every delta.
+  useEffect(() => {
+    if (windowing.current || !windowDecided.current) return;
+    if (rows.length <= TRANSCRIPT_WINDOW_AFTER) return;
+    const el = scroller.current;
+    const body = content.current;
+    if (!el || !body) return;
+    const current = structureRef.current;
+    const itemsNow = itemsRef.current;
+    windowing.current = true;
+    firstShown.current = 0;
+    if (stick.current) {
+      initialRange.current = { start: firstWindowStart(itemsNow), end: rows.length };
+    } else {
+      const elTop = el.getBoundingClientRect().top;
+      let anchor: { key: string; offset: number } | null = null;
+      for (const node of body.querySelectorAll<HTMLElement>('[data-item-key]')) {
+        const rect = node.getBoundingClientRect();
+        if (rect.bottom <= elTop + 1) continue;
+        const key = node.dataset.itemKey;
+        const offset = rect.top - elTop;
+        if (key && current.rowByKey.has(key) && offset <= TRANSCRIPT_TOP_PADDING_PX + TRANSCRIPT_ROW_GAP_PX + 1)
+          anchor = { key, offset };
+        break;
+      }
+      if (anchor) {
+        const rowIndex = current.rowByKey.get(anchor.key)!;
+        initialRange.current = {
+          start: Math.max(0, rowIndex - REVEAL_WINDOW_BEFORE),
+          end: Math.min(rows.length, rowIndex + REVEAL_WINDOW_AFTER),
+        };
+        pendingAnchor.current = anchor;
+      } else {
+        // No mounted row sits at the viewport's top: follow the newest rows instead.
+        stick.current = true;
+        initialRange.current = { start: firstWindowStart(itemsNow), end: rows.length };
+      }
+    }
+    setRange(initialRange.current);
+  }, [rows]);
+
   // Prepend rows; hold the row the reader is on still. (While following the bottom, the effect below
   // pins the view to the newest row instead.)
   useLayoutEffect(() => {
@@ -924,13 +1032,19 @@ export function Transcript({ s }: { s: SessionView }) {
     const elTop = el.getBoundingClientRect().top;
     const row = firstVisibleRow(el);
     const rect = row?.getBoundingClientRect();
-    // Only a row that actually covers the viewport's top edge anchors the spot. Right after a jump
-    // the mounted window can still be stale, and a row far below the viewport would save a bogus key.
-    const anchored = !!row?.dataset.itemKey && !!rect && rect.top <= elTop + 1 && rect.bottom > elTop + 1;
+    // Anchor the row at the viewport's top, or the next row when the top edge sits in the transcript's
+    // padding or a row gap (scrollTop 0 is the common case). A row far below the viewport is not an
+    // anchor: right after a jump the mounted window can still be stale.
+    const offset = rect ? rect.top - elTop : 0;
+    const anchored =
+      !!row?.dataset.itemKey &&
+      !!rect &&
+      rect.bottom > elTop + 1 &&
+      offset <= TRANSCRIPT_TOP_PADDING_PX + TRANSCRIPT_ROW_GAP_PX + 1;
     return {
       top: el.scrollTop,
       stick: stick.current,
-      ...(anchored ? { key: row!.dataset.itemKey, offset: rect!.top - elTop } : {}),
+      ...(anchored ? { key: row!.dataset.itemKey, offset } : {}),
     };
   }, []);
 
@@ -1067,6 +1181,7 @@ export function Transcript({ s }: { s: SessionView }) {
   const scrollToBottom = useCallback(
     (el: HTMLElement) => {
       el.scrollTop = el.scrollHeight;
+      autoScrollTop.current = el.scrollTop;
       rememberPosition(el);
     },
     [rememberPosition],
@@ -1088,6 +1203,7 @@ export function Transcript({ s }: { s: SessionView }) {
             stoppedAnswer.current = key;
             stick.current = false;
             el.scrollTop = answerTop;
+            autoScrollTop.current = el.scrollTop;
             rememberPosition(el);
             setAtBottom(false);
             rememberScroll(sid, { ...spotAt(el), stick: false });
@@ -1137,6 +1253,7 @@ export function Transcript({ s }: { s: SessionView }) {
     const observer = new ResizeObserver(() => {
       const current = layoutRef.current;
       if (current && current.width !== (body.clientWidth || 760)) bumpBounds();
+      if (windowing.current) scheduleRemeasure();
       const goal = restoring.current;
       if (goal?.stick) el.scrollTop = el.scrollHeight;
       else if (goal?.key) {
@@ -1152,7 +1269,7 @@ export function Transcript({ s }: { s: SessionView }) {
     observer.observe(el);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [followBottom, rememberPosition, scheduleRangeUpdate, scheduleTurnNavSync]);
+  }, [followBottom, rememberPosition, scheduleRangeUpdate, scheduleTurnNavSync, scheduleRemeasure]);
 
   // Sending a message returns to the bottom, wherever the view was left. The request is kept on
   // the session instead of inferred from the last item: a fast response can append an assistant
@@ -1267,7 +1384,14 @@ export function Transcript({ s }: { s: SessionView }) {
     // A reveal pins its target's window until the jump ends; otherwise follow the real offset.
     if (!jumping.current) scheduleRangeUpdate();
     const movedUp = el.scrollTop < last.current.top && el.scrollHeight >= last.current.height;
-    const userScroll = hasUserScrollIntent(el);
+    // A follow scroll sets scrollTop itself; while the pointer is held (selecting text in a
+    // streaming answer) `hasUserScrollIntent` is true for every scroll, including that one.
+    let programmatic = false;
+    if (autoScrollTop.current !== null) {
+      programmatic = Math.abs(el.scrollTop - autoScrollTop.current) < 1;
+      autoScrollTop.current = null;
+    }
+    const userScroll = !programmatic && hasUserScrollIntent(el);
     const gap = gapToBottom(el);
     const currentAnswer = liveAnswerKey(itemsRef.current);
     const stoppedAtTop = !userScroll && stoppedAnswer.current !== null && stoppedAnswer.current === currentAnswer;
@@ -1454,7 +1578,7 @@ export function Transcript({ s }: { s: SessionView }) {
           className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-md backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
         >
           <ChevronDownIcon className="size-3.5" />
-          Latest
+          {t('transcript.latest')}
         </button>
       )}
     </div>

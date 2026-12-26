@@ -34,24 +34,18 @@ const ctx = { cwd: process.cwd(), model: undefined } as any;
 const text = (r: any) => r.content[0].text as string;
 
 describe('background tasks', () => {
-  it('pidesk_bg_shell returns at once, streams output, and notifies the model when the command exits', async () => {
+  it('pidesk_bg_shell returns at once, streams output, and records the result without waking the model', async () => {
     const updates: TaskUpdate[] = [];
     const { tools, messages } = load({ taskUpdate: (u) => updates.push(u) });
     const started = await tools
       .get('pidesk_bg_shell')
-      .execute(
-        'call-1',
-        { command: 'node -e "console.log(\'hello-bg\')"', wait_seconds: 30 },
-        undefined,
-        undefined,
-        ctx,
-      );
+      .execute('call-1', { command: 'node -e "console.log(\'hello-bg\')"' }, undefined, undefined, ctx);
     expect(started.details.background).toBe(true);
     expect(text(started)).toMatch(/Before reporting success/);
     expect(messages).toHaveLength(0);
 
     await until(() => messages.length > 0);
-    expect(messages[0].options).toMatchObject({ triggerTurn: true, deliverAs: 'followUp' });
+    expect(messages[0].options).toEqual({ triggerTurn: false });
     expect(messages[0].message.content).toMatch(/exited with code 0/);
     expect(messages[0].message.content).toMatch(/hello-bg/);
     expect(messages[0].message.content).toMatch(/does not prove that an app or server started/);
@@ -70,13 +64,7 @@ describe('background tasks', () => {
     const { tools } = load({ taskUpdate: (u) => updates.push(u) });
     await tools
       .get('pidesk_bg_shell')
-      .execute(
-        'call-1',
-        { command: 'node -e "console.log(process.cwd())"', workdir: dir, wait_seconds: 30 },
-        undefined,
-        undefined,
-        ctx,
-      );
+      .execute('call-1', { command: 'node -e "console.log(process.cwd())"', workdir: dir }, undefined, undefined, ctx);
     await until(() => updates.at(-1)?.state === 'done');
     // The child's cwd may carry the long name where os.tmpdir() keeps the 8.3 one: compare folders, not text.
     const printed = updates.at(-1)?.shell?.output.trim() ?? '';
@@ -92,25 +80,19 @@ describe('background tasks', () => {
     });
     await tools
       .get('pidesk_bg_shell')
-      .execute(
-        'call-1',
-        { command: 'node -e "setInterval(() => {}, 1000)"', wait_seconds: 30 },
-        undefined,
-        undefined,
-        ctx,
-      );
+      .execute('call-1', { command: 'node -e "setInterval(() => {}, 1000)"' }, undefined, undefined, ctx);
     expect(stops.has('call-1')).toBe(true);
     const running = await tools.get('pidesk_bg_output').execute('call-2', { id: 'call-1' });
     expect(text(running)).toMatch(/still running; confirm app or server readiness/);
     await tools.get('pidesk_bg_kill').execute('call-3', { id: 'call-1' });
 
     await until(() => messages.length > 0);
-    expect(messages[0].options.triggerTurn).toBe(false);
+    expect(messages[0].options).toEqual({ triggerTurn: false });
     expect(updates.at(-1)?.state).toBe('stopped');
     expect(stops.size).toBe(0);
   });
 
-  it('pidesk_task with run_in_background returns immediately and delivers the report later', async () => {
+  it('pidesk_task with run_in_background returns immediately and records the report later', async () => {
     const updates: TaskUpdate[] = [];
     let finish!: (text: string) => void;
     const { tools, messages } = load({
@@ -128,7 +110,7 @@ describe('background tasks', () => {
       .get('pidesk_task')
       .execute(
         'call-1',
-        { description: 'Explore it', prompt: 'look', run_in_background: true, wait_seconds: 30 },
+        { description: 'Explore it', prompt: 'look', run_in_background: true },
         undefined,
         undefined,
         ctx,
@@ -139,79 +121,22 @@ describe('background tasks', () => {
 
     finish('the report');
     await until(() => messages.length > 0);
+    expect(messages[0].options).toEqual({ triggerTurn: false });
     expect(messages[0].message.content).toMatch(/the report/);
     expect(updates.at(-1)).toMatchObject({ state: 'done', text: 'the report' });
   });
 
-  it('requires wait_seconds for background tasks', async () => {
-    const { tools } = load({ runSubagent: async () => 'ok' });
-    await expect(
-      tools.get('pidesk_bg_shell').execute('call-1', { command: 'echo hi' }, undefined, undefined, ctx),
-    ).rejects.toThrow(/wait_seconds/);
-    await expect(
-      tools
-        .get('pidesk_task')
-        .execute(
-          'call-2',
-          { description: 'Check', prompt: 'look', run_in_background: true },
-          undefined,
-          undefined,
-          ctx,
-        ),
-    ).rejects.toThrow(/wait_seconds/);
-  });
-
-  it('reminds the model when wait_seconds expires without stopping the shell command', async () => {
+  it('does not send reminders while a background shell is still running', async () => {
     const { tools, messages } = load({});
-    const started = await tools
+    await tools
       .get('pidesk_bg_shell')
-      .execute(
-        'call-1',
-        { command: 'node -e "setInterval(() => {}, 1000)"', wait_seconds: 0.05 },
-        undefined,
-        undefined,
-        ctx,
-      );
-    expect(started.details.background).toBe(true);
-    await until(() => messages.length > 0);
-    expect(messages[0].options).toMatchObject({ triggerTurn: true, deliverAs: 'followUp' });
-    expect(messages[0].message.content).toMatch(/still running after 0.05s/);
-    expect(messages[0].message.details).toMatchObject({ state: 'running', resumesAgent: true });
-    const running = await tools.get('pidesk_bg_output').execute('call-2', { id: 'call-1' });
-    expect(text(running)).toMatch(/Status: running/);
-    await tools.get('pidesk_bg_kill').execute('call-3', { id: 'call-1' });
+      .execute('call-1', { command: 'node -e "setInterval(() => {}, 1000)"' }, undefined, undefined, ctx);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(messages).toHaveLength(0);
+    await tools.get('pidesk_bg_kill').execute('call-2', { id: 'call-1' });
   });
 
-  it('reminds the model when wait_seconds expires without stopping a background subagent', async () => {
-    let finish!: (text: string) => void;
-    const { tools, messages } = load({
-      runSubagent: () =>
-        new Promise<string>((resolve) => {
-          finish = resolve;
-        }),
-    });
-    await tools.get('pidesk_task').execute(
-      'call-1',
-      {
-        description: 'Explore it',
-        prompt: 'look',
-        run_in_background: true,
-        wait_seconds: 0.05,
-      },
-      undefined,
-      undefined,
-      ctx,
-    );
-    await until(() => messages.length > 0);
-    expect(messages[0].options).toMatchObject({ triggerTurn: true, deliverAs: 'followUp' });
-    expect(messages[0].message.content).toMatch(/still running after 0.05s/);
-    expect(messages[0].message.details).toMatchObject({ state: 'running', resumesAgent: true });
-    finish('the report');
-    await until(() => messages.length > 1);
-    expect(messages[1].message.content).toMatch(/the report/);
-  });
-
-  it('stopping the turn also stops its background tasks, so nothing wakes the session later', async () => {
+  it('stopping the turn leaves its background tasks running, and stopAllTasks stops them on request', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-desktop-hub-stop-'));
     const hub = new SessionHub({ dataDir: path.join(dir, 'data'), agentDir: path.join(dir, 'agent'), emit: () => {} });
     const shell = new AbortController();
@@ -237,7 +162,12 @@ describe('background tasks', () => {
     expect(abortedTurn).toBe(true);
     // A `!command` the user ran in the session's shell stops with the turn.
     expect(abortedBash).toBe(true);
+    expect(shell.signal.aborted).toBe(false);
+    expect(subagent.signal.aborted).toBe(false);
+
+    expect(hub.stopAllTasks('s1')).toBe(2);
     expect(shell.signal.aborted).toBe(true);
     expect(subagent.signal.aborted).toBe(true);
+    expect(hub.stopAllTasks('s1')).toBe(0);
   });
 });

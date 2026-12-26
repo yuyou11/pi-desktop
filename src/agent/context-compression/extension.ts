@@ -7,7 +7,7 @@ import type {
   SessionBoundaryDraft,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
-import type { ContextCompressionSettings } from '@shared/context-compression';
+import type { ContextCompressionMarker, ContextCompressionSettings } from '@shared/context-compression';
 import { OutboundCompressionController, type ContextCompressionHandle } from './controller';
 import { CONTEXT_COMPRESSION_ENTRY_TYPE } from './outbound';
 import { applyCompactionSettings } from './settings';
@@ -17,17 +17,21 @@ export interface ContextCompressionDeps {
   settingsManager: SettingsManager;
   /** Lets the app's manual “Compact now” action reach this session's controller. */
   onReady?: (handle: ContextCompressionHandle) => void;
+  /** A compression changed the next request: show one line in the transcript. */
+  onCompressed?: (marker: ContextCompressionMarker) => void;
 }
 
 export function createContextCompressionExtension({
   getConfig,
   settingsManager,
   onReady,
+  onCompressed,
 }: ContextCompressionDeps): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     const controller = new OutboundCompressionController({
       getConfig,
       appendEntry: (customType, data) => pi.appendEntry(customType, data),
+      onCompressed,
     });
     onReady?.(controller);
     const apply = () => applyCompactionSettings(settingsManager);

@@ -68,6 +68,7 @@ it('requests a whole-conversation prediction after a delivered Composer message'
 });
 
 it('sends the PR Bar button prompt without asking for a prediction', async () => {
+  drafts.setText(key, 'half-written user message');
   setApp((st) => {
     st.sessions[id].gitState = {
       dirty: ['index.ts'],
@@ -90,6 +91,8 @@ it('sends the PR Bar button prompt without asking for a prediction', async () =>
   await waitFor(() => expect(prompt()).toBeDefined());
   const { text } = prompt()![2] as { text: string };
   expect(decodeCommandMessage(text)).toMatchObject({ name: 'create-pr', user: false });
+  // The action button must not overwrite or clear the draft the user is editing.
+  expect(getDraft(key).text).toBe('half-written user message');
   await waitFor(() => expect(getDraft(key).sending).toBe(false));
   await deliver(...turn(text));
   expect(calls()).toHaveLength(0);

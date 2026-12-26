@@ -68,7 +68,7 @@ import type {
   SpeechModelId,
 } from './local-models';
 import type { MinutesRecording } from './minutes';
-import type { ContextCompressionSettings } from './context-compression';
+import type { ContextCompressionMarker, ContextCompressionSettings } from './context-compression';
 
 export type SessionKind = 'code' | 'work' | 'chat';
 export type PermissionMode = 'auto' | 'default' | 'workspace' | 'plan' | 'bypass';
@@ -714,6 +714,8 @@ export interface OpenSessionResult extends SessionState {
   queuedPeers: PeerMessage[];
   meta: SessionMeta;
   messages: AgentMessage[];
+  /** Assistant message still streaming now: pi appends it to `messages` only at message_end. */
+  streamingMessage?: AgentMessage;
   isStreaming: boolean;
   /** A compaction is running: the session is busy, but not in a turn. */
   isCompacting: boolean;
@@ -1016,7 +1018,16 @@ export type HostEvent =
   | { type: 'chat_import'; done: number; total: number }
   /** Start-up progress of a session; null once it is ready. */
   | { type: 'setup'; sessionId: string; steps: SetupStep[] | null }
-  | { type: 'notify'; sessionId: string; message: string; level: 'info' | 'warning' | 'error' }
+  | {
+      type: 'notify';
+      sessionId: string;
+      message: string;
+      level: 'info' | 'warning' | 'error';
+      /** The submission a failed prompt belonged to, so its draft can be restored. */
+      clientId?: string;
+    }
+  /** Context compression changed the next request without touching the transcript. */
+  | ({ type: 'context_compressed'; sessionId: string } & ContextCompressionMarker)
   | { type: 'task'; sessionId: string; update: TaskUpdate }
   | { type: 'side'; sessionId: string; chat: SideChat }
   /** Host-owned data changed: the views showing that resource read it again. */
@@ -1665,6 +1676,8 @@ export interface Api {
   'sessions:readMedia'(id: string, rel: string): { kind: 'audio' | 'video'; mimeType: string; src: string } | null;
   'sessions:context'(id: string): ContextBreakdown | null;
   'sessions:stopTask'(id: string, toolCallId: string): boolean;
+  /** Stop every running background task of the session; returns how many were asked to stop. */
+  'sessions:stopTasks'(id: string): number;
   'sessions:importable'(projectPath: string): ImportableSession[];
   'git:branch'(dir: string): string | null;
   'git:branches'(dir: string): string[];
@@ -1932,6 +1945,7 @@ export const HOST_CHANNELS = [
   'sessions:readMedia',
   'sessions:context',
   'sessions:stopTask',
+  'sessions:stopTasks',
   'sessions:importable',
   'sessions:import',
   'deepseek:scan',

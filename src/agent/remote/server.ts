@@ -54,6 +54,7 @@ const SESSION_SCOPED_EVENTS = new Set<HostEvent['type']>([
   'side',
   'editor_text',
   'session_outputs',
+  'context_compressed',
 ]);
 
 interface RemoteStream {

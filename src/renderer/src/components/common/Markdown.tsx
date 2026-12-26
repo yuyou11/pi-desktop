@@ -283,11 +283,11 @@ function SessionMarkdownImage({ sid, path, alt, title }: { sid: string; path: st
 }
 
 /**
- * New tokens appear left to right with a short stagger. Streamdown's word mode keeps Latin words
- * together but still splits Chinese into characters, so long English replies mount far fewer
- * animated spans without changing the Chinese typing effect.
+ * New characters appear left to right with a short stagger. Character mode makes Latin replies
+ * pop in one letter at a time too, while the shorter duration and stagger keep a burst reading as
+ * typing rather than a slow wave.
  */
-const FADE = { animation: 'write', duration: 400, easing: 'ease-out', sep: 'word', stagger: 12 } as const;
+const FADE = { animation: 'write', duration: 260, easing: 'ease-out', sep: 'char', stagger: 8 } as const;
 
 /**
  * While a live reply is still writing a fenced block, mark that code node so `CodeBlock` renders

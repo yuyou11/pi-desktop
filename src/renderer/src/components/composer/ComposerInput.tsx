@@ -67,19 +67,19 @@ export function plainHTML(html: string) {
 }
 
 async function sourcesOf(files: File[]): Promise<AttachmentSource[]> {
-  if (files.length > LIMITS.count) throw new Error(`Choose at most ${LIMITS.count} attachments`);
+  if (files.length > LIMITS.count) throw new Error(t('composer.attachLimit', { n: LIMITS.count }));
   if (files.reduce((n, f) => n + f.size, 0) > LIMITS.sourceBytes)
-    throw new Error('Attachments exceed the total size limit');
+    throw new Error(t('composer.attachTotalLimit', { size: formatMiB(LIMITS.sourceBytes) }));
   return Promise.all(
     files.map(async (file): Promise<AttachmentSource> => {
       const path = bridge.getPathForFile?.(file);
       if (path) return { path };
-      if (!file.type.startsWith('image/'))
-        throw new Error(`${file.name}: this clipboard file has no local path; save it and select it instead`);
-      if (file.size > LIMITS.fileBytes) throw new Error(`${file.name}: image exceeds ${formatMiB(LIMITS.fileBytes)}`);
+      if (!file.type.startsWith('image/')) throw new Error(t('composer.fileNoPath', { name: file.name }));
+      if (file.size > LIMITS.fileBytes)
+        throw new Error(t('composer.imageTooBig', { name: file.name, size: formatMiB(LIMITS.fileBytes) }));
       const data = await new Promise<string>((resolve, reject) => {
         const r = new FileReader();
-        r.onerror = () => reject(new Error(`Cannot read ${file.name}`));
+        r.onerror = () => reject(new Error(t('composer.fileReadFailed', { name: file.name })));
         r.onload = () => resolve(String(r.result).split(',')[1]);
         r.readAsDataURL(file);
       });
@@ -92,7 +92,7 @@ async function sourcesOf(files: File[]): Promise<AttachmentSource[]> {
 function acceptPaste(key: string, text: string, selection: [number, number], revision: number) {
   if (!text) return;
   if (getDraft(key).revision === revision) drafts.insert(key, text, selection);
-  else drafts.recover(key, { text, attachments: [], label: 'Pasted text' });
+  else drafts.recover(key, { text, attachments: [], label: t('composer.pastedText') });
 }
 
 function importFiles(
@@ -234,6 +234,22 @@ const acceptsGhost = (e: KeyboardEvent<HTMLTextAreaElement>) =>
 const MENTION_PREFIX = /(?:^|\s)@([^\s@]*)$/;
 const COMMAND_PREFIX = /^\/[^\s]*$/;
 
+interface MentionSpan {
+  start: number;
+  end: number;
+  /** The prefix text that must still be there when an async mention is inserted. */
+  prefix: string;
+}
+
+/** Where the /command or @mention token before the caret starts and ends. */
+function mentionSpanAt(el: HTMLTextAreaElement): MentionSpan {
+  const value = el.value;
+  const end = el.selectionStart;
+  const match = MENTION_PREFIX.exec(value.slice(0, end)) ?? COMMAND_PREFIX.exec(value.slice(0, end));
+  const start = match ? match.index + (match[0].startsWith('@') || match[0].startsWith('/') ? 0 : 1) : end;
+  return { start, end, prefix: value.slice(start, end) };
+}
+
 export const ComposerInput = forwardRef<
   ComposerHandle,
   {
@@ -263,6 +279,7 @@ export const ComposerInput = forwardRef<
   const [preview, setPreview] = useState<{ reference: ContextReference; x: number; y: number } | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const request = useRef(0);
+  const dismissed = useRef(false);
   const historyIndex = useRef<number | null>(null);
   const historyDraft = useRef('');
   useImperativeHandle(ref, () => ({ focus: () => input.current?.focus() }));
@@ -301,11 +318,26 @@ export const ComposerInput = forwardRef<
   }, [draft?.text, suggestion, maxHeight]);
   // Opening a draft (a fork or rewind fills it in) puts the caret after the text.
   useEffect(() => {
+    dismissed.current = true;
+    request.current++;
+    setItems([]);
     const el = input.current;
     if (!el) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [key]);
+  // A rewind or host recovery can refill the same draft (same key): move the caret to its end.
+  const focusVersion = draft?.focusVersion ?? 0;
+  useEffect(() => {
+    if (!focusVersion) return;
+    dismissed.current = true;
+    request.current++;
+    setItems([]);
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [focusVersion]);
 
   // Keep the highlighted suggestion visible while moving through a long list.
   useEffect(() => {
@@ -315,6 +347,7 @@ export const ComposerInput = forwardRef<
   const suggest = async () => {
     const el = input.current;
     if (!el) return;
+    if (dismissed.current) return;
     const current = ++request.current;
     // A shell command is not a message: no @ or / menu belongs in it (and a pending lookup is dropped).
     if (bashCommand(el.value)) return setItems([]);
@@ -327,8 +360,13 @@ export const ComposerInput = forwardRef<
     if (command) next = commandSuggestions(command[0].slice(1), s ?? null);
     else if (at) {
       const st = getApp();
-      const projectPath = s?.meta.projectPath ?? (st.view === 'work' ? st.prefs.workFolder : st.prefs.project);
-      const kind = s?.meta.kind ?? (st.view === 'work' ? 'work' : 'code');
+      // On the Work side, the Chat landing page starts a chat (no project) and the task landing
+      // page starts a Work task in the chosen folder; `@` offers the same kind of peers.
+      const workTask = st.view === 'work' && st.welcomeKind === 'work';
+      const projectPath =
+        s?.meta.projectPath ??
+        (st.view === 'work' ? (workTask ? st.prefs.workFolder || null : null) : st.prefs.project);
+      const kind = s?.meta.kind ?? (st.view === 'work' ? (workTask ? 'work' : 'chat') : 'code');
       if (s) {
         if (!s.files) void loadFiles(s.meta.id).then(() => suggestRef.current());
         loadSources(s.meta.id, () => suggestRef.current());
@@ -344,27 +382,40 @@ export const ComposerInput = forwardRef<
   const suggestRef = useRef(suggest);
   suggestRef.current = suggest;
 
-  /** Put the picked token where the @ (or /) prefix is; the caret ends after it. */
-  const insertToken = (snippet: string) => {
-    const el = input.current;
-    const k = key;
-    if (!el || !k) return;
-    const value = el.value;
-    const pos = el.selectionStart;
-    const before = value.slice(0, pos);
-    const match = MENTION_PREFIX.exec(before) ?? COMMAND_PREFIX.exec(before);
-    const start = match ? match.index + (match[0].startsWith('@') || match[0].startsWith('/') ? 0 : 1) : pos;
-    drafts.setText(k, value.slice(0, start) + snippet + value.slice(pos));
-    const caret = start + snippet.length;
+  /** Close the suggestion menu until the user types or clicks again; pending lookups must not reopen it. */
+  const dismissMenu = () => {
+    dismissed.current = true;
+    request.current++;
+    setItems([]);
+  };
+
+  /** Replace one captured prefix with the picked token; the caret ends after it. */
+  const insertAt = (k: string, snippet: string, span: MentionSpan): boolean => {
+    const current = getDraft(k);
+    if (current.text.slice(span.start, span.end) !== span.prefix) {
+      drafts.error(k, t('mention.changed'));
+      return false;
+    }
+    drafts.setText(k, current.text.slice(0, span.start) + snippet + current.text.slice(span.end));
+    const caret = span.start + snippet.length;
     requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
       el.focus();
       el.setSelectionRange(caret, caret);
     });
+    return true;
+  };
+
+  const insertToken = (snippet: string) => {
+    const el = input.current;
+    if (!el || !key) return false;
+    return insertAt(key, snippet, mentionSpanAt(el));
   };
 
   const pick = (i: number) => {
     const suggestionItem = items[i];
-    setItems([]);
+    dismissMenu();
     const k = key;
     if (!suggestionItem || !k) return;
     if (suggestionItem.kind === 'command' || suggestionItem.kind === 'file') return insertToken(suggestionItem.insert);
@@ -373,13 +424,19 @@ export const ComposerInput = forwardRef<
     if (!mention) return;
     // A new session has no sources of its own, but a session pointer needs none.
     if (mention.kind !== 'session' && !view) return;
+    const el = input.current;
+    if (!el) return;
+    const span = mentionSpanAt(el);
     // The terminal snapshot and the diff summary are captured now, so the badge and
     // the prompt carry the same bytes even if the terminal keeps printing.
     void drafts.prepare(k, async () => {
       if (useDrafts.getState().active !== k) return;
       const reference = await mentionReference(mention, view ? cachedSources(view.meta.id) : undefined);
+      if (useDrafts.getState().active !== k) return;
       if (!reference) return void drafts.error(k, t('mention.empty'));
-      if (drafts.addReference(k, reference)) insertToken(suggestionItem.insert);
+      const current = getDraft(k);
+      if (current.text.slice(span.start, span.end) !== span.prefix) return void drafts.error(k, t('mention.changed'));
+      if (drafts.addReference(k, reference)) insertAt(k, suggestionItem.insert, span);
     });
   };
 
@@ -392,7 +449,7 @@ export const ComposerInput = forwardRef<
       (span) => span.segment.kind === 'reference' && span.segment.reference && caret > span.start && caret < span.end,
     );
     if (!hit || hit.segment.kind !== 'reference' || !hit.segment.reference) return false;
-    setItems([]);
+    dismissMenu();
     setPreview({ reference: hit.segment.reference, x: e.clientX, y: e.clientY });
     return true;
   };
@@ -419,19 +476,19 @@ export const ComposerInput = forwardRef<
       // Widen the selection and let the browser delete it: the edit stays undoable.
       if (hit) el.setSelectionRange(hit.start, hit.end);
     }
-    if (items.length) {
+    if (items.length && !e.nativeEvent.isComposing) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         setSel((i) => (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length);
         return;
       }
-      if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+      if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
         return pick(sel);
       }
       if (e.key === 'Escape') {
         e.stopPropagation();
-        return setItems([]);
+        return dismissMenu();
       }
     }
     if (
@@ -522,9 +579,14 @@ export const ComposerInput = forwardRef<
       });
       return;
     }
-    const native = types.some((t) =>
-      /uri-list|gnome-copied-files|file-url|osclipboard|FileName|CF_HDROP|Files/i.test(t),
-    );
+    // Some apps put an image only in the clipboard formats (no File objects, e.g. copied from a
+    // web page or office app). Read it through the main process like a native clipboard file.
+    const hasImage =
+      types.some((t) => /^image\//i.test(t)) ||
+      (data.items ? Array.from(data.items).some((item) => item.type.startsWith('image/')) : false);
+    const native =
+      hasImage ||
+      types.some((t) => /uri-list|gnome-copied-files|file-url|osclipboard|FileName|CF_HDROP|Files/i.test(t));
     // Keep the browser's own paste, selection and undo for ordinary text.
     if (text && !native) return;
     if (html && !native) {
@@ -536,10 +598,10 @@ export const ComposerInput = forwardRef<
     void drafts.prepare(key, async () => {
       const result = await call('attachments:clipboard');
       const fallback = result.hasFiles ? '' : result.text || text || (html ? plainHTML(html) : '');
-      drafts.accept(key, result);
       acceptPaste(key, fallback, selection, d.revision);
+      drafts.accept(key, result);
       if (!fallback && !result.attachments.length && !result.errors.length)
-        drafts.error(key, 'No supported image, file or text found in the clipboard');
+        drafts.error(key, t('composer.clipboardEmpty'));
     });
   };
 
@@ -669,19 +731,25 @@ export const ComposerInput = forwardRef<
           aria-label={placeholder}
           placeholder={suggestion ? '' : placeholder}
           onChange={(e) => {
+            dismissed.current = false;
             resetHistory();
             drafts.setText(key, e.target.value);
             void suggest();
           }}
           onClick={(e) => {
             if (previewOnClick(e)) return;
+            dismissed.current = false;
             void suggest();
           }}
           onScroll={(e) => {
             const m = mirror.current;
             if (m) m.scrollTop = e.currentTarget.scrollTop;
           }}
-          onBlur={() => setTimeout(() => setItems([]), 120)}
+          onBlur={() =>
+            setTimeout(() => {
+              if (document.activeElement !== input.current) dismissMenu();
+            }, 120)
+          }
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onDragOver={(e: DragEvent) => {

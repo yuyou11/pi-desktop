@@ -112,6 +112,7 @@ export const workspace = defineMessages({
   'tasks.shell': { en: 'Shell', zh: 'Shell' },
   'tasks.agent': { en: 'Agent', zh: '子代理' },
   'tasks.stop': { en: 'Stop this task', zh: '停止这个任务' },
+  'tasks.stopAll': { en: 'Stop all tasks', zh: '全部停止' },
   'tasks.working': { en: 'Working', zh: '处理中' },
   'tasks.failed': { en: 'Failed', zh: '失败' },
   'tasks.stopped': { en: 'Stopped', zh: '已停止' },

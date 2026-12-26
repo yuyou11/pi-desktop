@@ -139,6 +139,36 @@ it('shows Projects in Code instead of the Chat sidebar', () => {
   expect(screen.getByRole('button', { name: 'Projects' })).toBeTruthy();
 });
 
+it('keeps every level of a session tree visible under its root', () => {
+  const at = Date.now();
+  const make = (id: string, title: string, parentId?: string): SessionMeta =>
+    ({
+      id,
+      kind: 'work',
+      title,
+      projectPath: '/project',
+      parentId,
+      updatedAt: at,
+    }) as SessionMeta;
+  setApp((state) => {
+    state.view = 'work';
+    state.current = null;
+    state.sessions = {
+      root: { ...emptySession(make('root', 'Root task')), loaded: true },
+      child: { ...emptySession(make('child', 'Child task', 'root')), loaded: true },
+      grand: { ...emptySession(make('grand', 'Grandchild task', 'child')), loaded: true },
+    };
+  });
+  render(
+    <TooltipProvider delayDuration={0}>
+      <Sidebar />
+    </TooltipProvider>,
+  );
+  expect(screen.getByRole('button', { name: 'Root task' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Child task' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Grandchild task' })).toBeTruthy();
+});
+
 it('slides an archived row out before the host archives it', async () => {
   vi.useFakeTimers();
   try {

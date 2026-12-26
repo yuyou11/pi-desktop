@@ -25,6 +25,7 @@ import {
   FolderIcon,
   AlignJustifyIcon,
   EyeIcon,
+  LayersIcon,
   FileDiffIcon,
   ListTreeIcon,
   MessageSquareIcon,
@@ -88,6 +89,7 @@ import {
   openFileRef,
   pinFileTab,
   stopTask,
+  stopTasks,
 } from '@/store/actions';
 import { getApp, modelName, setPref, updateSession, useApp } from '@/store/app';
 import { findByKey, findTool } from '@/store/transcript';
@@ -1343,6 +1345,13 @@ export const TasksPanel = memo(function TasksPanel({ s }: { s: SessionView }) {
     <Card
       actions={[
         {
+          id: 'stop-all',
+          label: t('tasks.stopAll'),
+          icon: <SquareIcon className="size-3.5 fill-current" />,
+          disabled: !running.length,
+          onSelect: () => void stopTasks(id),
+        },
+        {
           id: 'clear',
           label: t('tasks.clear'),
           icon: <Trash2Icon className="size-3.5" />,
@@ -1493,6 +1502,30 @@ export const DetailPanel = memo(function DetailPanel({ s }: { s: SessionView }) 
   const d = s.detail!;
   const id = s.meta.id;
   const { copied, copy } = useCopy();
+  if (d.type === 'compression') {
+    const item = findByKey(s, d.key);
+    if (item?.kind !== 'compression') return null;
+    return (
+      <Card
+        actions={[
+          {
+            id: 'copy',
+            label: t(copied ? 'compact.copied' : 'compact.copySummary'),
+            icon: <CopyGlyph copied={copied} />,
+            onSelect: () => copy(item.summary || t('compact.noSummary')),
+          },
+        ]}
+      >
+        <div className="space-y-3 p-4">
+          <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+            <LayersIcon className="mt-0.5 size-3.5 shrink-0" />
+            {t('compact.summaryNote', { n: item.messages, tokens: fmtTok(item.tokens) })}
+          </div>
+          <Markdown text={item.summary || t('compact.noSummary')} />
+        </div>
+      </Card>
+    );
+  }
   if (d.type === 'plan') {
     const plan = findByKey(s, d.key);
     if (plan?.kind !== 'plan') return null;

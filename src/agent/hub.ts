@@ -167,6 +167,7 @@ import { sessionGoal } from './session-goal';
 import { createContextCompressionExtension } from './context-compression/extension';
 import type { ContextCompressionHandle } from './context-compression/controller';
 import { applyCompactionSettings } from './context-compression/settings';
+import { CONTEXT_COMPRESSION_MARKER_TYPE, normalizeContextCompressionMarker } from '@shared/context-compression';
 import type { ShellCommands } from './shell-session';
 import { CODEMODE_TOOL, hasScriptToolRow } from '@shared/script-tools';
 import { SCRIPT_TOOL_ENTRY, scriptToolResult, withScriptTools } from './script-tool-history';
@@ -401,6 +402,8 @@ export class SessionHub {
   private settings!: SettingsManager;
   private metas: SessionMeta[];
   private readonly live = new Map<string, Live>();
+  /** Sessions being archived or removed: no new runtime may start for them while cleanup runs. */
+  private readonly closing = new Set<string>();
   private readonly opening = new Map<string, Promise<Live>>();
   private readonly trust: ProjectTrustStore;
   private namers = new Set<AbortController>();
@@ -910,8 +913,9 @@ export class SessionHub {
     }
     this.metas.unshift(meta);
     this.save();
-    // Child sessions may start without a renderer RPC. Publish them before their first setup event.
-    if (opts.parentId || pr) this.emitMeta(meta);
+    // Every view (other windows, remote clients) learns about the new session, and before its first
+    // setup event so no event arrives for an unknown session.
+    this.emitMeta(meta);
     // Warm up in the background so the agent is ready by the time the first message is sent.
     void this.ensure(id).catch(() => {});
     return meta;
@@ -919,6 +923,7 @@ export class SessionHub {
 
   /** The live session for `id`, starting pi for it on first use. */
   private ensure(id: string): Promise<Live> {
+    if (this.closing.has(id)) return Promise.reject(new Error('This session is being closed'));
     const existing = this.live.get(id);
     if (existing && !existing.disposed) return Promise.resolve(existing);
     let opening = this.opening.get(id);
@@ -979,6 +984,7 @@ export class SessionHub {
   }
 
   private async startRuntime(id: string, m: SessionMeta): Promise<Live> {
+    if (this.closing.has(id)) throw new Error('This session is being closed');
     if (!fs.existsSync(m.cwd)) throw new Error(`The session folder no longer exists: ${m.cwd}`);
     const live: Live = {
       id,
@@ -1016,7 +1022,7 @@ export class SessionHub {
     live.kit.mode = m.mode;
     this.live.set(id, live);
     // Archived or deleted while it was starting: do not leave an agent behind.
-    if (m.archived || !this.metas.includes(m)) {
+    if (m.archived || this.closing.has(id) || !this.metas.includes(m)) {
       await this.dispose(id);
       throw new Error('This session was closed while it was starting');
     }
@@ -1119,6 +1125,7 @@ export class SessionHub {
               onReady: (handle) => {
                 live.compression = handle;
               },
+              onCompressed: (marker) => this.emit({ type: 'context_compressed', sessionId: live.id, ...marker }),
             }),
             desktopCodemode,
             createToolSearchExtension(),
@@ -1385,6 +1392,8 @@ export class SessionHub {
 
   /** Subscribe to the current AgentSession and attach the desktop UI to its extensions. */
   private async bind(live: Live) {
+    // A replaced session invalidates prompts and calls prepared for the old one.
+    live.generation++;
     live.estimatedContext = undefined;
     const session = live.runtime.session;
     live.unsubscribe?.();
@@ -1479,17 +1488,23 @@ export class SessionHub {
 
     if (event.type === 'agent_start') {
       this.abortSuggestion(live.id);
+      live.reviewedCalls.clear();
       this.setStatus(live, 'running');
     }
     if (event.type === 'agent_settled') {
       live.scriptParents.clear();
       live.pendingScriptTools.clear();
       this.finishMetadataTurn(live, m, event.aborted);
+      // The UI settles its turn on `agent_settled` (it carries `aborted`). Emit it before the idle
+      // status, which would otherwise settle the turn first and drop the real aborted flag.
+      const wire = toWireEvent(event);
+      if (wire) this.emit({ type: 'pi', sessionId: live.id, event: wire });
       this.setStatus(live, 'idle');
       m.updatedAt = Date.now();
       this.save();
       // The sidebar orders sessions by recency: without this the order only catches up on a window reload.
       this.emitMeta(m);
+      return;
     }
     if (event.type === 'session_info_changed' && event.name && event.name !== m.title) {
       Object.assign(m, { title: event.name, autoName: false, titleLocked: true });
@@ -1524,6 +1539,8 @@ export class SessionHub {
     // Track only delivered prompts, not follow-ups still in the queue. pi persists
     // message_end after notifying listeners; defer the UI event for its durable ID.
     if (event.type === 'message_end' && event.message.role === 'user') {
+      // A new request is a new authorization context: an earlier allow for the same text must not be reused.
+      live.reviewedCalls.clear();
       this.beginMetadataTurn(live, m, event.message.content);
       queueMicrotask(() => {
         if (live.disposed) return;
@@ -1967,14 +1984,31 @@ export class SessionHub {
     return !!task;
   }
 
+  /** Stop every running background task of a session; the current turn carries on. */
+  stopAllTasks(id: string): number {
+    const live = this.live.get(id);
+    if (!live) return 0;
+    let stopped = 0;
+    for (const stop of live.tasks.values()) {
+      if (stop.signal.aborted) continue;
+      stop.abort();
+      stopped++;
+    }
+    return stopped;
+  }
+
   // ------------------------------------------------------------ open / prompt
 
   async open(id: string): Promise<OpenSessionResult> {
     const live = await this.ensure(id);
     const session = live.runtime.session;
+    const streaming = session.agent.state.streamingMessage;
     return {
       meta: { ...this.meta(id) },
       messages: this.messagesWithIds(session, this.meta(id)),
+      ...(streaming?.role === 'assistant'
+        ? { streamingMessage: streaming as unknown as OpenSessionResult['messages'][number] }
+        : {}),
       queuedPeers: queuedPeerMessages(session.getFollowUpMessages()),
       ...this.stateOf(live),
       isStreaming: session.isStreaming,
@@ -2012,8 +2046,11 @@ export class SessionHub {
   private messagesWithIds(session: AgentSession, meta: SessionMeta) {
     const ids = new Map<number, string[]>();
     const todosAfter = new Map<string, AgentMessage[]>();
+    const markers = new Map<number, AgentMessage[]>();
     let assistantCallId: string | undefined;
-    for (const projected of session.sessionManager.buildSessionProjection().entries) {
+    let rawCount = 0;
+    const projection = session.sessionManager.buildSessionProjection();
+    for (const projected of projection.entries) {
       const entry = projected.sourceEntry;
       // Todo entries are written while tools run, after their assistant message and before tool results.
       if (entry.type === 'custom' && assistantCallId) {
@@ -2024,24 +2061,41 @@ export class SessionHub {
           todosAfter.set(assistantCallId, list);
         }
       }
-      if (entry.type !== 'message') continue;
-      if (entry.message.role === 'assistant') {
-        assistantCallId = projected.messages
-          .find((message) => message.role === 'assistant')
-          ?.content.find((block) => block.type === 'toolCall')?.id;
+      if (entry.type === 'message') {
+        if (entry.message.role === 'assistant') {
+          assistantCallId = projected.messages
+            .find((message) => message.role === 'assistant')
+            ?.content.find((block) => block.type === 'toolCall')?.id;
+        }
+        if (entry.message.role === 'user') {
+          assistantCallId = undefined;
+          for (const message of projected.messages) {
+            if (message.role !== 'user') continue;
+            const list = ids.get(message.timestamp) ?? [];
+            list.push(projected.sourceEntry.id);
+            ids.set(message.timestamp, list);
+          }
+        }
+      } else if (entry.type === 'custom' && entry.customType === CONTEXT_COMPRESSION_MARKER_TYPE) {
+        const marker = normalizeContextCompressionMarker(entry.data);
+        if (marker) {
+          const list = markers.get(rawCount) ?? [];
+          list.push({
+            role: 'custom',
+            customType: CONTEXT_COMPRESSION_MARKER_TYPE,
+            display: true,
+            content: '',
+            details: marker,
+            timestamp: marker.at,
+          });
+          markers.set(rawCount, list);
+        }
       }
-      if (entry.message.role !== 'user') continue;
-      assistantCallId = undefined;
-      for (const message of projected.messages) {
-        if (message.role !== 'user') continue;
-        const list = ids.get(message.timestamp) ?? [];
-        list.push(projected.sourceEntry.id);
-        ids.set(message.timestamp, list);
-      }
+      rawCount += projected.messages.length;
     }
     // SAFETY: the wire contract reads a subset of SDK messages; their content
     // blocks are structured-cloneable despite SDK interfaces lacking index signatures.
-    const messages = session.messages.map((message) =>
+    const messages = projection.messages.map((message) =>
       message.role === 'user' ? { ...message, entryId: ids.get(message.timestamp)?.shift() } : message,
     ) as unknown as OpenSessionResult['messages'];
     // Nested calls have no messages of their own. Join committed writes to their visible
@@ -2072,18 +2126,21 @@ export class SessionHub {
         break;
       }
     }
-    return withScriptTools(
-      session.sessionManager,
-      messages.flatMap((message) => {
-        if (message.role !== 'assistant' || !Array.isArray(message.content)) return [message];
-        const id = message.content.find((block) => block.type === 'toolCall')?.id;
-        const outputs = byMessage.get(message);
-        return [
-          outputs ? { ...message, nestedFileOutputs: outputs } : message,
-          ...(id ? (todosAfter.get(id) ?? []) : []),
-        ];
-      }),
-    );
+    const expanded: AgentMessage[] = [];
+    for (let index = 0; index <= messages.length; index += 1) {
+      for (const marker of markers.get(index) ?? []) expanded.push(marker);
+      if (index === messages.length) break;
+      const message = messages[index];
+      if (message.role !== 'assistant' || !Array.isArray(message.content)) {
+        expanded.push(message);
+        continue;
+      }
+      const id = message.content.find((block) => block.type === 'toolCall')?.id;
+      const outputs = byMessage.get(message);
+      expanded.push(outputs ? { ...message, nestedFileOutputs: outputs } : message);
+      if (id) expanded.push(...(todosAfter.get(id) ?? []));
+    }
+    return withScriptTools(session.sessionManager, expanded);
   }
 
   private undoFilesForRewind(live: Live, targetId: string) {
@@ -2260,19 +2317,26 @@ export class SessionHub {
     // A long gap means the prompt cache is gone: rebuild the context before this message instead of
     // re-sending the whole history at full price. Skipped while a turn runs and for injected messages.
     if (!busy && !slash && isPlainUserMessage(message)) await this.retireIdleContext(live, session);
+    // The awaits above can overlap another prompt, a history action or a session replacement.
+    if (live.historyBusy) throw new Error(tr('ag.historyBusy'));
+    if (live.disposed || live.generation !== generation || live.runtime.session !== session)
+      throw new Error(
+        'The session closed while preparing this message. The draft has been retained; check history before retrying.',
+      );
+    const busyNow = session.isStreaming || live.status === 'running';
     const m = this.meta(id);
     m.updatedAt = Date.now();
     this.save();
     this.emitMeta(m);
     this.pr.kick(id, 1_000);
     // follow_up queues while streaming, but does not start an idle agent.
-    if (busy && behavior === 'followUp' && !goal) return { disposition: await session.followUp(message, images) };
+    if (busyNow && behavior === 'followUp' && !goal) return { disposition: await session.followUp(message, images) };
     return new Promise((resolve, reject) => {
       let accepted = false;
       session
         .prompt(message, {
           images,
-          streamingBehavior: busy && !slash ? behavior || 'steer' : undefined,
+          streamingBehavior: busyNow && !slash ? behavior || 'steer' : undefined,
           source: 'rpc',
           preflightResult: (disposition) => {
             accepted = true;
@@ -2284,7 +2348,14 @@ export class SessionHub {
         })
         .catch((err: Error) => {
           if (!accepted) reject(err);
-          else this.emit({ type: 'notify', sessionId: id, message: err.message, level: 'error' });
+          else
+            this.emit({
+              type: 'notify',
+              sessionId: id,
+              message: err.message,
+              level: 'error',
+              ...(normalized.clientId ? { clientId: normalized.clientId } : {}),
+            });
         });
     });
   }
@@ -2906,11 +2977,16 @@ export class SessionHub {
 
   /** Closes the agent but keeps everything on disk (worktree included), so unarchiving restores the session as it was. */
   async archive(id: string) {
-    await this.dispose(id);
-    const m = this.meta(id);
-    m.archived = true;
-    this.save();
-    this.emitMeta(m);
+    this.closing.add(id);
+    try {
+      await this.dispose(id);
+      const m = this.meta(id);
+      m.archived = true;
+      this.save();
+      this.emitMeta(m);
+    } finally {
+      this.closing.delete(id);
+    }
   }
   unarchive(id: string) {
     const m = this.meta(id);
@@ -2941,32 +3017,39 @@ export class SessionHub {
   /** Delete the session from Pi-studio: its record, its conversation file and the worktree it made. The project itself is untouched. */
   async remove(id: string): Promise<SessionRemoval> {
     const m = this.meta(id);
-    await this.dispose(id);
-    const result: SessionRemoval = { worktreeRemoved: false, branchKept: null };
-    if (this.ownsWorktree(m)) {
-      const root = await git.repoRoot(m.projectPath);
-      if (root) {
-        await git.removeWorktree(root, m.cwd);
-        result.worktreeRemoved = true;
-        // Commits that exist nowhere else outlive the session on their branch.
-        const owned = m.ownedPrBranch ?? m.branch;
-        if (owned && !(await git.deleteBranch(root, owned, m.baseCommit))) result.branchKept = owned;
+    this.closing.add(id);
+    try {
+      await this.dispose(id);
+      const result: SessionRemoval = { worktreeRemoved: false, branchKept: null };
+      if (this.ownsWorktree(m)) {
+        const root = await git.repoRoot(m.projectPath);
+        if (root) {
+          await git.removeWorktree(root, m.cwd);
+          result.worktreeRemoved = true;
+          // Commits that exist nowhere else outlive the session on their branch.
+          const owned = m.ownedPrBranch ?? m.branch;
+          if (owned && !(await git.deleteBranch(root, owned, m.baseCommit))) result.branchKept = owned;
+        }
       }
+      // A session imported from the pi CLI points at the user's own file.
+      if (m.sessionFile && !m.imported) fs.rmSync(m.sessionFile, { force: true });
+      // A chat's folder holds its session file and saved uploads; nothing else lives there.
+      const chatsRoot = path.resolve(appChatsDir(this.opts.dataDir)) + path.sep;
+      if (m.kind === 'chat' && path.resolve(m.cwd).startsWith(chatsRoot))
+        fs.rmSync(m.cwd, { recursive: true, force: true });
+      const sideChats = this.sideChats.get(id);
+      for (const chat of sideChats?.values() ?? []) this.sideRuns.get(chat)?.abort();
+      this.sideChats.delete(id);
+      this.metas = this.metas.filter((x) => x.id !== id);
+      for (const child of this.metas) if (child.parentId === id) delete child.parentId;
+      this.save();
+      this.emit({ type: 'removed', sessionId: id });
+      return result;
+    } finally {
+      this.closing.delete(id);
+      // A runtime that finished starting in the meantime must not outlive the removal.
+      if (!this.metas.includes(m) && this.live.has(id)) await this.dispose(id);
     }
-    // A session imported from the pi CLI points at the user's own file.
-    if (m.sessionFile && !m.imported) fs.rmSync(m.sessionFile, { force: true });
-    // A chat's folder holds its session file and saved uploads; nothing else lives there.
-    const chatsRoot = path.resolve(appChatsDir(this.opts.dataDir)) + path.sep;
-    if (m.kind === 'chat' && path.resolve(m.cwd).startsWith(chatsRoot))
-      fs.rmSync(m.cwd, { recursive: true, force: true });
-    const sideChats = this.sideChats.get(id);
-    for (const chat of sideChats?.values() ?? []) this.sideRuns.get(chat)?.abort();
-    this.sideChats.delete(id);
-    this.metas = this.metas.filter((x) => x.id !== id);
-    for (const child of this.metas) if (child.parentId === id) delete child.parentId;
-    this.save();
-    this.emit({ type: 'removed', sessionId: id });
-    return result;
   }
 
   /** Explicit agent handoff: open the preview before even resolving/fetching the Git base. */
@@ -3146,7 +3229,7 @@ export class SessionHub {
     await live.runtime.dispose().catch(() => {});
   }
 
-  /** Nothing a session started may wake it later: used when the user stops the turn and on close. */
+  /** Nothing a session started may outlive it: closing the session stops its background tasks. */
   private stopTasks(live: Live) {
     for (const stop of live.tasks.values()) stop.abort();
   }
@@ -3155,8 +3238,6 @@ export class SessionHub {
     const live = this.live.get(id);
     if (!live) return;
     this.cancelPending(live);
-    // Stopping the turn stops its background tasks too; their notifications would start a new turn.
-    this.stopTasks(live);
     // A `!command` of the user's is a bash execution of its own: Stop interrupts it with the turn.
     live.runtime.session.abortBash();
     await live.runtime.session.abort();
@@ -3257,7 +3338,6 @@ export class SessionHub {
       } else {
         live.estimatedContext = undefined;
       }
-      this.emit({ type: 'notify', sessionId: id, message: tr('ag.contextCompression.compacted'), level: 'info' });
       return { tokensBefore: result.tokensBefore, estimatedTokensAfter: result.estimatedTokensAfter };
     }
     this.emit({ type: 'notify', sessionId: id, message: tr('ag.contextCompression.nothing'), level: 'info' });
@@ -3433,6 +3513,7 @@ export class SessionHub {
     const m = this.meta(id);
     m.thinking = live.runtime.session.thinkingLevel as ThinkingLevel;
     this.save();
+    this.emitMeta(m);
   }
   async setFast(id: string, selected: string, enabled: boolean) {
     const { runtime } = await this.ensure(id);

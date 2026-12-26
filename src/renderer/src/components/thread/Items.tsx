@@ -106,6 +106,7 @@ import {
   doSuggestedHere,
   forkSession,
   openAgent,
+  openCompressionSummary,
   openContextReference,
   openDiffRef,
   openFileRef,
@@ -120,7 +121,7 @@ import {
   userMessageAction,
 } from '@/store/actions';
 import { drafts } from '@/store/drafts';
-import { findByKey, findTool, permissionTitle } from '@/store/transcript';
+import { findByKey, findTool, hasPendingUser, permissionTitle } from '@/store/transcript';
 import type { Item, ItemOf } from '@/store/types';
 
 // ------------------------------------------------------------ user
@@ -178,7 +179,7 @@ export const UserItem = memo(function UserItem({
           <InlineMessage text={typed} references={attached?.references ?? []} sid={sid} />
         </div>
       )}
-      <MessageActions sid={sid} item={item} text={item.text} />
+      <MessageActions sid={sid} item={item} text={typedText(body)} />
       {item.notice && <div className="text-xs text-muted-foreground">{item.notice}</div>}
       {item.failed && (
         <div className="flex items-center gap-2 text-xs text-destructive">
@@ -201,10 +202,10 @@ export const UserItem = memo(function UserItem({
 function MessageActions({ sid, item, text }: { sid: string; item: ItemOf<'user'>; text: string }) {
   const t = useT();
   const { copied, copy } = useCopy();
-  const busy = useApp(
-    (state) =>
-      !!(state.sessions[sid]?.running || state.sessions[sid]?.historyBusy || state.sessions[sid]?.pendingUser.length),
-  );
+  const busy = useApp((state) => {
+    const s = state.sessions[sid];
+    return !!(s?.running || s?.historyBusy || hasPendingUser(s));
+  });
   const relativeTime = useAgo(item.timestamp ?? Date.now(), true);
   if (!item.delivered || item.queued) return null;
   return (
@@ -859,6 +860,32 @@ export const FootItem = memo(function FootItem({
 });
 
 // ------------------------------------------------------------ compaction
+
+/**
+ * One deterministic compression: the transcript keeps every message, and this line only marks
+ * where the next request switched to the checkpoint. Its summary opens in the right-side panel.
+ */
+export const CompressionItem = memo(function CompressionItem({
+  sid,
+  item,
+}: {
+  sid: string;
+  item: ItemOf<'compression'>;
+}) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      title={t('compact.openSummary')}
+      onClick={() => openCompressionSummary(sid, item.key)}
+    >
+      <LayersIcon className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{t('compact.line', { n: item.messages, tokens: fmtTok(item.tokens) })}</span>
+      <ChevronRightIcon className="ml-auto size-3.5 shrink-0 opacity-60" />
+    </button>
+  );
+});
 
 /**
  * A compaction checkpoint. The summary is what the model keeps; the messages it replaced sit above

@@ -15,7 +15,7 @@ import type {
   UiResponse,
   WorkProjectPatch,
 } from '@shared/protocol';
-import { referencePrompt, type ContextReference } from '@shared/context-reference';
+import { decodeReferencePrompt, referencePrompt, type ContextReference } from '@shared/context-reference';
 import { cacheHitRate } from '@shared/usage';
 import { revealItem } from '@/lib/quote-links';
 import { positiveLine } from '@shared/tool-previews';
@@ -90,13 +90,16 @@ import {
   applyPiEvent,
   applyTaskUpdate,
   applyViewMode,
+  bashRunning,
   emptySession,
   findByKey,
+  hasPendingUser,
   hasThinking,
   newKey,
   pendingRequest,
   push,
   replay,
+  resumeStream,
   resolveUi,
   settle,
   startChangeTurn,
@@ -142,6 +145,13 @@ const STREAM_FLUSH_MS = 100;
 /** A hidden window has no frame to wait for. */
 const HIDDEN_FLUSH_MS = 50;
 const STREAM_DELTA_TYPES = new Set(['thinking_delta', 'text_delta']);
+
+/** What the reader actually typed for a message, even after pi expanded skills/templates and
+ *  the composer serialized attachments or referenced context around it. */
+const typedMessageText = (wire: string) => {
+  const text = decodeUserContent(wire).text;
+  return typedText(decodeReferencePrompt(text)?.text ?? text).trim();
+};
 
 let queue: QueuedEvent[] = [];
 /** The flush waiting to run: a frame for ordinary events, or a timer for a stream-only batch. */
@@ -380,8 +390,34 @@ function flushEvents() {
             toast.error(ev.message);
             playSound('error');
             cuePet('error');
+            if (ev.clientId) {
+              // A prompt that passed preflight but failed before delivery: mark it and bring the draft back.
+              const target = s.items.find(
+                (i): i is ItemOf<'user'> => i.kind === 'user' && i.clientId === ev.clientId && !i.delivered,
+              );
+              if (target) {
+                target.failed = true;
+                target.queued = false;
+                if (target.submission) drafts.recover(sessionDraftKey(s.meta.id), target.submission);
+              }
+            }
           } else if (ev.level === 'warning') toast.warning(ev.message);
           else push(s, { kind: 'note', key: newKey(), text: ev.message }, view);
+          break;
+        case 'context_compressed':
+          if (s.items.some((i) => i.kind === 'compression' && i.at === ev.at && i.summary === ev.summary)) break;
+          push(
+            s,
+            {
+              kind: 'compression',
+              key: newKey(),
+              summary: ev.summary,
+              messages: ev.messages,
+              tokens: ev.tokens,
+              at: ev.at,
+            },
+            view,
+          );
           break;
         case 'session_outputs':
           addOutputs(s, ev.files);
@@ -399,6 +435,8 @@ function flushEvents() {
   for (const id of removed) {
     forgetPanels(id);
     forgetScroll(id);
+    fileRequests.delete(id);
+    drafts.forget(sessionDraftKey(id));
   }
   if (currentRemoved) showWelcome();
   for (const [id, item] of recoveries) if (item.submission) drafts.recover(sessionDraftKey(id), item.submission);
@@ -434,7 +472,7 @@ function runEffects(id: string, fx: Effects) {
     if (!isCur) updateSession(id, (x) => void (x.unread = true));
     call('app:notify', {
       title: s.meta.title,
-      body: fx.settled.aborted ? 'Interrupted' : 'Pi-studio finished',
+      body: t(fx.settled.aborted ? 'act.notifyInterrupted' : 'act.notifyFinished'),
       sessionId: id,
     }).catch(() => {});
   }
@@ -457,7 +495,7 @@ function runEffects(id: string, fx: Effects) {
         },
       });
     }
-    call('app:notify', { title: s.meta.title, body: 'Needs your approval', sessionId: id }).catch(() => {});
+    call('app:notify', { title: s.meta.title, body: t('act.notifyNeedsApproval'), sessionId: id }).catch(() => {});
   }
 }
 
@@ -515,6 +553,8 @@ async function resyncRemote() {
       call('projects:list'),
       call('work:folders'),
     ]);
+    const nextIds = new Set(sessions.map((meta) => meta.id));
+    const removed: string[] = [];
     setApp((st) => {
       st.projects = projects;
       st.workFolders = folders;
@@ -530,9 +570,25 @@ async function resyncRemote() {
         known.compacting = false;
         known.loaded = false;
       }
+      // Sessions deleted on the remote while the link was down must disappear too.
+      for (const id of Object.keys(st.sessions)) {
+        if (nextIds.has(id)) continue;
+        removed.push(id);
+        delete st.sessions[id];
+        delete st.exitingSessions[id];
+        for (const view of ['code', 'work'] as const) if (st.lastByView[view] === id) st.lastByView[view] = null;
+        if (st.current === id) st.current = null;
+      }
     });
+    for (const id of removed) {
+      forgetPanels(id);
+      forgetScroll(id);
+      fileRequests.delete(id);
+      drafts.forget(sessionDraftKey(id));
+    }
     const cur = getApp().current;
     if (cur && getApp().sessions[cur]) await openSession(cur);
+    else if (removed.length && !cur) showWelcome();
     await loadModels();
   } catch (err) {
     fail(err);
@@ -1002,6 +1058,8 @@ export function showWelcome(welcomeKind: 'chat' | 'work' = 'chat') {
 /** The Work task page: a folder and the ideas for it; the first message starts a Work session. */
 export const showTaskWelcome = () => showWelcome('work');
 
+const openingSessions = new Map<string, Promise<void>>();
+
 export async function openSession(id: string, fresh = false) {
   const s = getApp().sessions[id];
   if (!s) return;
@@ -1018,10 +1076,6 @@ export async function openSession(id: string, fresh = false) {
       st.sessions[id].setup = [{ id: 'agent', label: t('act.stepAgent'), state: 'running' }];
     st.lastByView[view] = id;
     st.sessions[id].unread = false;
-    const v = st.sessions[id];
-    if (v.detail?.type === 'file' && v.detail.loading)
-      closeWorkspaceTab(v, 'detail', canTerminal, () => void (v.detail = null));
-    if (v.fileDetail?.loading) v.fileDetail = null;
   });
   try {
     localStorage.setItem('cc_mode', JSON.stringify(view));
@@ -1031,66 +1085,83 @@ export async function openSession(id: string, fresh = false) {
   savePref('pd_last_session', id);
   activateDraftFor();
   resumeSuggestion();
-  if (!fresh && view === 'code') await ensureInteractiveProject(s.meta.projectPath);
-  if (s.loaded && !fresh) {
-    void revalidateSession(id);
-    if (view === 'code' && getApp().sessions[id]?.panels.files) void loadFiles(id);
-    return;
-  }
-  try {
-    const r = await call('sessions:open', id);
-    if (!fresh)
-      await Promise.race([
-        preloadMarkdownSnapshots(id, r.messages),
-        new Promise((resolve) => setTimeout(resolve, 250)),
-      ]);
-    setApp((st) => {
-      const x = st.sessions[id];
-      if (!x) return;
-      x.meta = r.meta;
-      if (!fresh) {
-        replay(x, r.messages, st.prefs.viewMode);
-        x.queuedPeers = r.queuedPeers;
-        // The reopened transcript starts at the summary; the messages it replaced are loaded on demand.
-        markCompactionHistory(x, r.hiddenMessages);
-        markHandoffHistory(x, r.handoffMessages);
-      }
-      x.loaded = true;
-      x.setup = null;
-      x.compacting = r.isCompacting;
-      // A new session is about to run its first message: the answer here predates it.
-      if (!fresh) x.running = r.isStreaming;
-      // The run began before this window opened the session: count from the message that started it.
-      if (x.running && !x.t0) {
-        const started = x.items.findLast((i): i is ItemOf<'user'> => i.kind === 'user');
-        x.t0 = started?.timestamp ?? Date.now();
-      }
-      x.model = r.model;
-      x.thinking = r.thinking;
-      x.levels = r.levels;
-      x.ctxPct = r.stats?.contextUsage?.percent ?? null;
-      x.cacheRate = r.stats ? cacheHitRate(r.stats.tokens) : null;
-      x.cost = r.stats?.cost ?? null;
-      for (const req of r.pending) addUiRequest(x, req, st.prefs.viewMode);
-    });
-    void loadCommands(id);
-    if (view === 'code') {
-      void loadChanges(id);
-      // A restored Files tab did not go through togglePanel. Wait for open to prepare its worktree.
-      if (getApp().sessions[id]?.panels.files) void loadFiles(id);
+  // One open per session at a time: double clicks, boot restore plus a click, or two remote
+  // clients must not fetch two snapshots whose replays can overwrite each other's live events.
+  const pendingOpen = !fresh ? openingSessions.get(id) : undefined;
+  if (pendingOpen) return pendingOpen;
+  const load = async () => {
+    if (!fresh && view === 'code') await ensureInteractiveProject(s.meta.projectPath);
+    if (!fresh && s.loaded) {
+      void revalidateSession(id);
+      if (view === 'code' && getApp().sessions[id]?.panels.files) void loadFiles(id);
+      return;
     }
-  } catch (err) {
-    setApp((st) => {
-      const x = st.sessions[id];
-      if (!x) return;
-      x.setup = null;
-      push(
-        x,
-        { kind: 'note', key: newKey(), level: 'error', text: t('act.openFailed', { error: errText(err) }) },
-        st.prefs.viewMode,
-      );
-    });
+    try {
+      const r = await call('sessions:open', id);
+      if (!fresh)
+        await Promise.race([
+          preloadMarkdownSnapshots(id, r.messages),
+          new Promise((resolve) => setTimeout(resolve, 250)),
+        ]);
+      setApp((st) => {
+        const x = st.sessions[id];
+        if (!x) return;
+        x.meta = r.meta;
+        if (!fresh) {
+          replay(x, r.messages, st.prefs.viewMode, r.isStreaming);
+          x.queuedPeers = r.queuedPeers;
+          // The reopened transcript starts at the summary; the messages it replaced are loaded on demand.
+          markCompactionHistory(x, r.hiddenMessages);
+          markHandoffHistory(x, r.handoffMessages);
+        }
+        x.loaded = true;
+        x.setup = null;
+        x.compacting = r.isCompacting;
+        // A new session is about to run its first message: the answer here predates it.
+        if (!fresh) x.running = r.isStreaming;
+        // The run began before this window opened the session: count from the message that started it.
+        if (x.running && !x.t0) {
+          const started = x.items.findLast((i): i is ItemOf<'user'> => i.kind === 'user');
+          x.t0 = started?.timestamp ?? Date.now();
+        }
+        x.model = r.model;
+        x.thinking = r.thinking;
+        x.levels = r.levels;
+        x.ctxPct = r.stats?.contextUsage?.percent ?? null;
+        x.cacheRate = r.stats ? cacheHitRate(r.stats.tokens) : null;
+        x.cost = r.stats?.cost ?? null;
+        for (const req of r.pending) addUiRequest(x, req, st.prefs.viewMode);
+        // pi appends a streaming reply to `messages` only when it ends: resume its live tail.
+        if (r.streamingMessage && r.isStreaming) resumeStream(x, r.streamingMessage, st.prefs.viewMode);
+      });
+      void loadCommands(id);
+      if (view === 'code') {
+        void loadChanges(id);
+        // A restored Files tab did not go through togglePanel. Wait for open to prepare its worktree.
+        if (getApp().sessions[id]?.panels.files) void loadFiles(id);
+      }
+    } catch (err) {
+      setApp((st) => {
+        const x = st.sessions[id];
+        if (!x) return;
+        x.setup = null;
+        push(
+          x,
+          { kind: 'note', key: newKey(), level: 'error', text: t('act.openFailed', { error: errText(err) }) },
+          st.prefs.viewMode,
+        );
+      });
+    }
+  };
+  const run = load();
+  if (!fresh) {
+    openingSessions.set(id, run);
+    const cleanup = () => {
+      if (openingSessions.get(id) === run) openingSessions.delete(id);
+    };
+    run.then(cleanup, cleanup);
   }
+  await run;
 }
 
 /** The slash commands and skills an open session offers; the host composes them from what is installed now. */
@@ -1516,7 +1587,7 @@ export async function send(queueOnly = false, origin: 'user' | 'action' = 'user'
     return;
   }
   if (!text.trim() && !files.length && !references.length) {
-    if (s?.running || s?.compacting) void stop(s.meta.id);
+    if (s && (s.running || s.compacting || bashRunning(s))) void stop(s.meta.id);
     return;
   }
   if (s?.compacting) return void toast.warning(t('act.waitCompaction'));
@@ -1633,10 +1704,31 @@ export async function send(queueOnly = false, origin: 'user' | 'action' = 'user'
   }
 }
 
+/**
+ * Send one of Pi-studio's own commands straight to a session. Unlike `send`, this neither reads nor
+ * clears the user's draft: action buttons must not overwrite what the user is typing.
+ */
+export async function sendAction(id: string, text: string) {
+  const s = getApp().sessions[id];
+  if (!s || s.stopping || s.historyBusy) return;
+  if (s.compacting) return void toast.warning(t('act.waitCompaction'));
+  try {
+    await call(
+      'sessions:prompt',
+      id,
+      { text, attachments: [], clientId: crypto.randomUUID() },
+      'steer',
+      handoffDefaults(s.meta),
+    );
+  } catch (err) {
+    fail(err);
+  }
+}
+
 /** Stop the run (or an in-flight compaction); queued messages come back to the draft. */
 export async function stop(id: string) {
   const s = getApp().sessions[id];
-  if (!s || s.stopping || !(s.running || s.compacting)) return;
+  if (!s || s.stopping || !(s.running || s.compacting || bashRunning(s))) return;
   const epoch = s.hostEpoch;
   updateSession(id, (v) => {
     v.stopping = true;
@@ -1647,12 +1739,14 @@ export async function stop(id: string) {
     for (const wire of [...q.steering, ...q.followUp]) {
       if (decodePeerMessage(wire)) continue; // A cancelled peer delivery is not the user's draft.
       const decoded = decodeUserContent(wire);
+      const typed = typedMessageText(wire);
       const v = getApp().sessions[id];
       const p = v?.pendingUser
         .map((k) => findByKey(v, k))
         .find(
           (i): i is Item & { kind: 'user' } =>
-            i?.kind === 'user' && (decoded.clientId ? i.clientId === decoded.clientId : i.wire === wire),
+            i?.kind === 'user' &&
+            (decoded.clientId ? i.clientId === decoded.clientId : typedMessageText(i.wire ?? i.text) === typed),
         );
       const snapshot = p?.submission ?? {
         text: typedText(decoded.text),
@@ -1874,6 +1968,8 @@ function dropSession(id: string) {
   if (getApp().current === id) showWelcome();
   forgetPanels(id);
   forgetScroll(id);
+  fileRequests.delete(id);
+  drafts.forget(sessionDraftKey(id));
   setApp((st) => {
     delete st.sessions[id];
     for (const view of ['code', 'work'] as const) if (st.lastByView[view] === id) st.lastByView[view] = null;
@@ -1927,7 +2023,7 @@ export async function deleteSessions(ids: string[]) {
 /** `restoreDraft: false` leaves the message's text out of the new composer (forking at a turn's end, not at a message of the user). */
 export async function userMessageAction(id: string, entryId: string, action: 'rewind' | 'fork', restoreDraft = true) {
   const s = getApp().sessions[id];
-  if (!s || s.running || s.historyBusy || s.pendingUser.length) return;
+  if (!s || s.running || s.historyBusy || hasPendingUser(s)) return;
   updateSession(id, (view) => void (view.historyBusy = true));
   try {
     const result = await call('sessions:messageAction', id, entryId, action);
@@ -1935,7 +2031,7 @@ export async function userMessageAction(id: string, entryId: string, action: 're
     setApp((st) => {
       const target = (st.sessions[session.meta.id] ??= emptySession(session.meta));
       target.meta = session.meta;
-      replay(target, session.messages, st.prefs.viewMode);
+      replay(target, session.messages, st.prefs.viewMode, session.isStreaming);
       markCompactionHistory(target, session.hiddenMessages);
       target.loaded = true;
       target.running = session.isStreaming;
@@ -1945,6 +2041,8 @@ export async function userMessageAction(id: string, entryId: string, action: 're
       target.ctxPct = session.stats?.contextUsage?.percent ?? null;
       target.cacheRate = session.stats ? cacheHitRate(session.stats.tokens) : null;
       target.cost = session.stats?.cost ?? null;
+      if (session.streamingMessage && session.isStreaming)
+        resumeStream(target, session.streamingMessage, st.prefs.viewMode);
     });
     const attachments = restoreDraft
       ? draft.attachments.filter(
@@ -2185,6 +2283,10 @@ function showDetail(s: SessionView, detail: Detail) {
 export function openPlan(id: string, key: string) {
   updateSession(id, (v) => showDetail(v, { type: 'plan', key }));
 }
+/** Open the summary a compression line stands for in the right-side panel. */
+export function openCompressionSummary(id: string, key: string) {
+  updateSession(id, (v) => showDetail(v, { type: 'compression', key }));
+}
 export function openAgent(id: string, toolCallId: string) {
   updateSession(id, (v) => showDetail(v, { type: 'agent', toolCallId }));
 }
@@ -2198,6 +2300,15 @@ export async function stopTask(id: string, toolCallId: string) {
   }
 }
 
+/** Stop every running background task of the session; a running model turn is left alone. */
+export async function stopTasks(id: string) {
+  try {
+    if (!(await call('sessions:stopTasks', id))) toast.warning(t('act.noRunningTasks'));
+  } catch (err) {
+    fail(err);
+  }
+}
+
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const MEDIA_FILE = /\.(mp3|wav|m4a|aac|ogg|opus|flac|mp4|m4v|webm|mov)$/i;
 
@@ -2206,7 +2317,7 @@ function setFileDetail(s: SessionView, detail: FileDetail) {
   else s.fileDetail = detail;
 }
 
-let fileRequest = 0;
+const fileRequests = new Map<string, number>();
 /**
  * Show the current contents of a session file in the detail panel, at a line.
  * Images show as images; `fallbackImage` (what a read tool returned) covers files outside the session.
@@ -2226,7 +2337,8 @@ export async function openFileRef(path: string, line?: number, fallbackImage?: s
   if (!s) return;
   const id = s.meta.id;
   const rel = relPath(s.meta.cwd, path);
-  const request = ++fileRequest;
+  const request = (fileRequests.get(id) ?? 0) + 1;
+  fileRequests.set(id, request);
   const target = positiveLine(line);
   updateSession(id, (v) => {
     const loading: FileDetail = { type: 'file', path: rel, line: target, loading: true };
@@ -2245,7 +2357,7 @@ export async function openFileRef(path: string, line?: number, fallbackImage?: s
   const stillShowing = () => {
     const session = getApp().sessions[id];
     const d = session?.meta.kind === 'work' ? session.detail : session?.fileDetail;
-    return request === fileRequest && getApp().current === id && d?.type === 'file' && d.path === rel;
+    return request === fileRequests.get(id) && d?.type === 'file' && d.path === rel;
   };
   const detail = await readFileDetail(id, rel, target, fallbackImage);
   if (stillShowing()) updateSession(id, (v) => setFileDetail(v, detail));

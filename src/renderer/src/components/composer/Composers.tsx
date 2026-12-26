@@ -130,10 +130,10 @@ function useComposerSession(): ComposerSession | undefined {
 function useSendState(s: ComposerSession | undefined) {
   const draft = useDrafts((st) => (st.active ? st.drafts[st.active] : undefined));
   const ready = !!(draft?.text.trim() || draft?.attachments.length || draft?.references.length);
-  // A command of the user's still running counts as busy: Stop ends it.
-  const stopMode = !!(s?.running || s?.compacting || s?.bashRunning) && !ready;
-  // While compacting only Stop stays available: pi rejects a prompt until the compaction ends.
-  const busy = !!(draft?.sending || draft?.preparing || s?.stopping || s?.historyBusy || (s?.compacting && !stopMode));
+  // A command of the user's still running counts as busy: Stop ends it. Compaction always yields Stop,
+  // even when the draft already has text: pi rejects a prompt until the compaction ends.
+  const stopMode = !!(s?.compacting || ((s?.running || s?.bashRunning) && !ready));
+  const busy = !!(draft?.sending || draft?.preparing || s?.stopping || s?.historyBusy);
   return { s, ready, busy, stopMode };
 }
 

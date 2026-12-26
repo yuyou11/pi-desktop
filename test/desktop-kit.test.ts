@@ -93,7 +93,7 @@ describe('Background tasks', () => {
     expect(runSubagent).toHaveBeenCalledWith(expect.objectContaining({ mcp: ['docs'] }));
   });
 
-  it.each([undefined, false, true])('resumes a background subagent only when requested (%s)', async (resume) => {
+  it('records a background subagent report without starting a turn', async () => {
     let finish!: (report: string) => void;
     const kit = load({
       runSubagent: () =>
@@ -105,35 +105,29 @@ describe('Background tasks', () => {
       description: 'Inspect docs',
       prompt: 'Summarize the README.',
       run_in_background: true,
-      wait_seconds: 30,
-      ...(resume === undefined ? {} : { resume_on_completion: resume }),
     });
     expect(kit.sendMessage).not.toHaveBeenCalled();
     finish('The report');
     await Promise.resolve();
     expect(kit.sendMessage).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ display: true, content: expect.stringContaining('The report') }),
-      { triggerTurn: resume ?? true, deliverAs: 'followUp' },
+      { triggerTurn: false },
     );
   });
 
-  it.each([false, true])('records shell exit with resume_on_completion=%s', async (resume) => {
+  it('records a background shell exit without starting a turn', async () => {
     const kit = load();
     const notification = new Promise<Parameters<ExtensionAPI['sendMessage']>>((resolve) => {
       kit.sendMessage.mockImplementationOnce((...args) => resolve(args));
     });
-    await kit.execute('pidesk_bg_shell', {
-      command: 'echo background-result',
-      resume_on_completion: resume,
-      wait_seconds: 30,
-    });
+    await kit.execute('pidesk_bg_shell', { command: 'echo background-result' });
     await expect(notification).resolves.toEqual([
       expect.objectContaining({ display: true, content: expect.stringContaining('background-result') }),
-      { triggerTurn: resume, deliverAs: 'followUp' },
+      { triggerTurn: false },
     ]);
   });
 
-  it('does not wake up the session when a background task was stopped', async () => {
+  it('records a stopped background task without starting a turn', async () => {
     const kit = load({
       runSubagent: async () => {
         throw new Error('The user stopped this subagent.');
@@ -143,14 +137,12 @@ describe('Background tasks', () => {
       description: 'Inspect docs',
       prompt: 'Summarize the README.',
       run_in_background: true,
-      resume_on_completion: true,
-      wait_seconds: 30,
     });
     expect(kit.sendMessage).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        details: expect.objectContaining({ title: 'Inspect docs', state: 'stopped', resumesAgent: false }),
+        details: expect.objectContaining({ title: 'Inspect docs', state: 'stopped' }),
       }),
-      { triggerTurn: false, deliverAs: 'followUp' },
+      { triggerTurn: false },
     );
   });
 });
